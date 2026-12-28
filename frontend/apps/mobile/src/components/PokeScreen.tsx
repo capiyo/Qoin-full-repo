@@ -328,35 +328,35 @@ export default function PokeScreen({ onAuthRequested }: Props) {
         </View>
         <Text style={styles.fieldLabel}>Instrument {selectedIndex + 1} of {forms.length}</Text>
         <View style={styles.fields}>
-          <Field label="Observation (minutes)" value={observation} onChangeText={setObservation} keyboardType="numeric" editable={!locked} />
-          <Field label="Weight evaluation (minutes)" value={evaluation} onChangeText={setEvaluation} keyboardType="numeric" editable={!locked} />
-          <Field label="Session cap (0 = continuous)" value={sessionMinutes} onChangeText={setSessionMinutes} keyboardType="numeric" editable={!locked} />
-          <Field label="Symbol" value={form.symbol} onChangeText={value => change("symbol", value)} editable={!locked} placeholder="Provider symbol" />
-          <Field label="Venue / provider ID" value={form.venue} onChangeText={value => change("venue", value)} editable={!locked} placeholder="Linked provider ID" />
-          <Field label="Quote currency" value={form.quote_currency} onChangeText={value => change("quote_currency", value)} editable={!locked} placeholder="e.g. USD" />
-          <Field label="Starting capital" value={String(form.initial_cash)} onChangeText={value => change("initial_cash", Number(value))} keyboardType="decimal-pad" editable={!locked} />
-          <Field label="Entry notional" value={String(form.notional_per_trade)} onChangeText={value => change("notional_per_trade", Number(value))} keyboardType="decimal-pad" editable={!locked} />
-          <Field label="Contract multiplier" value={String(form.contract_multiplier)} onChangeText={value => change("contract_multiplier", Number(value))} keyboardType="decimal-pad" editable={!locked} />
-          <Field label="Quantity step" value={String(form.quantity_step)} onChangeText={value => change("quantity_step", Number(value))} keyboardType="decimal-pad" editable={!locked} />
-          <Field label="Fee (bps)" value={String(form.fee_bps)} onChangeText={value => change("fee_bps", Number(value))} keyboardType="decimal-pad" editable={!locked} />
-          <Field label="Slippage (bps)" value={String(form.slippage_bps)} onChangeText={value => change("slippage_bps", Number(value))} keyboardType="decimal-pad" editable={!locked} />
-          <Field label="Stop loss (bps)" value={form.stop_loss_bps == null ? "" : String(form.stop_loss_bps)} onChangeText={value => change("stop_loss_bps", value.trim() ? Number(value) : null)} keyboardType="decimal-pad" editable={!locked} placeholder="Optional" />
-          <Field label="Take profit (bps)" value={form.take_profit_bps == null ? "" : String(form.take_profit_bps)} onChangeText={value => change("take_profit_bps", value.trim() ? Number(value) : null)} keyboardType="decimal-pad" editable={!locked} placeholder="Optional" />
-          <Field label="Trailing stop (bps)" value={form.trailing_stop_bps == null ? "" : String(form.trailing_stop_bps)} onChangeText={value => change("trailing_stop_bps", value.trim() ? Number(value) : null)} keyboardType="decimal-pad" editable={!locked} placeholder="Optional" />
-          <Field label="Execution latency (ms)" value={form.execution_latency_ms == null ? "" : String(form.execution_latency_ms)} onChangeText={value => change("execution_latency_ms", value.trim() ? Number(value) : undefined)} keyboardType="numeric" editable={!locked} placeholder="Optional" />
-          <Field label="Max order age (ms)" value={form.max_order_age_ms == null ? "" : String(form.max_order_age_ms)} onChangeText={value => change("max_order_age_ms", value.trim() ? Number(value) : undefined)} keyboardType="numeric" editable={!locked} placeholder="Optional" />
-          <Field label="Activity threshold" value={form.activity_threshold == null ? "" : String(form.activity_threshold)} onChangeText={value => change("activity_threshold", value.trim() ? Number(value) : null)} keyboardType="decimal-pad" editable={!locked} placeholder="Optional" />
+          <Field label="Observation (minutes)" value={observation} onChangeText={setObservation} keyboardType="numeric" editable={!locked && !busy} />
+          <Field label="Weight evaluation (minutes)" value={evaluation} onChangeText={setEvaluation} keyboardType="numeric" editable={!locked && !busy} />
+          <Field label="Session cap (0 = continuous)" value={sessionMinutes} onChangeText={setSessionMinutes} keyboardType="numeric" editable={!locked && !busy} />
+          <Field label="Symbol" value={form.symbol} onChangeText={value => change("symbol", value)} editable={!locked && !busy} placeholder="Provider symbol" />
+          <Field label="Venue / provider ID" value={form.venue} onChangeText={value => change("venue", value)} editable={!locked && !busy} placeholder="Linked provider ID" />
+          <Field label="Quote currency" value={form.quote_currency} onChangeText={value => change("quote_currency", value)} editable={!locked && !busy} placeholder="e.g. USD" />
+          <Field label="Starting capital" value={String(form.initial_cash)} onChangeText={value => change("initial_cash", Number(value))} keyboardType="decimal-pad" editable={!locked && !busy} />
+          <Field label="Entry notional" value={String(form.notional_per_trade)} onChangeText={value => change("notional_per_trade", Number(value))} keyboardType="decimal-pad" editable={!locked && !busy} />
+          <Field label="Contract multiplier" value={String(form.contract_multiplier)} onChangeText={value => change("contract_multiplier", Number(value))} keyboardType="decimal-pad" editable={!locked && !busy} />
+          <Field label="Quantity step" value={String(form.quantity_step)} onChangeText={value => change("quantity_step", Number(value))} keyboardType="decimal-pad" editable={!locked && !busy} />
+          <Field label="Fee (bps)" value={String(form.fee_bps)} onChangeText={value => change("fee_bps", Number(value))} keyboardType="decimal-pad" editable={!locked && !busy} />
+          <Field label="Slippage (bps)" value={String(form.slippage_bps)} onChangeText={value => change("slippage_bps", Number(value))} keyboardType="decimal-pad" editable={!locked && !busy} />
+          <Field label="Stop loss (bps)" value={form.stop_loss_bps == null ? "" : String(form.stop_loss_bps)} onChangeText={value => change("stop_loss_bps", value.trim() ? Number(value) : null)} keyboardType="decimal-pad" editable={!locked && !busy} placeholder="Optional" />
+          <Field label="Take profit (bps)" value={form.take_profit_bps == null ? "" : String(form.take_profit_bps)} onChangeText={value => change("take_profit_bps", value.trim() ? Number(value) : null)} keyboardType="decimal-pad" editable={!locked && !busy} placeholder="Optional" />
+          <Field label="Trailing stop (bps)" value={form.trailing_stop_bps == null ? "" : String(form.trailing_stop_bps)} onChangeText={value => change("trailing_stop_bps", value.trim() ? Number(value) : null)} keyboardType="decimal-pad" editable={!locked && !busy} placeholder="Optional" />
+          <Field label="Execution latency (ms)" value={form.execution_latency_ms == null ? "" : String(form.execution_latency_ms)} onChangeText={value => change("execution_latency_ms", value.trim() ? Number(value) : undefined)} keyboardType="numeric" editable={!locked && !busy} placeholder="Optional" />
+          <Field label="Max order age (ms)" value={form.max_order_age_ms == null ? "" : String(form.max_order_age_ms)} onChangeText={value => change("max_order_age_ms", value.trim() ? Number(value) : undefined)} keyboardType="numeric" editable={!locked && !busy} placeholder="Optional" />
+          <Field label="Activity threshold" value={form.activity_threshold == null ? "" : String(form.activity_threshold)} onChangeText={value => change("activity_threshold", value.trim() ? Number(value) : null)} keyboardType="decimal-pad" editable={!locked && !busy} placeholder="Optional" />
         </View>
         <View style={styles.segment}>
           <Text style={styles.fieldLabel}>Activity unit</Text>
           {(["ticks", "volume"] as const).map(unit => (
-            <Pressable key={unit} disabled={locked} onPress={() => change("activity_unit", unit)} style={[styles.segmentButton, form.activity_unit === unit && styles.segmentButtonActive, locked && styles.disabled]}>
+            <Pressable key={unit} disabled={locked || busy} onPress={() => change("activity_unit", unit)} style={[styles.segmentButton, form.activity_unit === unit && styles.segmentButtonActive, locked && styles.disabled]}>
               <Text style={[styles.segmentText, form.activity_unit === unit && styles.segmentTextActive]}>{unit.toUpperCase()}</Text>
             </Pressable>
           ))}
           <Text style={[styles.fieldLabel, { marginLeft: 10 }]}>Reinvest profits</Text>
           {([true, false] as const).map(value => (
-            <Pressable key={String(value)} disabled={locked} onPress={() => change("reinvest_profits", value)} style={[styles.segmentButton, form.reinvest_profits === value && styles.segmentButtonActive, locked && styles.disabled]}>
+            <Pressable key={String(value)} disabled={locked || busy} onPress={() => change("reinvest_profits", value)} style={[styles.segmentButton, form.reinvest_profits === value && styles.segmentButtonActive, locked && styles.disabled]}>
               <Text style={[styles.segmentText, form.reinvest_profits === value && styles.segmentTextActive]}>{value ? "YES" : "NO"}</Text>
             </Pressable>
           ))}
