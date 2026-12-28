@@ -165,7 +165,7 @@ enum WorkerCommand {
         broker_price_stop_confirmed: bool,
         reply: oneshot::Sender<bool>,
     },
-    TimingExitRequired { score: f64, edge_invalidated: bool, reply: oneshot::Sender<bool> },
+    TimingExitRequired { max_age_ms: i64, reply: oneshot::Sender<bool> },
     SetTradeHeartbeat { heartbeat: TradeHeartbeat, reply: oneshot::Sender<()> },
     SetOpenTradeTiming { trade: OpenTradeTiming, reply: oneshot::Sender<Result<(), String>> },
     TightenOpenTradeStop { proposed_stop: f64, reply: oneshot::Sender<bool> },
@@ -650,14 +650,17 @@ impl InstrumentWorkerSupervisor {
         rx.await.map_err(|_| "instrument worker eligibility reply was lost".to_owned())
     }
 
-    /// The exit path is deliberately independent of validation and heartbeat.
+    /// Evaluate the persisted opening edge using only this worker's matured
+    /// outcomes. Callers cannot inject scores, edge IDs or invalidation flags.
+    /// A missing worker remains an error so the coordinator can use its durable
+    /// position-close recovery path instead of trusting stale in-memory state.
     pub async fn timing_exit_required(
-        &self, key: &InstrumentWorkerKey, score: f64, edge_invalidated: bool,
+        &self, key: &InstrumentWorkerKey, max_age_ms: i64,
     ) -> Result<bool, String> {
         let workers = self.workers.lock().await;
         let worker = workers.get(key).ok_or("instrument worker is not running")?;
         let (tx, rx) = oneshot::channel();
-        worker.tx.send(WorkerCommand::TimingExitRequired { score, edge_invalidated, reply: tx }).await
+        worker.tx.send(WorkerCommand::TimingExitRequired { max_age_ms, reply: tx }).await
             .map_err(|_| "instrument worker channel is closed")?;
         rx.await.map_err(|_| "instrument worker exit reply was lost".to_owned())
     }
@@ -1693,11 +1696,21 @@ async fn run_worker(
                     ));
                 let _ = reply.send(eligible);
             }
-            WorkerCommand::TimingExitRequired { score, edge_invalidated, reply } => {
-                let required = edge_invalidated || !score.is_finite()
-                    || score <= state.timing_config.exit_threshold
-                    || state.adaptive_timing.as_ref().is_some_and(|timing|
-                        timing.should_exit(score, edge_invalidated, &state.timing_config));
+            WorkerCommand::TimingExitRequired { max_age_ms, reply } => {
+                // Exits do not depend on a healthy heartbeat or scanner lease:
+                // those failures must never veto reducing existing exposure.
+                let now_ms = chrono::Utc::now().timestamp_millis();
+                let required = match (state.open_trade_timing.as_ref(), state.adaptive_timing.as_ref()) {
+                    (Some(trade), Some(timing)) => timing.should_exit_for_pattern(
+                        &trade.opening_pattern_key, &trade.opening_model_version,
+                        &trade.opening_edge_id, trade.direction, now_ms, max_age_ms,
+                        &state.timing_config,
+                    ),
+                    // An open position without a complete timing link is not
+                    // allowed to remain open on an untraceable model decision.
+                    (Some(_), None) => true,
+                    (None, _) => false,
+                };
                 let _ = reply.send(required);
             }
             WorkerCommand::SetTradeHeartbeat { heartbeat, reply } => {
@@ -1721,6 +1734,8 @@ async fn run_worker(
             }
             WorkerCommand::SetOpenTradeTiming { trade, reply } => {
                 let valid = !trade.trade_id.trim().is_empty()
+                    && !trade.opening_pattern_key.trim().is_empty()
+                    && !trade.opening_edge_id.trim().is_empty()
                     && !trade.opening_model_version.trim().is_empty()
                     && matches!(trade.direction, -1 | 1)
                     && trade.protective_stop_price.is_finite()
@@ -2035,13 +2050,15 @@ mod tests {
         supervisor.configure_timing(&a, ActivityUnit::Ticks).await.unwrap();
         supervisor.set_open_trade_timing(&a, OpenTradeTiming {
             trade_id: "trade-a".into(),
+            opening_pattern_key: "pattern-a".into(),
+            opening_edge_id: "edge-a".into(),
             opening_model_version: "adaptive-mechanics-v1".into(),
             direction: 1,
             protective_stop_price: 1.0900,
         }).await.unwrap();
         assert!(supervisor.tighten_open_trade_stop(&a, 1.0950).await.unwrap());
         assert!(!supervisor.tighten_open_trade_stop(&a, 1.0920).await.unwrap());
-        assert!(supervisor.timing_exit_required(&a, 0.0, false).await.unwrap());
+        assert!(supervisor.timing_exit_required(&a, 30_000).await.unwrap());
         let state = supervisor.snapshot(&a).await.unwrap().state;
         assert_eq!(state.open_trade_timing.unwrap().protective_stop_price, 1.0950);
         supervisor.stop_worker(&a).await.unwrap();

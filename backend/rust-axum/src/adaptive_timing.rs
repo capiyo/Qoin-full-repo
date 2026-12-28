@@ -659,17 +659,56 @@ impl AdaptiveTimingState {
             && signal_is_fresh && broker_price_stop_confirmed
     }
 
-    /// Exit is a separate, lower-threshold path. It is never gated by entry
-    /// validation, scanner state, heartbeat health or a fixed elapsed duration.
-    pub fn should_exit(&self, score: f64, edge_invalidated: bool, config: &AdaptiveTimingConfig) -> bool {
-        edge_invalidated || self.lifecycle == LearningLifecycle::Faded
-            || !score.is_finite() || score <= config.exit_threshold
+    /// Evaluate an open position against the exact edge that opened it.
+    /// Missing, stale, invalid, unverified or faded evidence is risk-reducing:
+    /// it requests an exit rather than allowing an old score to keep exposure open.
+    pub fn should_exit_for_pattern(
+        &self,
+        pattern_key: &str,
+        model_version: &str,
+        edge_id: &str,
+        direction: i8,
+        now_ms: i64,
+        max_age_ms: i64,
+        config: &AdaptiveTimingConfig,
+    ) -> bool {
+        if config.validate().is_err() || !matches!(direction, -1 | 1)
+            || pattern_key.trim().is_empty() || model_version.trim().is_empty()
+            || edge_id.trim().is_empty() || now_ms <= 0 || max_age_ms <= 0
+            || self.last_bar_closed_at_ms <= 0
+            || self.last_bar_closed_at_ms > now_ms
+            || now_ms.saturating_sub(self.last_bar_closed_at_ms) > max_age_ms
+        {
+            return true;
+        }
+        let key = format!("{pattern_key}::{direction}::{model_version}::{edge_id}");
+        let Some(pattern) = self.patterns.get(&key) else { return true; };
+        if pattern.faded { return true; }
+        let Some(score) = pattern.confidence_score() else { return true; };
+        let Some(latest) = self.outcomes.iter().rev().find(|outcome|
+            outcome.pattern_key == pattern_key
+                && outcome.model_version == model_version
+                && outcome.edge_id == edge_id
+                && outcome.direction == direction
+        ) else { return true; };
+        latest.label_due_at_ms <= 0
+            || latest.label_due_at_ms > now_ms
+            || !latest.transaction_cost_verified
+            || !latest.net_edge_bps.is_finite()
+            || !latest.momentum_baseline_net_bps.is_finite()
+            || latest.net_edge_bps <= 0.0
+            || latest.net_edge_bps <= latest.momentum_baseline_net_bps
+            || !score.is_finite()
+            || score <= config.exit_threshold
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct OpenTradeTiming {
+    /// Provider position identity, not a client-generated order identifier.
     pub trade_id: String,
+    pub opening_pattern_key: String,
+    pub opening_edge_id: String,
     pub opening_model_version: String,
     pub direction: i8,
     pub protective_stop_price: f64,
