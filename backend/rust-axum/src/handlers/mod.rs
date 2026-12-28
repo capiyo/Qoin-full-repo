@@ -74,20 +74,6 @@ pub(crate) async fn stop_poke_worker_leases(
     s.instrument_workers.stop_poke_session_workers(owner_uid, cycle_id).await
 }
 
-pub(crate) async fn pause_poke_worker_leases(
-    s: &AppState, owner_uid: &str, cycle_id: Option<&str>,
-) -> Result<usize, String> {
-    let Some(cycle_id) = cycle_id else { return Ok(0); };
-    s.instrument_workers.pause_poke_session_workers(owner_uid, cycle_id).await
-}
-
-pub(crate) async fn resume_poke_worker_leases(
-    s: &AppState, owner_uid: &str, cycle_id: Option<&str>,
-) -> Result<usize, String> {
-    let Some(cycle_id) = cycle_id else { return Ok(0); };
-    s.instrument_workers.resume_poke_session_workers(owner_uid, cycle_id).await
-}
-
 pub(crate) async fn restore_active_poke_sessions(s: &AppState) -> Result<usize, String> {
     let mut sessions_cursor = s.paper_sessions.find(
         doc! {"session_key":"active","active":true,"owner_uid":{"$type":"string"}},
@@ -579,7 +565,7 @@ pub(crate) async fn pause_operating_cycle(State(s): State<AppState>, headers: He
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke ledger pause persistence failed"})));
     }
     drop(sessions);
-    if let Err(error) = pause_poke_worker_leases(&s, &owner_uid, paused_cycle_id.as_deref()).await {
+    if let Err(error) = stop_poke_worker_leases(&s, &owner_uid, paused_cycle_id.as_deref()).await {
         tracing::error!(error=%error, owner_uid=%owner_uid, "Poke worker pause fencing failed");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke worker leases could not be paused"})));
     }
@@ -609,10 +595,6 @@ pub(crate) async fn resume_operating_cycle(State(s): State<AppState>, headers: H
     }
     let worker_session = paper.clone();
     drop(sessions);
-    if let Err(error) = resume_poke_worker_leases(&s, &owner_uid, resumed_cycle_id.as_deref()).await {
-        tracing::error!(error=%error, owner_uid=%owner_uid, "Poke worker resume fencing failed");
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke worker leases could not be resumed"})));
-    }
     if let Err(error) = ensure_poke_worker_leases(&s, &owner_uid, &worker_session).await {
         tracing::error!(error=%error, owner_uid=%owner_uid, "Poke worker lease resume failed");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke worker leases could not be resumed"})));
