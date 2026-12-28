@@ -2146,6 +2146,24 @@ export function getQoinPaperSessionRuns(limit = 20): Promise<{ runs: QoinPaperSe
   return authenticatedQoinRequest("/api/v1/paper-session/runs?limit=" + encodeURIComponent(String(limit)));
 }
 
+/**
+ * Poke is Qoin's live-data, simulated-execution mode. These names expose the
+ * existing paper ledger through Poke terminology without introducing a second
+ * execution engine. Session lifecycle and scanner/engine orchestration remain
+ * owned by their dedicated server-side APIs.
+ */
+export type QoinPokeSessionSnapshot = QoinPaperSessionSnapshot;
+export type QoinPokeAccountSnapshot = QoinPaperAccountSnapshot;
+export function getQoinPokeSession(): Promise<QoinPokeSessionSnapshot> {
+  return getQoinPaperSession();
+}
+export function getQoinPokeSessionHistory(input: { symbol?: string; cycle_id?: string; limit?: number } = {}): Promise<{ decisions: Record<string, unknown>[]; trades: Record<string, unknown>[] }> {
+  return getQoinPaperSessionHistory(input);
+}
+export function getQoinPokeSessionRuns(limit = 20): Promise<{ runs: QoinPokeSessionSnapshot[] }> {
+  return getQoinPaperSessionRuns(limit);
+}
+
 
 /** User-authored investment intention; never an allocation or order instruction. */
 export type QoinInvestmentPlanInput = {
