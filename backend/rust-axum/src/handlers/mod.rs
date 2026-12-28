@@ -148,6 +148,38 @@ pub(crate) async fn archive_paper_session(
     Ok(())
 }
 
+pub(crate) async fn persist_poke_decision_once(
+    s: &AppState,
+    owner_uid: &str,
+    record: &crate::paper_session::PaperMirrorRecord,
+) -> Result<(), String> {
+    let mut document = mongodb::bson::to_document(record).map_err(|error| error.to_string())?;
+    document.insert("owner_uid", owner_uid);
+    document.insert("stored_at", mongodb::bson::DateTime::now());
+    let filter = doc! {"owner_uid":owner_uid,"cycle_id":&record.cycle_id,"event_id":&record.event_id};
+    let update = doc! {"$setOnInsert":document};
+    let options = UpdateOptions::builder().upsert(true).build();
+    s.paper_session_decisions.update_one(filter, update, Some(options)).await
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+pub(crate) async fn persist_poke_trade_once(
+    s: &AppState,
+    owner_uid: &str,
+    record: &crate::paper_session::PaperTradeRecord,
+) -> Result<(), String> {
+    let mut document = mongodb::bson::to_document(record).map_err(|error| error.to_string())?;
+    document.insert("owner_uid", owner_uid);
+    document.insert("stored_at", mongodb::bson::DateTime::now());
+    let filter = doc! {"owner_uid":owner_uid,"cycle_id":&record.cycle_id,"exit_event_id":&record.exit_event_id};
+    let update = doc! {"$setOnInsert":document};
+    let options = UpdateOptions::builder().upsert(true).build();
+    s.paper_session_trades.update_one(filter, update, Some(options)).await
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 pub(crate) async fn get_market_horizons(State(s): State<AppState>, Query(query): Query<MarketHorizonQuery>) -> impl IntoResponse {
     let symbol = query.symbol.unwrap_or_default().trim().to_ascii_uppercase();
     let venue_id = query.venue_id.unwrap_or_default().trim().to_ascii_lowercase();
@@ -6316,17 +6348,35 @@ pub(crate) async fn ingest(
 
         let paper_updates = {
             let mut sessions = s.active_paper_sessions.lock().await;
-            sessions.iter_mut().map(|(owner_uid, paper)| {
-                let _ = paper.process_event(&event, signal, &s.signal_strategy_version);
-                (owner_uid.clone(), paper.clone())
+            sessions.iter_mut().filter_map(|(owner_uid, paper)| {
+                paper.process_event(&event, signal, &s.signal_strategy_version)
+                    .map(|(decision, trade)| (owner_uid.clone(), paper.clone(), decision, trade))
             }).collect::<Vec<_>>()
         };
-        for (owner_uid, paper) in paper_updates {
+        for (owner_uid, paper, decision, trade) in paper_updates {
+            // Insert-once event/trade history is durable before advancing the
+            // session checkpoint. A retry after a crash cannot duplicate a fill.
+            if let Err(error) = persist_poke_decision_once(&s, &owner_uid, &decision).await {
+                tracing::error!(error=%error,owner_uid=%owner_uid,event_id=%decision.event_id,
+                    "Poke decision history persistence failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"Poke decision history persistence failed","checkpoint_persisted":checkpoint_persisted
+                })));
+            }
+            if let Some(trade) = trade.as_ref() {
+                if let Err(error) = persist_poke_trade_once(&s, &owner_uid, trade).await {
+                    tracing::error!(error=%error,owner_uid=%owner_uid,exit_event_id=%trade.exit_event_id,
+                        "Poke trade history persistence failed");
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"Poke trade history persistence failed","checkpoint_persisted":checkpoint_persisted
+                    })));
+                }
+            }
             if let Err(error) = persist_paper_session(&s, &owner_uid, &paper).await {
                 tracing::error!(error=%error,owner_uid=%owner_uid,
-                    "paper session state upsert failed");
+                    "Poke simulated account state upsert failed");
                 return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                    "error":"paper session state persistence failed","checkpoint_persisted":checkpoint_persisted
+                    "error":"Poke simulated account state persistence failed","checkpoint_persisted":checkpoint_persisted
                 })));
             }
         }
