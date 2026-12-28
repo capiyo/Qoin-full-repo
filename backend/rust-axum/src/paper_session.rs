@@ -71,6 +71,11 @@ impl PaperAccountConfig {
             || !self.quantity_step.is_finite() || self.quantity_step <= 0.0 {
             return Err(format!("{} contract_multiplier and quantity_step must be finite and positive", self.symbol));
         }
+        if self.activity_unit == crate::adaptive_timing::ActivityUnit::Volume
+            && !self.activity_threshold.is_some_and(|value| value.is_finite() && value > 0.0)
+        {
+            return Err(format!("{} volume timing requires a positive provider activity threshold", self.symbol));
+        }
         if self.execution_latency_ms < 0 || self.max_order_age_ms <= 0
             || self.execution_latency_ms > self.max_order_age_ms {
             return Err(format!("{} execution latency must be nonnegative and no greater than a positive order age limit", self.symbol));
@@ -797,6 +802,12 @@ impl PaperSession {
         ).map(|account| account.config.activity_unit)
     }
 
+    pub fn instrument_activity_threshold(&self, key: &InstrumentWorkerKey) -> Option<f64> {
+        self.accounts.values().find(|account|
+            account.config.venue == key.broker && account.config.symbol == key.instrument
+        ).and_then(|account| account.config.activity_threshold)
+    }
+
     pub fn adaptive_checkpoint_due(&self, event: &MarketEvent) -> bool {
         let key = format!("{}::{}", event.venue, event.symbol);
         self.accounts.get(&key).is_some_and(|account|
@@ -937,7 +948,7 @@ mod tests {
             initial_cash: 20_000.0, notional_per_trade: 2_000.0, contract_multiplier: 1.0, quantity_step: 0.000001, reinvest_profits: true, fee_bps: 10.0, slippage_bps: 5.0,
             stop_loss_bps: None, take_profit_bps: None, trailing_stop_bps: None,
             execution_latency_ms: 0, max_order_age_ms: 60_000,
-            activity_unit: crate::adaptive_timing::ActivityUnit::Ticks }
+            activity_unit: crate::adaptive_timing::ActivityUnit::Ticks, activity_threshold: None }
     }
     fn event(ts_ms: i64, bid: Option<f64>, ask: Option<f64>) -> MarketEvent {
         MarketEvent { event_id: format!("e{ts_ms}"), venue: "venue-a".into(), symbol: "BTCUSDT".into(),
@@ -1020,6 +1031,7 @@ mod tests {
     fn poke_worker_uses_the_configured_activity_unit_per_instrument() {
         let mut cfg = config();
         cfg.activity_unit = crate::adaptive_timing::ActivityUnit::Volume;
+        cfg.activity_threshold = Some(100.0);
         let session = PaperSession::start("cycle-volume-unit".into(), &[cfg]).unwrap();
         let key = session.instrument_worker_keys("owner").pop().unwrap();
         assert_eq!(session.instrument_activity_unit(&key), Some(crate::adaptive_timing::ActivityUnit::Volume));
