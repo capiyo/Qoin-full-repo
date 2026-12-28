@@ -4439,6 +4439,90 @@ pub(crate) async fn ingest(
     let mut market_mechanics_decision: Option<serde_json::Value> = None;
     let mut market_mechanics_action: Option<String> = None;
 
+    // Evaluate each accepted event against the last durable learner checkpoint.
+    // This path is deliberately read-only: it does not mature labels, advance edge
+    // lifecycle, count a tick as a learning window, or write market ticks to Mongo.
+    // Boundary processing below remains the sole owner of learning and durable state.
+    let mut adaptive_tick_evaluation: Option<serde_json::Value> = None;
+    if config.window_ms == crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS {
+        match s.market_instrument_definitions.find_one(
+            doc! { "venue_id": &event.venue, "native_symbol": &event.symbol }, None,
+        ).await {
+            Ok(Some(document)) => {
+                if let Ok(definition) = mongodb::bson::from_document::<crate::market_instrument::InstrumentDefinition>(document) {
+                    if definition.validate().is_ok()
+                        && definition.venue_id == event.venue
+                        && definition.native_symbol == event.symbol
+                    {
+                        if let Some(profile) = crate::state_paced_backtest::market_profile_for_definition(&definition).ok() {
+                            if let Ok(market_snapshot) = crate::state_paced_backtest::build_market_profile_snapshot(
+                                &event, &snapshot, profile, &definition.instrument_id, &definition.venue_id,
+                            ) {
+                                if let Ok((schema, window_view)) = crate::state_paced_backtest::adaptive_profile_window(
+                                    &event, &market_snapshot, profile, &definition.instrument_id, &definition.venue_id,
+                                ) {
+                                    if !schema.variables.is_empty() {
+                                        let adaptive_states: Collection<Document> =
+                                            s.database.collection("adaptive_mechanics_runtime_states");
+                                        match adaptive_states.find_one(doc! {
+                                            "instrument_id": &definition.instrument_id,
+                                            "venue_id": &definition.venue_id,
+                                            "schema_fingerprint": &schema.schema_fingerprint,
+                                        }, None).await {
+                                            Ok(stored) => {
+                                                let learner = match stored {
+                                                    Some(document) => document.get_document("learner").ok()
+                                                        .and_then(|value| mongodb::bson::from_document::<crate::adaptive_mechanics::AdaptiveRelationshipState>(value.clone()).ok())
+                                                        .and_then(|value| value.normalized_for_schema(&schema).ok()),
+                                                    None => crate::adaptive_mechanics::AdaptiveRelationshipState::new(&schema).ok(),
+                                                };
+                                                if let Some(learner) = learner {
+                                                    let tick = crate::adaptive_mechanics::AdaptiveTickSnapshot {
+                                                        instrument_id: window_view.instrument_id,
+                                                        venue_id: window_view.venue_id,
+                                                        event_time_ms: window_view.event_time_cutoff_ms,
+                                                        variables: window_view.variables,
+                                                        spread_bps: window_view.spread_bps,
+                                                        spread_age_ms: window_view.spread_age_ms,
+                                                    };
+                                                    match crate::adaptive_mechanics::evaluate_adaptive_tick_snapshot(
+                                                        &schema, &learner, &tick,
+                                                        &crate::adaptive_mechanics::AdaptiveMechanicsConfig {
+                                                            learned_weight: config.learned_weight,
+                                                            live_weight: config.live_weight,
+                                                            ..crate::adaptive_mechanics::AdaptiveMechanicsConfig::default()
+                                                        },
+                                                    ) {
+                                                        Ok(decision) => {
+                                                            let mut payload = serde_json::to_value(decision).unwrap_or(serde_json::Value::Null);
+                                                            payload["decision_scope"] = serde_json::Value::String("read_only_tick_preview".to_owned());
+                                                            payload["execution_eligible"] = serde_json::Value::Bool(false);
+                                                            payload["learning_sample_recorded"] = serde_json::Value::Bool(false);
+                                                            adaptive_tick_evaluation = Some(payload);
+                                                        }
+                                                        Err(error) => tracing::debug!(error=%error,
+                                                            instrument_id=%definition.instrument_id,
+                                                            "read-only adaptive tick evaluation unavailable"),
+                                                    }
+                                                }
+                                            }
+                                            Err(error) => tracing::debug!(error=%error,
+                                                instrument_id=%definition.instrument_id,
+                                                "adaptive tick preview skipped because durable learner state is unavailable"),
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(None) => {}
+            Err(error) => tracing::debug!(error=%error, symbol=%event.symbol,
+                "adaptive tick preview skipped because canonical instrument lookup is unavailable"),
+        }
+    }
+
     if boundary_closed {
         let window_end_ms = session.last_committed_window_end_ms.unwrap_or(target_window_start);
         let window_start_ms = window_end_ms.saturating_sub(config.window_ms);
@@ -6386,6 +6470,7 @@ pub(crate) async fn ingest(
         "state":snapshot,
         "decision":decision_json,
         "market_vector":market_vector_value,
+        "adaptive_tick_evaluation":adaptive_tick_evaluation,
         "market_vector_persisted":market_vector_persisted,
         "checkpoint_persisted":checkpoint_persisted,
         "v2_relationship_discovery":{
@@ -6402,6 +6487,7 @@ pub(crate) async fn ingest(
         "status":"accepted",
         "state":snapshot,
         "decision":decision_json,
+        "adaptive_tick_evaluation":adaptive_tick_evaluation,
         "market_vector_persisted":market_vector_persisted,
         "event_persisted":false,
         "state_persisted":true,
