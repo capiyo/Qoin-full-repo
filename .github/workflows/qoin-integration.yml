@@ -120,7 +120,7 @@ jobs:
           export QOIN_STATE_PACED_BACKTEST_RETENTION=2
           ./target/debug/qoin-flow-engine >/tmp/qoin-axum.log 2>&1 &
           AXUM_PID=$!
-          cleanup() { kill "${DROGON_PID:-}" "$AXUM_PID" 2>/dev/null || true; }
+          cleanup() { kill "${DROGON_PID:-}" "${AXUM_REPLICA_PID:-}" "$AXUM_PID" 2>/dev/null || true; }
           trap cleanup EXIT
           # The gateway proxies its first /health request to Axum. Wait for the
           # upstream to be ready before starting Drogon so CI does not race its
@@ -140,6 +140,24 @@ jobs:
             exit 1
           fi
           jq -e '.market_streams.binance_usdm_enabled == false and .market_streams.coinbase_advanced_trade_enabled == false and .market_streams.kraken_spot_enabled == false' /tmp/axum-health.json
+          # A second Axum replica shares MongoDB but owns independent local actor
+          # state. Its reconciler must discover sessions started on replica A.
+          export QOIN_AXUM_ADDR=127.0.0.1:8082
+          export QOIN_AXUM_URL=http://127.0.0.1:8082
+          ./target/debug/qoin-flow-engine >/tmp/qoin-axum-replica.log 2>&1 &
+          AXUM_REPLICA_PID=$!
+          export QOIN_AXUM_ADDR=127.0.0.1:8081
+          export QOIN_AXUM_URL=http://127.0.0.1:8081
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8082/health >/tmp/axum-replica-health.json; then break; fi
+            if ! kill -0 "$AXUM_REPLICA_PID" 2>/dev/null; then
+              echo "Secondary Axum replica exited before becoming healthy"
+              cat /tmp/qoin-axum-replica.log
+              exit 1
+            fi
+            sleep 1
+          done
+          test -s /tmp/axum-replica-health.json
           ./build/drogon/qoin-gateway >/tmp/qoin-drogon.log 2>&1 &
           DROGON_PID=$!
           for attempt in $(seq 1 60); do
