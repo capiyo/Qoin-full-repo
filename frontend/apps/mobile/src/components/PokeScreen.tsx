@@ -1,0 +1,420 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import {
+  getQoinPokeConfig,
+  getQoinPokeSession,
+  getQoinPokeSessionHistory,
+  saveQoinPokeConfig,
+  startQoinPoke,
+  pauseQoinPoke,
+  resumeQoinPoke,
+  stopQoinPoke,
+  type QoinOperatingCycleConfig,
+  type QoinOperatingCycleSnapshot,
+  type QoinPaperAccountConfig,
+  type QoinPaperSessionSnapshot,
+} from "@qoin/core";
+
+type Props = { onAuthRequested: () => void };
+type PokeHistory = { decisions: Record<string, unknown>[]; trades: Record<string, unknown>[] };
+type FieldProps = {
+  label: string;
+  value: string;
+  onChangeText: (value: string) => void;
+  keyboardType?: "default" | "numeric" | "decimal-pad";
+  editable?: boolean;
+  placeholder?: string;
+};
+
+const COLORS = {
+  background: "#0B0E11",
+  surface: "#181A20",
+  raised: "#1E2329",
+  border: "#2B3139",
+  text: "#EAECEF",
+  muted: "#848E9C",
+  yellow: "#F0B90B",
+  green: "#0ECB81",
+  red: "#F6465D",
+};
+
+function Field({ label, value, onChangeText, keyboardType = "default", editable = true, placeholder }: FieldProps) {
+  return (
+    <View style={styles.field}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      <TextInput
+        accessibilityLabel={label}
+        value={value}
+        onChangeText={onChangeText}
+        keyboardType={keyboardType}
+        editable={editable}
+        placeholder={placeholder ?? ""}
+        placeholderTextColor={COLORS.muted}
+        style={[styles.input, !editable && styles.inputDisabled]}
+        selectionColor={COLORS.yellow}
+        autoCapitalize="none"
+      />
+    </View>
+  );
+}
+
+function recordValue(record: Record<string, unknown>, ...keys: string[]): string {
+  for (const key of keys) {
+    const value = record[key];
+    if (value !== undefined && value !== null && String(value).length > 0) return String(value);
+  }
+  return "—";
+}
+
+function money(value: number | null | undefined, currency: string): string {
+  return Number.isFinite(value) ? `${currency} ${Number(value).toFixed(2)}` : "—";
+}
+
+function initialAccount(): QoinPaperAccountConfig {
+  return {
+    symbol: "",
+    venue: "",
+    quote_currency: "",
+    initial_cash: 100,
+    notional_per_trade: 25,
+    contract_multiplier: 1,
+    quantity_step: 0.000001,
+    reinvest_profits: true,
+    fee_bps: 10,
+    slippage_bps: 5,
+    stop_loss_bps: null,
+    take_profit_bps: null,
+    trailing_stop_bps: null,
+    activity_unit: "ticks",
+  };
+}
+
+export default function PokeScreen({ onAuthRequested }: Props) {
+  const [cycle, setCycle] = useState<QoinOperatingCycleSnapshot | null>(null);
+  const [paper, setPaper] = useState<QoinPaperSessionSnapshot | null>(null);
+  const [history, setHistory] = useState<PokeHistory | null>(null);
+  const [form, setForm] = useState<QoinPaperAccountConfig>(initialAccount);
+  const [observation, setObservation] = useState("5");
+  const [evaluation, setEvaluation] = useState("15");
+  const [sessionMinutes, setSessionMinutes] = useState("0");
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState("");
+  const loaded = useRef(false);
+
+  const refresh = useCallback(async (hydrateForm: boolean) => {
+    const [nextCycle, nextPaper, nextHistory] = await Promise.all([
+      getQoinPokeConfig(),
+      getQoinPokeSession(),
+      getQoinPokeSessionHistory({ limit: 10 }),
+    ]);
+    setCycle(nextCycle);
+    setPaper(nextPaper);
+    setHistory(nextHistory);
+    if (hydrateForm || !loaded.current) {
+      setObservation(String(nextCycle.config.observation_minutes));
+      setEvaluation(String(nextCycle.config.weight_evaluation_minutes));
+      setSessionMinutes(String(nextCycle.config.session_minutes));
+      const saved = nextCycle.config.paper_accounts[0];
+      setForm(saved ? { ...initialAccount(), ...saved } : initialAccount());
+      loaded.current = true;
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const load = async (hydrateForm: boolean) => {
+      try {
+        await refresh(hydrateForm);
+        if (active) setStatus("");
+      } catch (error) {
+        if (active) setStatus(error instanceof Error ? error.message : "Poke status is unavailable.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void load(true);
+    const timer = setInterval(() => { if (active) void load(false); }, 5000);
+    return () => { active = false; clearInterval(timer); };
+  }, [refresh]);
+
+  const running = Boolean(cycle?.active);
+  const paused = Boolean(cycle?.paused);
+  const locked = running || paused;
+  const account = useMemo<QoinPaperAccountConfig>(() => ({
+    ...form,
+    symbol: form.symbol.trim().toUpperCase(),
+    venue: form.venue.trim().toLowerCase(),
+    quote_currency: form.quote_currency.trim().toUpperCase(),
+    initial_cash: Number(form.initial_cash),
+    notional_per_trade: Number(form.notional_per_trade),
+    contract_multiplier: Number(form.contract_multiplier),
+    quantity_step: Number(form.quantity_step),
+    fee_bps: Number(form.fee_bps),
+    slippage_bps: Number(form.slippage_bps),
+    stop_loss_bps: form.stop_loss_bps == null || String(form.stop_loss_bps).trim() === "" ? null : Number(form.stop_loss_bps),
+    take_profit_bps: form.take_profit_bps == null || String(form.take_profit_bps).trim() === "" ? null : Number(form.take_profit_bps),
+    trailing_stop_bps: form.trailing_stop_bps == null || String(form.trailing_stop_bps).trim() === "" ? null : Number(form.trailing_stop_bps),
+    execution_latency_ms: form.execution_latency_ms == null ? undefined : Number(form.execution_latency_ms),
+    max_order_age_ms: form.max_order_age_ms == null ? undefined : Number(form.max_order_age_ms),
+    activity_threshold: form.activity_threshold == null ? null : Number(form.activity_threshold),
+  }), [form]);
+
+  const valid = useMemo(() => {
+    const durations = [Number(observation), Number(evaluation), Number(sessionMinutes)];
+    const optionalStops = [account.stop_loss_bps, account.take_profit_bps, account.trailing_stop_bps];
+    return durations.every(Number.isInteger)
+      && durations[0] >= 1 && durations[0] <= 120
+      && durations[1] >= 1 && durations[1] <= 720
+      && durations[2] >= 0 && durations[2] <= 1440
+      && account.symbol.length > 0 && account.venue.length > 0 && account.quote_currency.length > 0
+      && [account.initial_cash, account.notional_per_trade, account.contract_multiplier, account.quantity_step, account.fee_bps, account.slippage_bps].every(Number.isFinite)
+      && account.initial_cash > 0 && account.notional_per_trade > 0 && account.notional_per_trade <= account.initial_cash
+      && account.contract_multiplier > 0 && account.quantity_step > 0
+      && account.fee_bps >= 0 && account.fee_bps <= 100
+      && account.slippage_bps >= 0 && account.slippage_bps <= 100
+      && optionalStops.every(value => value == null || (Number.isFinite(value) && value > 0 && value <= 10_000))
+      && (account.execution_latency_ms == null || (Number.isInteger(account.execution_latency_ms) && account.execution_latency_ms >= 0 && account.execution_latency_ms <= 60_000))
+      && (account.max_order_age_ms == null || (Number.isInteger(account.max_order_age_ms) && account.max_order_age_ms >= 1_000 && account.max_order_age_ms <= 86_400_000))
+      && (account.activity_threshold == null || (Number.isFinite(account.activity_threshold) && account.activity_threshold > 0));
+  }, [observation, evaluation, sessionMinutes, account]);
+
+  const change = <K extends keyof QoinPaperAccountConfig>(key: K, value: QoinPaperAccountConfig[K]) => {
+    setForm(current => ({ ...current, [key]: value }));
+  };
+
+  const act = async (action: "configure" | "start" | "pause" | "resume" | "stop") => {
+    if (busy) return;
+    if (action === "configure" && !valid) {
+      setStatus("Check the symbol, venue, currency, capital, notional, quantity and cost assumptions.");
+      return;
+    }
+    setBusy(true);
+    setStatus("");
+    try {
+      if (action === "configure") {
+        const config: QoinOperatingCycleConfig = {
+          observation_minutes: Number(observation),
+          weight_evaluation_minutes: Number(evaluation),
+          session_minutes: Number(sessionMinutes),
+          mode: "paper",
+          paper_accounts: [account],
+        };
+        await saveQoinPokeConfig(config);
+      } else if (action === "start") await startQoinPoke();
+      else if (action === "pause") await pauseQoinPoke();
+      else if (action === "resume") await resumeQoinPoke();
+      else await stopQoinPoke();
+      await refresh(true);
+      setStatus(action === "stop" ? "Poke stopped." : action === "start" ? "Poke started." : action === "pause" ? "Poke paused." : action === "resume" ? "Poke resumed." : "Poke configuration saved.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Poke action failed.";
+      setStatus(message);
+      if (/unauthori[sz]ed|sign.?in|session expired/i.test(message)) onAuthRequested();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const firstAccount = paper?.accounts?.[0];
+  const orderHistory = firstAccount?.order_history ?? (firstAccount?.latest_order ? [firstAccount.latest_order] : []);
+  const recentOrders = [...orderHistory].slice(-5).reverse();
+  const recentDecisions = (history?.decisions ?? []).slice(0, 5);
+  const recentTrades = (history?.trades ?? []).slice(0, 5);
+  const currency = firstAccount?.quote_currency ?? account.quote_currency || "—";
+
+  if (loading && !cycle) {
+    return <View style={styles.loading}><ActivityIndicator color={COLORS.yellow} size="large" /><Text style={styles.muted}>Loading Poke session…</Text></View>;
+  }
+
+  return (
+    <ScrollView style={styles.root} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <View style={styles.header}>
+        <View style={styles.headerCopy}>
+          <Text style={styles.eyebrow}>RESEARCH OPERATIONS</Text>
+          <Text style={styles.title}>Poke</Text>
+          <Text style={styles.subtitle}>Live market observations with isolated simulated execution.</Text>
+        </View>
+        <View style={styles.phasePill}><Text style={styles.phaseText}>{(cycle?.phase ?? "not_loaded").replace(/_/g, " ").toUpperCase()}</Text></View>
+      </View>
+
+      <View style={styles.notice}>
+        <Text style={styles.noticeTitle}>Paper-only execution</Text>
+        <Text style={styles.noticeText}>Poke uses provider market data and its own virtual account ledger. Live execution is disabled by the server contract; no broker orders are sent.</Text>
+      </View>
+
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Session configuration</Text>
+        <View style={styles.fields}>
+          <Field label="Observation (minutes)" value={observation} onChangeText={setObservation} keyboardType="numeric" editable={!locked} />
+          <Field label="Weight evaluation (minutes)" value={evaluation} onChangeText={setEvaluation} keyboardType="numeric" editable={!locked} />
+          <Field label="Session cap (0 = continuous)" value={sessionMinutes} onChangeText={setSessionMinutes} keyboardType="numeric" editable={!locked} />
+          <Field label="Symbol" value={form.symbol} onChangeText={value => change("symbol", value)} editable={!locked} placeholder="Provider symbol" />
+          <Field label="Venue / provider ID" value={form.venue} onChangeText={value => change("venue", value)} editable={!locked} placeholder="Linked provider ID" />
+          <Field label="Quote currency" value={form.quote_currency} onChangeText={value => change("quote_currency", value)} editable={!locked} placeholder="e.g. USD" />
+          <Field label="Starting capital" value={String(form.initial_cash)} onChangeText={value => change("initial_cash", Number(value))} keyboardType="decimal-pad" editable={!locked} />
+          <Field label="Entry notional" value={String(form.notional_per_trade)} onChangeText={value => change("notional_per_trade", Number(value))} keyboardType="decimal-pad" editable={!locked} />
+          <Field label="Contract multiplier" value={String(form.contract_multiplier)} onChangeText={value => change("contract_multiplier", Number(value))} keyboardType="decimal-pad" editable={!locked} />
+          <Field label="Quantity step" value={String(form.quantity_step)} onChangeText={value => change("quantity_step", Number(value))} keyboardType="decimal-pad" editable={!locked} />
+          <Field label="Fee (bps)" value={String(form.fee_bps)} onChangeText={value => change("fee_bps", Number(value))} keyboardType="decimal-pad" editable={!locked} />
+          <Field label="Slippage (bps)" value={String(form.slippage_bps)} onChangeText={value => change("slippage_bps", Number(value))} keyboardType="decimal-pad" editable={!locked} />
+          <Field label="Stop loss (bps)" value={form.stop_loss_bps == null ? "" : String(form.stop_loss_bps)} onChangeText={value => change("stop_loss_bps", value.trim() ? Number(value) : null)} keyboardType="decimal-pad" editable={!locked} placeholder="Optional" />
+          <Field label="Take profit (bps)" value={form.take_profit_bps == null ? "" : String(form.take_profit_bps)} onChangeText={value => change("take_profit_bps", value.trim() ? Number(value) : null)} keyboardType="decimal-pad" editable={!locked} placeholder="Optional" />
+          <Field label="Trailing stop (bps)" value={form.trailing_stop_bps == null ? "" : String(form.trailing_stop_bps)} onChangeText={value => change("trailing_stop_bps", value.trim() ? Number(value) : null)} keyboardType="decimal-pad" editable={!locked} placeholder="Optional" />
+          <Field label="Execution latency (ms)" value={form.execution_latency_ms == null ? "" : String(form.execution_latency_ms)} onChangeText={value => change("execution_latency_ms", value.trim() ? Number(value) : undefined)} keyboardType="numeric" editable={!locked} placeholder="Optional" />
+          <Field label="Max order age (ms)" value={form.max_order_age_ms == null ? "" : String(form.max_order_age_ms)} onChangeText={value => change("max_order_age_ms", value.trim() ? Number(value) : undefined)} keyboardType="numeric" editable={!locked} placeholder="Optional" />
+          <Field label="Activity threshold" value={form.activity_threshold == null ? "" : String(form.activity_threshold)} onChangeText={value => change("activity_threshold", value.trim() ? Number(value) : null)} keyboardType="decimal-pad" editable={!locked} placeholder="Optional" />
+        </View>
+        <View style={styles.segment}>
+          <Text style={styles.fieldLabel}>Activity unit</Text>
+          {(["ticks", "volume"] as const).map(unit => (
+            <Pressable key={unit} disabled={locked} onPress={() => change("activity_unit", unit)} style={[styles.segmentButton, form.activity_unit === unit && styles.segmentButtonActive, locked && styles.disabled]}>
+              <Text style={[styles.segmentText, form.activity_unit === unit && styles.segmentTextActive]}>{unit.toUpperCase()}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <View style={styles.actions}>
+          <ActionButton label="Save configuration" disabled={busy || locked} onPress={() => void act("configure")} secondary />
+          <ActionButton label="Start Poke" disabled={busy || locked || !valid} onPress={() => void act("start")} />
+          {running ? <ActionButton label="Pause" disabled={busy} onPress={() => void act("pause")} secondary /> : paused ? <ActionButton label="Resume" disabled={busy} onPress={() => void act("resume")} secondary /> : null}
+          <ActionButton label="Stop" disabled={busy || (!running && !paused)} onPress={() => void act("stop")} secondary />
+        </View>
+        {busy ? <ActivityIndicator color={COLORS.yellow} style={styles.inlineSpinner} /> : null}
+        {status ? <Text accessibilityLiveRegion="polite" style={styles.status}>{status}</Text> : null}
+      </View>
+
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Virtual account</Text>
+        {firstAccount ? (
+          <>
+            <View style={styles.metrics}>
+              <Metric label="Equity" value={money(firstAccount.equity, currency)} />
+              <Metric label="Net P&L" value={money(firstAccount.net_pnl, currency)} tone={firstAccount.net_pnl >= 0 ? "positive" : "negative"} />
+              <Metric label="Realized" value={money(firstAccount.realized_pnl, currency)} />
+              <Metric label="Unrealized" value={money(firstAccount.unrealized_pnl, currency)} />
+              <Metric label="Drawdown" value={`${firstAccount.max_drawdown_pct.toFixed(2)}%`} />
+              <Metric label="Fees paid" value={money(firstAccount.fees_paid, currency)} />
+              <Metric label="Events / decisions" value={`${firstAccount.events} / ${firstAccount.decisions}`} />
+              <Metric label="Entries / exits" value={`${firstAccount.entries} / ${firstAccount.exits}`} />
+              <Metric label="Wins / losses" value={`${firstAccount.wins} / ${firstAccount.losses}`} />
+              <Metric label="Win rate" value={`${firstAccount.win_rate_pct.toFixed(1)}%`} />
+            </View>
+            <Text style={styles.accountIdentity}>{firstAccount.venue} · {firstAccount.symbol} · {firstAccount.quote_currency}</Text>
+          </>
+        ) : <Text style={styles.empty}>Save a paper account configuration to initialize the virtual ledger.</Text>}
+      </View>
+
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Simulated order lifecycle</Text>
+        {recentOrders.length ? recentOrders.map(order => (
+          <View key={order.order_id} style={styles.rowCard}>
+            <View style={styles.rowCopy}>
+              <Text style={styles.rowTitle}>{order.side.toUpperCase()} · {order.order_id.slice(0, 12)}</Text>
+              <Text style={styles.rowSub}>{order.filled_quantity ?? 0} filled / {order.remaining_quantity ?? 0} remaining · fee {money(order.fees_paid, currency)}</Text>
+            </View>
+            <Text style={styles.orderStatus}>{order.status.replace(/_/g, " ").toUpperCase()}</Text>
+          </View>
+        )) : <Text style={styles.empty}>No simulated orders recorded yet.</Text>}
+      </View>
+
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Recent decisions</Text>
+        {recentDecisions.length ? recentDecisions.map((decision, index) => (
+          <View key={recordValue(decision, "decision_id", "event_id") + index} style={styles.rowCard}>
+            <View style={styles.rowCopy}>
+              <Text style={styles.rowTitle}>{recordValue(decision, "symbol", "instrument_id")} · {recordValue(decision, "action", "decision", "direction")}</Text>
+              <Text style={styles.rowSub}>Score {recordValue(decision, "score", "directional_score")} · {recordValue(decision, "created_at_ms", "timestamp_ms")}</Text>
+            </View>
+            <Text style={styles.orderStatus}>{recordValue(decision, "edge_status", "adaptive_edge_status")}</Text>
+          </View>
+        )) : <Text style={styles.empty}>No decisions recorded yet.</Text>}
+      </View>
+
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Recent trades</Text>
+        {recentTrades.length ? recentTrades.map((trade, index) => (
+          <View key={recordValue(trade, "trade_id", "position_id") + index} style={styles.rowCard}>
+            <View style={styles.rowCopy}>
+              <Text style={styles.rowTitle}>{recordValue(trade, "symbol", "instrument_id")} · {recordValue(trade, "side", "direction")}</Text>
+              <Text style={styles.rowSub}>{recordValue(trade, "entry_price")} → {recordValue(trade, "exit_price")} · {recordValue(trade, "status")}</Text>
+            </View>
+            <Text style={styles.orderStatus}>{recordValue(trade, "net_pnl", "pnl")}</Text>
+          </View>
+        )) : <Text style={styles.empty}>No trades recorded yet.</Text>}
+      </View>
+    </ScrollView>
+  );
+}
+
+function ActionButton({ label, disabled, onPress, secondary = false }: { label: string; disabled: boolean; onPress: () => void; secondary?: boolean }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={[styles.button, secondary && styles.buttonSecondary, disabled && styles.disabled]}>
+      <Text style={[styles.buttonText, secondary && styles.buttonTextSecondary]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function Metric({ label, value, tone }: { label: string; value: string; tone?: "positive" | "negative" }) {
+  return (
+    <View style={styles.metric}>
+      <Text style={styles.metricLabel}>{label}</Text>
+      <Text style={[styles.metricValue, tone === "positive" && { color: COLORS.green }, tone === "negative" && { color: COLORS.red }]}>{value}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: COLORS.background },
+  content: { padding: 16, paddingBottom: 132, gap: 14 },
+  loading: { flex: 1, backgroundColor: COLORS.background, alignItems: "center", justifyContent: "center", gap: 12 },
+  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
+  headerCopy: { flex: 1 },
+  eyebrow: { color: COLORS.yellow, fontSize: 10, letterSpacing: 1.4, fontWeight: "700" },
+  title: { color: COLORS.text, fontSize: 25, fontWeight: "700", marginTop: 4 },
+  subtitle: { color: COLORS.muted, fontSize: 12, marginTop: 4, lineHeight: 18 },
+  phasePill: { borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.raised, borderRadius: 16, paddingHorizontal: 10, paddingVertical: 7 },
+  phaseText: { color: COLORS.yellow, fontSize: 9, fontWeight: "700" },
+  notice: { backgroundColor: COLORS.raised, borderColor: COLORS.border, borderWidth: 1, borderRadius: 12, padding: 12, gap: 4 },
+  noticeTitle: { color: COLORS.yellow, fontSize: 12, fontWeight: "700" },
+  noticeText: { color: COLORS.muted, fontSize: 11, lineHeight: 17 },
+  section: { backgroundColor: COLORS.surface, borderColor: COLORS.border, borderWidth: 1, borderRadius: 14, padding: 13, gap: 12 },
+  sectionTitle: { color: COLORS.text, fontSize: 14, fontWeight: "700" },
+  fields: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  field: { width: "48%", minWidth: 132, gap: 5 },
+  fieldLabel: { color: COLORS.muted, fontSize: 10, fontWeight: "600" },
+  input: { color: COLORS.text, backgroundColor: COLORS.raised, borderColor: COLORS.border, borderWidth: 1, borderRadius: 8, paddingHorizontal: 9, paddingVertical: 9, fontSize: 12, minHeight: 39 },
+  inputDisabled: { opacity: 0.55 },
+  segment: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
+  segmentButton: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 7 },
+  segmentButtonActive: { borderColor: COLORS.yellow, backgroundColor: "#2B2412" },
+  segmentText: { color: COLORS.muted, fontSize: 10, fontWeight: "700" },
+  segmentTextActive: { color: COLORS.yellow },
+  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  button: { backgroundColor: COLORS.yellow, borderRadius: 8, paddingHorizontal: 13, paddingVertical: 10, alignItems: "center", justifyContent: "center" },
+  buttonSecondary: { backgroundColor: COLORS.raised, borderWidth: 1, borderColor: COLORS.border },
+  buttonText: { color: "#111111", fontSize: 11, fontWeight: "700" },
+  buttonTextSecondary: { color: COLORS.text },
+  disabled: { opacity: 0.4 },
+  inlineSpinner: { alignSelf: "flex-start" },
+  status: { color: COLORS.yellow, fontSize: 11, lineHeight: 16 },
+  metrics: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  metric: { width: "48%", backgroundColor: COLORS.raised, borderRadius: 9, padding: 10, gap: 5 },
+  metricLabel: { color: COLORS.muted, fontSize: 9 },
+  metricValue: { color: COLORS.text, fontSize: 13, fontWeight: "700" },
+  accountIdentity: { color: COLORS.muted, fontSize: 10 },
+  empty: { color: COLORS.muted, fontSize: 11, lineHeight: 17 },
+  rowCard: { backgroundColor: COLORS.raised, borderRadius: 9, padding: 10, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  rowCopy: { flex: 1, gap: 4 },
+  rowTitle: { color: COLORS.text, fontSize: 11, fontWeight: "700" },
+  rowSub: { color: COLORS.muted, fontSize: 9, lineHeight: 14 },
+  orderStatus: { color: COLORS.yellow, fontSize: 9, fontWeight: "700", maxWidth: 100, textAlign: "right" },
+  muted: { color: COLORS.muted, fontSize: 11 },
+});
