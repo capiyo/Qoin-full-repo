@@ -20,12 +20,13 @@ import { ArchiveExploreScreen } from "./src/screens/ArchiveExploreScreen";
 import { WalletScreen } from "./src/screens/WalletScreen";
 import { SettingsScreen } from "./src/screens/SettingsScreen";
 import { PositionsScreen } from "./src/screens/PositionsScreen";
+import PokeScreen from "./src/components/PokeScreen";
 
 export type RootStackParamList = { Login: undefined; Dashboard: undefined; Wallet: undefined; Settings: undefined; Positions: undefined };
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const navigationRef = createNavigationContainerRef<RootStackParamList>();
 
-type MainTab = "Archive" | "Forex" | "Stocks" | "Derivatives";
+type MainTab = "Archive" | "Forex" | "Stocks" | "Derivatives" | "Poke";
 type MainTabsProps = NativeStackScreenProps<RootStackParamList, "Dashboard">;
 type WalletProps = NativeStackScreenProps<RootStackParamList, "Wallet">;
 
@@ -36,7 +37,7 @@ function WalletRoute({ navigation }: WalletProps) {
 function TabBar({ current, onChange, visible, bottomInset }: { current: MainTab; onChange: (tab: MainTab) => void; visible: boolean; bottomInset: number }) {
   return (
     <Animated.View pointerEvents={visible ? "auto" : "none"} style={[styles.tabBar, { bottom: bottomInset + 8, opacity: visible ? 1 : 0, transform: [{ translateY: visible ? 0 : 72 }] }]} accessibilityRole="tablist">
-      {(["Archive", "Forex", "Derivatives", "Stocks"] as MainTab[]).map((tab) => {
+      {(["Archive", "Forex", "Derivatives", "Stocks", "Poke"] as MainTab[]).map((tab) => {
         const active = current === tab;
         return (
           <Pressable key={tab} accessibilityRole="tab" accessibilityLabel={tab} accessibilityState={{ selected: active }} onPress={() => onChange(tab)} style={[styles.tabItem, active && styles.tabItemActive]}>
@@ -46,6 +47,8 @@ function TabBar({ current, onChange, visible, bottomInset }: { current: MainTab;
               <Svg width={19} height={19} viewBox="0 0 24 24"><Circle cx={12} cy={12} r={8.5} fill="none" stroke={active ? "#F0B90B" : "#848E9C"} strokeWidth={1.7} /><Path d="M4 12h16M12 3.5c2.2 2.3 3.2 5.1 3.2 8.5s-1 6.2-3.2 8.5c-2.2-2.3-3.2-5.1-3.2-8.5S9.8 5.8 12 3.5Z" fill="none" stroke={active ? "#F0B90B" : "#848E9C"} strokeWidth={1.5} /></Svg>
             ) : tab === "Stocks" ? (
               <Svg width={19} height={19} viewBox="0 0 24 24"><Path d="M4 19.5V13M10 19.5V8M16 19.5V4.5M22 19.5H2" fill="none" stroke={active ? "#F0B90B" : "#848E9C"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" /></Svg>
+            ) : tab === "Poke" ? (
+              <Svg width={19} height={19} viewBox="0 0 24 24"><Path d="M3 12h4l2.1-5.2L13 17l2.2-5H21" fill="none" stroke={active ? "#F0B90B" : "#848E9C"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" /><Circle cx={12} cy={12} r={10} fill="none" stroke={active ? "#F0B90B" : "#848E9C"} strokeWidth={1.2} opacity={0.7} /></Svg>
             ) : (
               <Svg width={19} height={19} viewBox="0 0 24 24"><Path d="M4 18.5 9 13l3 2.5 7-8M14 7.5h5v5" fill="none" stroke={active ? "#F0B90B" : "#848E9C"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" /><Path d="M4 21h16" fill="none" stroke={active ? "#F0B90B" : "#848E9C"} strokeWidth={1.5} strokeLinecap="round" /></Svg>
             )}
@@ -63,13 +66,17 @@ function MainTabs({ navigation }: MainTabsProps) {
   return (
     <View style={styles.main}>
       <View style={styles.screen}>
-        <ArchiveExploreScreen mode={tab}
-          onAuthRequested={() => navigation.navigate("Login")}
-          onWalletRequested={() => navigation.navigate("Wallet")}
-          onSettingsRequested={() => navigation.navigate("Settings")}
-          onPositionsRequested={() => navigation.navigate("Positions")}
-          onHeaderVisibilityChange={setChromeVisible}
-          onNavigateTab={(nextTab) => { setChromeVisible(true); setTab(nextTab); }} />
+        {tab === "Poke" ? (
+          <PokeScreen onAuthRequested={() => navigation.navigate("Login")} />
+        ) : (
+          <ArchiveExploreScreen mode={tab}
+            onAuthRequested={() => navigation.navigate("Login")}
+            onWalletRequested={() => navigation.navigate("Wallet")}
+            onSettingsRequested={() => navigation.navigate("Settings")}
+            onPositionsRequested={() => navigation.navigate("Positions")}
+            onHeaderVisibilityChange={setChromeVisible}
+            onNavigateTab={(nextTab) => { setChromeVisible(true); setTab(nextTab); }} />
+        )}
       </View>
       <TabBar bottomInset={insets.bottom} current={tab} onChange={(nextTab) => { setChromeVisible(true); setTab(nextTab); }} visible={chromeVisible} />
     </View>
