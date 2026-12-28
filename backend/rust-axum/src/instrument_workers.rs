@@ -144,7 +144,7 @@ pub struct WorkerFill {
 enum WorkerCommand {
     MarketData { payload: serde_json::Value, at_ms: i64, reply: oneshot::Sender<bool> },
     Fill(WorkerFill),
-    ConfigureTiming { unit: ActivityUnit, reply: oneshot::Sender<Result<(), String>> },
+    ConfigureTiming { unit: ActivityUnit, activity_threshold: Option<f64>, reply: oneshot::Sender<Result<(), String>> },
     ActivityBar { bar: ActivityBar, reply: oneshot::Sender<Result<(), String>> },
     ProviderActivityEvent { event: crate::MarketEvent, reply: oneshot::Sender<Result<ProviderActivityResult, String>> },
     #[cfg(test)]
@@ -317,10 +317,16 @@ impl InstrumentWorkerSupervisor {
     }
 
     pub async fn configure_timing(&self, key: &InstrumentWorkerKey, unit: ActivityUnit) -> Result<(), String> {
+        self.configure_timing_with_threshold(key, unit, None).await
+    }
+
+    pub async fn configure_timing_with_threshold(
+        &self, key: &InstrumentWorkerKey, unit: ActivityUnit, activity_threshold: Option<f64>,
+    ) -> Result<(), String> {
         let workers = self.workers.lock().await;
         let worker = workers.get(key).ok_or("instrument worker is not running")?;
         let (tx, rx) = oneshot::channel();
-        worker.tx.send(WorkerCommand::ConfigureTiming { unit, reply: tx }).await
+        worker.tx.send(WorkerCommand::ConfigureTiming { unit, activity_threshold, reply: tx }).await
             .map_err(|_| "instrument worker channel is closed")?;
         rx.await.map_err(|_| "instrument worker timing configuration reply was lost")?
     }
@@ -716,7 +722,7 @@ impl InstrumentWorkerSupervisor {
     }
 
     pub async fn ensure_poke_worker(
-        &self, key: InstrumentWorkerKey, unit: ActivityUnit,
+        &self, key: InstrumentWorkerKey, unit: ActivityUnit, activity_threshold: Option<f64>,
     ) -> Result<bool, String> {
         if !key.account.starts_with("poke:") {
             return Err("Poke worker requires a namespaced virtual account identity".to_owned());
@@ -755,7 +761,7 @@ impl InstrumentWorkerSupervisor {
             Err(error) => return Err(error.to_owned()),
         };
         if started {
-            if let Err(error) = self.configure_timing(&key, unit).await {
+            if let Err(error) = self.configure_timing_with_threshold(&key, unit, activity_threshold).await {
                 let _ = self.stop_worker(&key).await;
                 return Err(error);
             }
@@ -1447,20 +1453,33 @@ async fn run_worker(
                     }
                 }
             }
-            WorkerCommand::ConfigureTiming { unit, reply } => {
+            WorkerCommand::ConfigureTiming { unit, activity_threshold, reply } => {
                 let scope = InstrumentEngineScope {
                     broker_id: key.broker.clone(),
                     account_id: key.account.clone(),
                     instrument_id: key.instrument.clone(),
                 };
-                let result = match state.adaptive_timing.as_ref() {
-                    Some(existing) if existing.scope != scope || existing.activity_unit != unit =>
-                        Err("worker timing scope or activity unit does not match".to_owned()),
-                    Some(_) => Ok(()),
-                    None => AdaptiveTimingState::new(scope, unit).map(|timing| {
-                        state.adaptive_timing = Some(timing);
-                    }).map_err(|error| error.to_owned()),
+                let threshold_valid = activity_threshold.is_none_or(|value| value.is_finite() && value > 0.0);
+                let volume_threshold = activity_threshold.or(state.provider_activity_threshold);
+                let result = if !threshold_valid {
+                    Err("worker provider activity threshold must be finite and positive".to_owned())
+                } else if unit == ActivityUnit::Volume && !volume_threshold.is_some_and(|value| value.is_finite() && value > 0.0) {
+                    Err("volume timing requires a canonical positive provider activity threshold".to_owned())
+                } else {
+                    match state.adaptive_timing.as_ref() {
+                        Some(existing) if existing.scope != scope || existing.activity_unit != unit =>
+                            Err("worker timing scope or activity unit does not match".to_owned()),
+                        Some(_) => Ok(()),
+                        None => AdaptiveTimingState::new(scope, unit).map(|timing| {
+                            state.adaptive_timing = Some(timing);
+                        }).map_err(|error| error.to_owned()),
+                    }
                 };
+                if result.is_ok() {
+                    if let Some(threshold) = volume_threshold {
+                        state.provider_activity_threshold = Some(threshold);
+                    }
+                }
                 if result.is_ok() {
                     state.revision = state.revision.saturating_add(1);
                     if let Some(database) = database.as_ref() {
@@ -1736,8 +1755,8 @@ mod poke_worker_lease_tests {
             account: "poke:cycle-a".into(),
             instrument: "BTCUSDT".into(),
         };
-        assert!(supervisor.ensure_poke_worker(key.clone(), ActivityUnit::Ticks).await.unwrap());
-        assert!(!supervisor.ensure_poke_worker(key.clone(), ActivityUnit::Ticks).await.unwrap());
+        assert!(supervisor.ensure_poke_worker(key.clone(), ActivityUnit::Ticks, None).await.unwrap());
+        assert!(!supervisor.ensure_poke_worker(key.clone(), ActivityUnit::Ticks, None).await.unwrap());
         assert!(supervisor.owns_worker_lease(&key).await);
         assert_eq!(supervisor.active_keys().await, vec![key.clone()]);
         assert!(supervisor.stop_worker(&key).await.unwrap());
@@ -1754,7 +1773,7 @@ mod poke_worker_lease_tests {
             account: "funded-account-1".into(),
             instrument: "BTCUSDT".into(),
         };
-        assert!(supervisor.ensure_poke_worker(key, ActivityUnit::Ticks).await.is_err());
+        assert!(supervisor.ensure_poke_worker(key, ActivityUnit::Ticks, None).await.is_err());
         assert!(supervisor.active_keys().await.is_empty());
     }
 }
