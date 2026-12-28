@@ -128,6 +128,90 @@ async fn cached_round_trip_commission_bps(
     available.then_some(amount_bps)
 }
 
+/// Cache only compact, provider-reconciled slippage evidence. A negative result
+/// is cached briefly so a missing five-fill sample does not trigger a Mongo scan
+/// on every market event.
+async fn cached_historical_slippage_bps(
+    state: &AppState,
+    key: &crate::instrument_workers::InstrumentWorkerKey,
+    direction: &str,
+    now_ms: i64,
+) -> Option<f64> {
+    const CACHE_MAX_AGE_MS: i64 = 5 * 60 * 1_000;
+    if now_ms <= 0 || !matches!(direction, "BUY" | "SELL") {
+        return None;
+    }
+    let cache_id = format!(
+        "{}:{}|{}:{}|{}:{}|{}:{}|{}",
+        key.owner.len(), key.owner, key.broker.len(), key.broker,
+        key.account.len(), key.account, key.instrument.len(), key.instrument, direction,
+    );
+    let collection = state.database.collection::<Document>("broker_slippage_evidence_cache");
+    let filter = doc! { "_id": &cache_id };
+    if let Ok(Some(cached)) = collection.find_one(filter.clone(), None).await {
+        let observed_at_ms = cached.get_i64("observed_at_ms").ok()?;
+        if observed_at_ms > 0 && observed_at_ms <= now_ms
+            && now_ms.saturating_sub(observed_at_ms) <= CACHE_MAX_AGE_MS
+        {
+            if cached.get_bool("available").ok()? {
+                let amount = cached.get_f64("slippage_cost_bps").ok()?;
+                return (amount.is_finite() && amount >= 0.0).then_some(amount);
+            }
+            return None;
+        }
+    }
+    let evidence = match crate::routes::load_historical_slippage_evidence(
+        &state.orders, &key.owner, &key.broker, &key.account,
+        &key.instrument, direction, now_ms,
+    ).await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::debug!(owner=%key.owner, broker=%key.broker, account=%key.account,
+                instrument=%key.instrument, direction, %error,
+                "historical broker slippage evidence lookup is unavailable");
+            return None;
+        }
+    };
+    let (available, slippage_cost_bps, sample_count, latest_evidence_ts_ms, evidence_ids) =
+        match evidence {
+            Some(value) if value.slippage_cost_bps.is_finite()
+                && value.slippage_cost_bps >= 0.0
+                && value.sample_count >= 5
+                && value.latest_evidence_ts_ms > 0
+                && value.latest_evidence_ts_ms <= now_ms =>
+            {
+                (true, value.slippage_cost_bps, value.sample_count as i64,
+                    value.latest_evidence_ts_ms, value.evidence_ids)
+            }
+            _ => (false, 0.0, 0_i64, 0_i64, Vec::<String>::new()),
+        };
+    let evidence_ids = evidence_ids.into_iter().take(100).map(mongodb::bson::Bson::String)
+        .collect::<Vec<_>>();
+    let update = doc! {
+        "$set": {
+            "owner_uid": &key.owner,
+            "broker_id": &key.broker,
+            "account_id": &key.account,
+            "instrument_id": &key.instrument,
+            "direction": direction,
+            "available": available,
+            "slippage_cost_bps": slippage_cost_bps,
+            "sample_count": sample_count,
+            "latest_evidence_ts_ms": latest_evidence_ts_ms,
+            "evidence_ids": evidence_ids,
+            "observed_at_ms": now_ms,
+        }
+    };
+    if let Err(error) = collection.update_one(
+        filter, update, Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+    ).await {
+        tracing::debug!(owner=%key.owner, broker=%key.broker, account=%key.account,
+            instrument=%key.instrument, direction, %error,
+            "historical broker slippage cache checkpoint failed");
+    }
+    available.then_some(slippage_cost_bps)
+}
+
 
 
 
@@ -6731,16 +6815,13 @@ pub(crate) async fn ingest(
                                                                                                 &s, worker_key, event.ts_ms,
                                                                                             ).await;
                                                                                             let direction_label = if direction > 0 { "BUY" } else { "SELL" };
-                                                                                            let historical_slippage = crate::routes::load_historical_slippage_evidence(
-                                                                                                &s.orders, &worker_key.owner, &worker_key.broker,
-                                                                                                &worker_key.account, &worker_key.instrument,
-                                                                                                direction_label, event.ts_ms,
-                                                                                            ).await.ok().flatten();
-                                                                                            let slippage_cost_bps = historical_slippage.as_ref()
-                                                                                                .map(|evidence| evidence.slippage_cost_bps).unwrap_or(0.0);
+                                                                                            let historical_slippage_bps = cached_historical_slippage_bps(
+                                                                                                &s, worker_key, direction_label, event.ts_ms,
+                                                                                            ).await;
+                                                                                            let slippage_cost_bps = historical_slippage_bps.unwrap_or(0.0);
                                                                                             let transaction_cost_verified =
                                                                                                 provider_commission_bps.is_some()
-                                                                                                    && historical_slippage.is_some();
+                                                                                                    && historical_slippage_bps.is_some();
                                                                                             let total_estimated_cost_bps =
                                                                                                 sample.round_trip_cost_bps
                                                                                                     + provider_commission_bps.unwrap_or(0.0)
