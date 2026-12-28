@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { View, ScrollView, Pressable, StyleSheet } from "react-native";
+import { View, ScrollView, Pressable, StyleSheet, TextInput } from "react-native";
 import { Text } from "../components/Typography";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { colors } from "../theme";
@@ -8,7 +8,7 @@ import { StatusBadge } from "../components/StatusBadge";
 import { CandleChart } from "../components/CandleChart";
 import { FeedBanner } from "../components/FeedBanner";
 import { MarketCoveragePanel } from "../components/MarketCoveragePanel";
-import { getQoinPokeSession, startQoinPoke, pauseQoinPoke, resumeQoinPoke, stopQoinPoke, type QoinPokeSessionSnapshot } from "@qoin/core";
+import { getQoinPokeSession, getQoinPokeConfig, saveQoinPokeConfig, startQoinPoke, pauseQoinPoke, resumeQoinPoke, stopQoinPoke, type QoinPokeSessionSnapshot } from "@qoin/core";
 
 function fmt(n: number) {
   return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -19,6 +19,11 @@ export function DashboardScreen() {
   const [poke, setPoke] = useState<QoinPokeSessionSnapshot | null>(null);
   const [pokeBusy, setPokeBusy] = useState(false);
   const [pokeMessage, setPokeMessage] = useState("");
+  const [pokeSymbol, setPokeSymbol] = useState("BTCUSDT");
+  const [pokeVenue, setPokeVenue] = useState("binance_usdm");
+  const [pokeCurrency, setPokeCurrency] = useState("USDT");
+  const [pokeCapital, setPokeCapital] = useState("100");
+  const [pokeNotional, setPokeNotional] = useState("25");
   const refreshPoke = useCallback(async () => {
     try {
       const snapshot = await getQoinPokeSession();
@@ -30,10 +35,60 @@ export function DashboardScreen() {
     }
   }, []);
   useEffect(() => {
+    let active = true;
+    getQoinPokeConfig().then(config => {
+      if (!active) return;
+      const account = config.config.paper_accounts[0];
+      if (account) {
+        setPokeSymbol(account.symbol);
+        setPokeVenue(account.venue);
+        setPokeCurrency(account.quote_currency);
+        setPokeCapital(String(account.initial_cash));
+        setPokeNotional(String(account.notional_per_trade));
+      }
+    }).catch(() => undefined);
     void refreshPoke();
     const timer = setInterval(() => void refreshPoke(), 5000);
-    return () => clearInterval(timer);
+    return () => { active = false; clearInterval(timer); };
   }, [refreshPoke]);
+  const savePokeConfiguration = async () => {
+    const initialCash = Number(pokeCapital);
+    const notional = Number(pokeNotional);
+    if (!pokeSymbol.trim() || !pokeVenue.trim() || !pokeCurrency.trim() ||
+        !Number.isFinite(initialCash) || !Number.isFinite(notional) ||
+        initialCash <= 0 || notional <= 0 || notional > initialCash) {
+      setPokeMessage("Enter a valid instrument, venue, currency, capital and notional.");
+      return;
+    }
+    setPokeBusy(true);
+    setPokeMessage("");
+    try {
+      await saveQoinPokeConfig({
+        observation_minutes: 5,
+        weight_evaluation_minutes: 60,
+        session_minutes: 0,
+        mode: "paper",
+        paper_accounts: [{
+          symbol: pokeSymbol.trim().toUpperCase(),
+          venue: pokeVenue.trim().toLowerCase(),
+          quote_currency: pokeCurrency.trim().toUpperCase(),
+          initial_cash: initialCash,
+          notional_per_trade: notional,
+          contract_multiplier: 1,
+          quantity_step: 0.000001,
+          reinvest_profits: true,
+          fee_bps: 10,
+          slippage_bps: 5,
+        }],
+      });
+      await refreshPoke();
+      setPokeMessage("Poke configuration saved. Session runs continuously until stopped.");
+    } catch (error) {
+      setPokeMessage(error instanceof Error ? error.message : "Poke configuration could not be saved.");
+    } finally {
+      setPokeBusy(false);
+    }
+  };
   const actOnPoke = async (action: "start" | "pause" | "resume" | "stop") => {
     setPokeBusy(true);
     setPokeMessage("");
@@ -99,6 +154,16 @@ export function DashboardScreen() {
           <Text style={styles.pokeDescription}>
             {poke?.accounts?.length ?? 0} simulated instrument accounts · server-side session · real orders disabled
           </Text>
+          <View style={styles.pokeConfig}>
+            <TextInput accessibilityLabel="Poke instrument" value={pokeSymbol} onChangeText={setPokeSymbol} autoCapitalize="characters" placeholder="Instrument (BTCUSDT)" placeholderTextColor={colors.textMuted} style={styles.pokeInput} editable={!poke?.active && !poke?.paused} />
+            <TextInput accessibilityLabel="Poke venue" value={pokeVenue} onChangeText={setPokeVenue} autoCapitalize="none" placeholder="Venue ID" placeholderTextColor={colors.textMuted} style={styles.pokeInput} editable={!poke?.active && !poke?.paused} />
+            <View style={styles.pokeConfigRow}>
+              <TextInput accessibilityLabel="Poke quote currency" value={pokeCurrency} onChangeText={setPokeCurrency} autoCapitalize="characters" placeholder="Currency" placeholderTextColor={colors.textMuted} style={[styles.pokeInput, styles.pokeInputHalf]} editable={!poke?.active && !poke?.paused} />
+              <TextInput accessibilityLabel="Poke starting capital" value={pokeCapital} onChangeText={setPokeCapital} keyboardType="decimal-pad" placeholder="Capital" placeholderTextColor={colors.textMuted} style={[styles.pokeInput, styles.pokeInputHalf]} editable={!poke?.active && !poke?.paused} />
+              <TextInput accessibilityLabel="Poke entry notional" value={pokeNotional} onChangeText={setPokeNotional} keyboardType="decimal-pad" placeholder="Notional" placeholderTextColor={colors.textMuted} style={[styles.pokeInput, styles.pokeInputHalf]} editable={!poke?.active && !poke?.paused} />
+            </View>
+            {!poke?.active && !poke?.paused ? <Pressable disabled={pokeBusy} onPress={() => void savePokeConfiguration()} style={styles.pokeButtonSecondary}><Text style={styles.pokeButtonText}>Save configuration</Text></Pressable> : null}
+          </View>
           {pokeMessage ? <Text style={styles.pokeError}>{pokeMessage}</Text> : null}
           <View style={styles.pokeActions}>
             {!poke?.active && !poke?.paused ? (
@@ -155,6 +220,10 @@ const styles = StyleSheet.create({
   pokeStatus: { color: colors.accent, fontSize: 10, fontWeight: "700", letterSpacing: 0.8 },
   pokeDescription: { color: colors.textMuted, fontSize: 11, marginTop: 6, lineHeight: 16 },
   pokeError: { color: colors.bearish, fontSize: 11, marginTop: 8 },
+  pokeConfig: { marginTop: 12, gap: 8 },
+  pokeConfigRow: { flexDirection: "row", gap: 6 },
+  pokeInput: { color: colors.textPrimary, borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, fontSize: 12 },
+  pokeInputHalf: { flex: 1, minWidth: 0 },
   pokeActions: { flexDirection: "row", gap: 8, marginTop: 12 },
   pokeButton: { backgroundColor: colors.accent, paddingHorizontal: 16, paddingVertical: 9, borderRadius: 8 },
   pokeButtonSecondary: { borderWidth: 1, borderColor: colors.border, paddingHorizontal: 16, paddingVertical: 9, borderRadius: 8 },
