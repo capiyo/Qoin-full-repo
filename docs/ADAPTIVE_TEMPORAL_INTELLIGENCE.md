@@ -210,3 +210,36 @@ MongoDB collection `live_position_timing_associations` uses a unique owner + bro
 At Axum startup, before scanner startup, Qoin scans active and previously unverified associations, resolves and authorizes the exact owner-scoped account adapter, and requires a fresh provider inventory record matching provider position ID, instrument, side and confirmed stop. Missing or unavailable provider positions are marked `provider_position_unverified` and are not resurrected from MongoDB alone. Provider-unavailable recovery is deferred rather than fabricating a position.
 
 Regression coverage added for exact provider identity, owner/account mismatch, instrument/side mismatch, stale snapshots, missing stops and zero quantity. Existing execution lifecycle tests cover partial fills, duplicate execution-report replay, rejected remainders and filled acknowledgements without reports. MongoDB concurrency/restart and live provider adapter integration tests have not yet been demonstrated passing. A persistent Live exit supervisor now polls active associations, evaluates the exact instrument worker's timing exit requirement, persists a unique `live_timing_exit_instructions` record before dispatch, and calls the shared owner-scoped close service with the expected instrument identity. The instruction is idempotent across replicas and restarts. A close is completed only after fresh provider inventory confirms the exact position is absent; terminal rejected/cancelled/expired close orders may be retried with a new idempotency key up to the bounded attempt limit, while unknown/pending outcomes are reconciled without blind resubmission. Multi-replica supervisor races, asynchronous provider rejection, partial-close lifecycle and full broker sandbox verification remain acceptance-test requirements.
+
+
+## Provider-native Live position correlation and Adaptive Timing exits — 2026-12-28
+
+### Provider fill identity contract
+
+`BrokerExecutionReport.provider_position_id` is an optional, serde-defaulted field. It is persisted in `broker_execution_events` and included in the immutable execution replay fingerprint. The opening association gate requires every durable execution report for the order to carry the same non-empty native position ID, and requires that exact ID to equal the ID in a fresh provider `open_positions` snapshot for the same owner-authorized broker account, instrument and side. A missing ID, differing IDs, ambiguous position inventory, stale snapshot or mismatch leaves the association unregistered. It does not infer a position from a receipt, order ID, execution/deal ID, client ID, ticker or symbol/side pair.
+
+Provider adapter evidence reviewed:
+
+- Exness copies only the explicit deal `position_id` field. It does not substitute the deal ID or operation ID. Missing `position_id` means no association.
+- Alpaca fill activities do not provide a native position ID in the normalized activity contract; the adapter deliberately emits `None`.
+- Binance USD-M copies only an explicit `positionId` execution field when present. It does not synthesize an ID from `symbol` and `positionSide`; the usual position-risk symbol/side slot cannot correlate a fill without native identity evidence.
+- cTrader, IG, Binance Spot and Binance COIN-M do not currently provide the complete normalized native fill-to-position identity path required by this gate. Their reports cannot authorize an Adaptive Timing opening association until that evidence is implemented.
+
+### Durable worker and exit behavior
+
+The server-side Live timing supervisor is started during Axum initialization, independently of scanner startup and client connectivity. Each pass re-authorizes the exact owner/account adapter, retrieves fresh provider position inventory, validates provider identity/instrument/side and the confirmed stop, and refreshes the durable association using its fencing generation. A fresh inventory proving the provider position absent marks the association closed externally; identity mismatches are quarantined instead of being mapped to another position.
+
+The supervisor installs `OpenTradeTiming` from the durable provider-confirmed association and asks the exact owner/broker/account/instrument worker for the opening-edge exit decision. If the actor cannot be started or is fenced by another worker lease, it evaluates the durable worker checkpoint through `timing_exit_required_from_checkpoint`; missing/corrupt timing state or a stale checkpoint fails closed for risk reduction. This fallback is read-only and does not acquire or bypass a worker lease.
+
+Exit instructions are keyed by owner + broker + account + provider position + opening edge. Their close idempotency key is a deterministic SHA-256 digest of the same identity. The supervisor calls the existing `close_live_position_for_owner` service boundary, which rechecks account ownership and active credentials, obtains fresh provider inventory and accounting inputs, reserves the existing position-operation ledger, and preserves provider close reconciliation. Accepted/uncertain instructions are reconciled from provider inventory and are not blindly resubmitted with a new key. Scanner failure and client disconnection are not prerequisites for this server-side loop; the close service does not apply new-entry kill switches to risk-reducing closes.
+
+### Evidence and remaining verification
+
+Implementation commits on `master` include:
+
+- `cdfe97ff232222d50d0cc1e1587e2bcdf3be6940` — optional provider-native execution position identity, provider extraction and strict association correlation.
+- `977d5eba1b8beb87c60dd18bcd36d4cd9db3c3b9` — durable worker-checkpoint exit evaluation when the actor/lease is unavailable.
+- `c4c4545ac8aa361fbdcad74f9389bdd63f473c2f` — owner-authorized fresh-position reconciliation, association refresh and deterministic edge-scoped exit instructions.
+- `9309290aacbca78fbabf1237dce85a98ff9b40bf` — Exness native-ID extraction tests and an ignored disposable-MongoDB test for unique identity, owner/account separation, fencing conflicts and restart reads.
+
+The unit tests assert that all fills must carry the same explicit native position ID and that missing/mismatched IDs do not authorize association. The MongoDB integration test is ignored unless `QOIN_TEST_MONGODB_URI` points to a disposable MongoDB instance. These tests have not yet been demonstrated passing in CI. Provider-backed live integration, end-to-end partial-close settlement, replica takeover under actual concurrent workers, and provider stop-modification confirmation still require CI/provider integration evidence. Do not claim the complete Live lifecycle is verified until those tests pass. No provider evidence is fabricated.
