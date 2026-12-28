@@ -51,6 +51,29 @@ pub(crate) fn validate_investment_plan(request: InvestmentPlanRequest) -> Result
 
 
 
+pub(crate) async fn ensure_poke_worker_leases(
+    s: &AppState, owner_uid: &str, paper: &PaperSession,
+) -> Result<usize, String> {
+    let mut started = Vec::new();
+    for key in paper.instrument_worker_keys(owner_uid) {
+        match s.instrument_workers.ensure_poke_worker(key.clone()).await {
+            Ok(was_started) => { if was_started { started.push(key); } }
+            Err(error) => {
+                for key in started { let _ = s.instrument_workers.stop_worker(&key).await; }
+                return Err(format!("Poke instrument worker lease could not be established: {error}"));
+            }
+        }
+    }
+    Ok(started.len())
+}
+
+pub(crate) async fn stop_poke_worker_leases(
+    s: &AppState, owner_uid: &str, cycle_id: Option<&str>,
+) -> Result<usize, String> {
+    let Some(cycle_id) = cycle_id else { return Ok(0); };
+    s.instrument_workers.stop_poke_session_workers(owner_uid, cycle_id).await
+}
+
 pub(crate) async fn restore_active_poke_sessions(s: &AppState) -> Result<usize, String> {
     let mut sessions_cursor = s.paper_sessions.find(
         doc! {"session_key":"active","active":true,"owner_uid":{"$type":"string"}},
@@ -100,6 +123,12 @@ pub(crate) async fn restore_active_poke_sessions(s: &AppState) -> Result<usize, 
         for (owner_uid, cycle) in restored_cycles {
             cycles.entry(owner_uid).or_insert(cycle);
         }
+    }
+    let active = s.active_paper_sessions.lock().await.iter()
+        .map(|(owner_uid, paper)| (owner_uid.clone(), paper.clone()))
+        .collect::<Vec<_>>();
+    for (owner_uid, paper) in active {
+        ensure_poke_worker_leases(s, &owner_uid, &paper).await?;
     }
     Ok(restored_count)
 }
@@ -405,6 +434,12 @@ pub(crate) async fn start_operating_cycle(State(s): State<AppState>, headers: He
         tracing::error!(error=%error, "paper session start persistence failed");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"paper session persistence failed"})));
     }
+    let worker_session = active_paper.clone();
+    drop(sessions);
+    if let Err(error) = ensure_poke_worker_leases(&s, &owner_uid, &worker_session).await {
+        tracing::error!(error=%error, owner_uid=%owner_uid, "Poke worker lease startup failed");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke worker leases could not be established"})));
+    }
     (StatusCode::OK, Json(serde_json::to_value(snapshot).unwrap_or_default()))
 }
 pub(crate) async fn pause_operating_cycle(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
@@ -451,6 +486,12 @@ pub(crate) async fn resume_operating_cycle(State(s): State<AppState>, headers: H
         tracing::error!(error=%error, "Poke simulated ledger resume persistence failed");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke ledger resume persistence failed"})));
     }
+    let worker_session = paper.clone();
+    drop(sessions);
+    if let Err(error) = ensure_poke_worker_leases(&s, &owner_uid, &worker_session).await {
+        tracing::error!(error=%error, owner_uid=%owner_uid, "Poke worker lease resume failed");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke worker leases could not be resumed"})));
+    }
     (StatusCode::OK, Json(serde_json::to_value(snapshot).unwrap_or_default()))
 }
 
@@ -466,6 +507,7 @@ pub(crate) async fn stop_operating_cycle(State(s): State<AppState>, headers: Hea
     drop(cycles);
     let mut sessions = s.active_paper_sessions.lock().await;
     let paper = sessions.entry(owner_uid.clone()).or_default();
+    let stopped_cycle_id = paper.cycle_id_owned();
     paper.stop();
     if let Err(error) = persist_paper_session(&s, &owner_uid, paper).await {
         tracing::error!(error=%error, "paper session stop persistence failed");
@@ -474,6 +516,13 @@ pub(crate) async fn stop_operating_cycle(State(s): State<AppState>, headers: Hea
     if let Err(error) = archive_paper_session(&s, &owner_uid, paper).await {
         tracing::error!(error=%error, "paper session archive persistence failed");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"paper session archive persistence failed"})));
+    }
+    drop(sessions);
+    if let Some(cycle_id) = stopped_cycle_id.as_deref() {
+        if let Err(error) = stop_poke_worker_leases(&s, &owner_uid, Some(cycle_id)).await {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "Poke worker lease release failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke worker leases could not be released"})));
+        }
     }
     (StatusCode::OK, Json(serde_json::to_value(snapshot).unwrap_or_default()))
 }
