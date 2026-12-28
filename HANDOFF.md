@@ -603,3 +603,12 @@ and a persisted order-state ledger is superseded by the implementation below:
 - Poke continues to use its own owner/session/instrument adaptive learner and edge lifecycle in `paper_session.rs`; this change is isolation hardening, not a claim that Poke activity-bar timing is promoted to Live.
 - `docs/POKE.md` was corrected to describe the implemented depth-aware simulated order lifecycle and to retain only the remaining provider recovery, automatic Poke timing-prediction, end-to-end acceptance, and frontend/backend verification work.
 - **UNTESTED:** no local Rust formatter, build, test, MongoDB integration run, or restart exercise was executed in this task. The workflow runs observed for commit `95d5c6a8` were queued; no workflow run was returned for `f4128b3e` when checked. Do not claim final-head CI green.
+
+## Poke-owned activity-bar timing bridge — 2026-12-28
+
+- `d744d93ce3a90337036d4fe5ab4be9ee7d478011` adds a Poke-session draft builder. It requires the Poke account's own validated edge, direction-specific matured calibration, exact pending directional sample, matching schema/instrument/venue, and a causal label horizon.
+- `2299e13b9250eec37cced2476c75d33f096b9ebe` attaches that draft only to the matching Poke worker whose provider event completed the exact activity bar at the same timestamp. The draft is checkpointed directly to the virtual worker; it never passes through the funded-account Live timing outbox.
+- `7b38d322e3fd80eeef434d9275b83e305e885e68` adds worker regression coverage for Poke-scoped prediction delivery, later-bar outcome scoring, and refusal to promote spread-only unverified transaction costs.
+- `c1b44838d52c69a838658a77f3a0d41494d74d77` updates `docs/POKE.md` to reflect this implementation and the remaining acceptance boundary.
+- Cost evidence is deliberately marked `transaction_cost_verified=false`. This permits research calibration but cannot authorize a Live entry. Do not change this flag until provider/account commissions, fees, spread and execution costs are sourced and reconciled.
+- **UNVERIFIED:** the Rust workspace, formatting, clippy, worker tests, Axum/Drogon/MongoDB integration, multi-replica recovery and final-head Actions have not yet been observed passing for these commits. No deployment or real-money execution is claimed.
