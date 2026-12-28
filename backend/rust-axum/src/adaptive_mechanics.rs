@@ -975,8 +975,10 @@ impl AdaptiveRelationshipState {
         let old_n = self.variable_keys.len();
         let old_schema_keys = old_schema.variables.iter()
             .map(|definition| definition.key.clone()).collect::<Vec<_>>();
-        if self.instrument_id != old_schema.instrument_id
-            || self.venue_id != old_schema.venue_id
+        let legacy_identity_missing = self.instrument_id.is_empty() && self.venue_id.is_empty();
+        if (!legacy_identity_missing
+                && (self.instrument_id != old_schema.instrument_id
+                    || self.venue_id != old_schema.venue_id))
             || self.schema_fingerprint.trim().is_empty()
             || old_schema.schema_fingerprint != self.schema_fingerprint
             || old_schema.instrument_id != schema.instrument_id
@@ -2453,6 +2455,32 @@ mod tests {
             ).unwrap(),
             1,
         );
+    }
+
+    #[test]
+    fn legacy_learner_checkpoints_backfill_identity_only_from_their_validated_schema() {
+        let (schema, _) = fixture();
+        let learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        let mut legacy_json: serde_json::Value =
+            serde_json::from_slice(&learner.serialize_checkpoint().unwrap()).unwrap();
+        let object = legacy_json.as_object_mut().unwrap();
+        object.remove("instrument_id");
+        object.remove("venue_id");
+        let legacy: AdaptiveRelationshipState = serde_json::from_value(legacy_json).unwrap();
+
+        let restored = AdaptiveRelationshipState::restore_checkpoint(
+            &schema,
+            &serde_json::to_vec(&legacy).unwrap(),
+        ).unwrap();
+        assert_eq!(restored.instrument_id, schema.instrument_id);
+        assert_eq!(restored.venue_id, schema.venue_id);
+
+        // Schema migration also sees older BSON/JSON documents before restore
+        // succeeds against the new schema, so it must safely accept a fully
+        // absent legacy identity only when old and new schemas share scope.
+        let migrated = legacy.migrate_to_schema(&schema, &schema).unwrap();
+        assert_eq!(migrated.instrument_id, schema.instrument_id);
+        assert_eq!(migrated.venue_id, schema.venue_id);
     }
 
     #[test]
