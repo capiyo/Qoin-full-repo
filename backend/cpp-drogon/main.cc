@@ -576,6 +576,44 @@ int main() {
         proxyGet(req, std::move(cb), "/internal/paper-session/runs" + (limit.empty() ? std::string{} : "?limit=" + drogon::utils::urlEncode(limit)));
     }, {drogon::Get});
 
+    // Poke product API: aliases the owner-authenticated simulated ledger and
+    // operating-cycle lifecycle. It never exposes broker order submission.
+    drogon::app().registerHandler("/api/v1/poke", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyGet(req, std::move(cb), "/internal/poke");
+    }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/poke/config", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        if (req->method() == drogon::Put) proxyPutJson(req, std::move(cb), "/internal/poke/config");
+        else proxyGet(req, std::move(cb), "/internal/poke/config");
+    }, {drogon::Get, drogon::Put});
+    drogon::app().registerHandler("/api/v1/poke/start", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/internal/poke/start");
+    }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/poke/stop", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/internal/poke/stop");
+    }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/poke/history", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        std::string path = "/internal/poke/history";
+        const auto symbol = req->getParameter("symbol");
+        const auto cycle = req->getParameter("cycle_id");
+        const auto limit = req->getParameter("limit");
+        std::vector<std::string> query;
+        if (!symbol.empty()) query.push_back("symbol=" + drogon::utils::urlEncode(symbol));
+        if (!cycle.empty()) query.push_back("cycle_id=" + drogon::utils::urlEncode(cycle));
+        if (!limit.empty()) query.push_back("limit=" + drogon::utils::urlEncode(limit));
+        for (const auto& item : query) path += (path.find('?') == std::string::npos ? "?" : "&") + item;
+        proxyGet(req, std::move(cb), path);
+    }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/poke/runs", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        const auto limit = req->getParameter("limit");
+        proxyGet(req, std::move(cb), "/internal/poke/runs" + (limit.empty() ? std::string{} : "?limit=" + drogon::utils::urlEncode(limit)));
+    }, {drogon::Get});
+
     drogon::app().registerHandler("/api/v1/me", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/internal/users/me");
