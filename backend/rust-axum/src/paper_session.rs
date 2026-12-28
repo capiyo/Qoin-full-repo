@@ -280,7 +280,7 @@ impl PaperAccount {
         Ok(Some(decision))
     }
 
-    fn process(&mut self, event: &MarketEvent, decision: &Signal, cycle_id: &str, strategy_version: &str) -> (PaperMirrorRecord, Option<PaperTradeRecord>) {
+    fn process(&mut self, event: &MarketEvent, decision: &Signal, cycle_id: &str, strategy_version: &str, adaptive_decision: Option<&crate::adaptive_mechanics::AdaptiveMechanicsDecision>) -> (PaperMirrorRecord, Option<PaperTradeRecord>) {
         self.events = self.events.saturating_add(1);
         self.decisions = self.decisions.saturating_add(1);
         match decision.action.as_str() { "buy" => self.buy_signals += 1, "sell" => self.sell_signals += 1, _ => self.wait_signals += 1 }
@@ -406,7 +406,7 @@ impl PaperAccount {
             ts_ms: event.ts_ms, strategy_version: strategy_version.to_owned(),
             config_fingerprint: decision.config_fingerprint.clone(), reject_reason: decision.reject_reason,
             bullish_weights: BTreeMap::new(), bearish_weights: BTreeMap::new(), action: decision.action.clone(),
-            reason: decision.rationale.clone(), features: decision.features.clone(), attention: decision.attention.clone(),
+            reason: adaptive_decision.map(|value| value.reason.clone()).unwrap_or_else(|| decision.rationale.clone()), adaptive_decision: adaptive_decision.cloned(), features: decision.features.clone(), attention: decision.attention.clone(),
             attended_features: decision.attended_features.clone(), decision_vector: decision.decision_vector,
             magnitude: decision.magnitude, angle_radians: decision.angle_radians, spread_bps, execution,
             equity, cash: self.cash, realized_pnl: self.realized_pnl, fees_paid: self.fees_paid,
@@ -424,6 +424,7 @@ pub struct PaperMirrorRecord {
     pub ts_ms: i64, pub strategy_version: String,
     #[serde(default)] pub config_fingerprint: String,
     #[serde(default)] pub reject_reason: Option<RejectReason>,
+    #[serde(default)] pub adaptive_decision: Option<crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
     pub bullish_weights: BTreeMap<String, f64>, pub bearish_weights: BTreeMap<String, f64>, pub action: String,
     pub reason: String, pub features: BTreeMap<String, f64>, pub attention: Vec<Vec<f64>>,
     pub attended_features: Vec<f64>, pub decision_vector: [f64; 2], pub magnitude: f64,
@@ -499,7 +500,30 @@ impl PaperSession {
     pub fn has_unsettled_state(&self) -> bool {
         self.accounts.values().any(|account| account.position.is_some() || account.pending.is_some())
     }
+    pub fn observe_adaptive_tick(
+        &mut self,
+        event: &MarketEvent,
+        schema: &crate::adaptive_mechanics::AdaptiveVariableSchema,
+        tick: &crate::adaptive_mechanics::AdaptiveTickSnapshot,
+        config: &crate::adaptive_mechanics::AdaptiveMechanicsConfig,
+    ) -> Result<Option<crate::adaptive_mechanics::AdaptiveMechanicsDecision>, String> {
+        if !self.is_active() { return Ok(None); }
+        let key = format!("{}::{}", event.venue, event.symbol);
+        let Some(account) = self.accounts.get_mut(&key) else { return Ok(None); };
+        account.observe_adaptive_tick(event, schema, tick, config)
+    }
+
     pub fn process_event(&mut self, event: &MarketEvent, decision: &Signal, strategy_version: &str) -> Option<(PaperMirrorRecord, Option<PaperTradeRecord>)> {
+        self.process_event_with_adaptive_decision(event, decision, strategy_version, None)
+    }
+
+    pub fn process_event_with_adaptive_decision(
+        &mut self,
+        event: &MarketEvent,
+        decision: &Signal,
+        strategy_version: &str,
+        adaptive_decision: Option<&crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
+    ) -> Option<(PaperMirrorRecord, Option<PaperTradeRecord>)> {
         if !self.is_active() { return None; }
         let key = format!("{}::{}", event.venue, event.symbol);
         let account = self.accounts.get_mut(&key)?;
@@ -510,14 +534,24 @@ impl PaperSession {
         if account.last_event_ts_ms.zip(account.last_event_id.as_deref())
             .is_some_and(|previous| event_key <= previous)
         {
-            // Delivery is at-least-once. A duplicate or stale event is a
-            // harmless no-op, including after the account snapshot is restored.
             return None;
         }
         account.last_event_ts_ms = Some(event.ts_ms);
         account.last_event_id = Some(event.event_id.clone());
         let cycle_id = self.cycle_id.as_deref().unwrap_or("unknown");
-        Some(account.process(event, decision, cycle_id, strategy_version))
+        // Poke is fail-closed: a missing/invalid Poke-owned adaptive decision
+        // cannot fall back to the shared Live signal.
+        let mut poke_signal = decision.clone();
+        poke_signal.action = adaptive_decision.map(|value| value.action.as_str())
+            .filter(|action| matches!(*action, "buy" | "sell"))
+            .unwrap_or("neutral").to_owned();
+        if let Some(adaptive) = adaptive_decision {
+            poke_signal.rationale = adaptive.reason.clone();
+            poke_signal.score = adaptive.score;
+        } else {
+            poke_signal.rationale = "Poke-owned adaptive decision unavailable; execution held neutral".to_owned();
+        }
+        Some(account.process(event, &poke_signal, cycle_id, strategy_version, adaptive_decision))
     }
     pub fn snapshot(&self) -> PaperSessionSnapshot {
         let accounts = self.accounts.values().map(|account| {
