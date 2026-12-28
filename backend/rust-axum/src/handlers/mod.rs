@@ -180,6 +180,8 @@ pub(crate) async fn ensure_paper_state_loaded(s: &AppState, owner_uid: &str) -> 
                 current.started_at_ms != persisted.started_at_ms
                     || current.active != persisted.active
                     || current.paused != persisted.paused
+                    || serde_json::to_value(&current.config).ok()
+                        != serde_json::to_value(&persisted.config).ok()
             }
             _ => false,
         };
