@@ -1948,8 +1948,8 @@ mod tests {
         let timing = supervisor.snapshot(&worker).await.unwrap().state.adaptive_timing.unwrap();
         assert_eq!(timing.outcomes.len(), 1);
         assert_eq!(timing.outcomes[0].outcome_bar, 3);
-        assert_eq!(timing.outcomes[0].realized_move_bps, 10.0);
-        assert_eq!(timing.outcomes[0].net_edge_bps, 9.0);
+        assert!((timing.outcomes[0].realized_move_bps - 10.0).abs() < 1e-9);
+        assert!((timing.outcomes[0].net_edge_bps - 9.0).abs() < 1e-9);
         assert!(timing.pending_predictions.is_empty());
         supervisor.stop_worker(&worker).await.unwrap();
     }
