@@ -704,10 +704,22 @@ impl InstrumentWorkerSupervisor {
 
     /// Start a durable owner/session/instrument-scoped Poke actor. The account
     /// namespace is virtual and cannot alias a funded broker account.
+    async fn poke_session_is_active(&self, key: &InstrumentWorkerKey) -> Result<bool, String> {
+        let Some(database) = self.database.as_ref() else { return Ok(true); };
+        let Some(cycle_id) = key.account.strip_prefix("poke:") else { return Ok(false); };
+        let session = database.collection::<Document>("paper_sessions").find_one(
+            doc! {"owner_uid": &key.owner, "session_key": "active",
+                "cycle_id": cycle_id, "active": true, "paused": false},
+            None,
+        ).await.map_err(|error| format!("Poke session authority lookup failed: {error}"))?;
+        Ok(session.is_some())
+    }
+
     pub async fn ensure_poke_worker(&self, key: InstrumentWorkerKey) -> Result<bool, String> {
         if !key.account.starts_with("poke:") {
             return Err("Poke worker requires a namespaced virtual account identity".to_owned());
         }
+        if !self.poke_session_is_active(&key).await? { return Ok(false); }
         let started = match self.start_worker(key.clone(), None).await {
             Ok(false) if !self.owns_worker_lease(&key).await => {
                 let _ = self.stop_worker(&key).await;
@@ -734,6 +746,7 @@ impl InstrumentWorkerSupervisor {
                         )).await;
                     }
                 }
+                if !self.poke_session_is_active(&key).await? { return Ok(false); }
                 self.start_worker(key.clone(), None).await.map_err(str::to_owned)?
             }
             Err(error) => return Err(error.to_owned()),
