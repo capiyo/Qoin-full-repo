@@ -481,10 +481,10 @@ pub(crate) async fn persist_operating_cycle(s: &AppState, owner_uid: &str, cycle
         "owner_uid": owner_uid, "cycle_id": "active", "started_at_ms": &started_at_ms,
     };
     if active {
-        filter.insert("$or", [
-            doc! {"active": true},
-            doc! {"active": false, "paused": true},
-        ]);
+        filter.insert("$or", mongodb::bson::Bson::Array(vec![
+            mongodb::bson::Bson::Document(doc! {"active": true}),
+            mongodb::bson::Bson::Document(doc! {"active": false, "paused": true}),
+        ]));
     } else if paused {
         // A pause transition is valid only from a currently active cycle;
         // stale pause requests cannot mutate a stopped generation.
