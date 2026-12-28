@@ -398,8 +398,11 @@ impl PaperAccount {
                 let desired_quantity = action.remaining_quantity.unwrap_or_else(|| {
                     notional / (entry_price * self.config.contract_multiplier)
                 });
-                let available = event.ask_size.filter(|size| size.is_finite() && *size >= 0.0)
-                    .unwrap_or(desired_quantity);
+                let available = match event.ask_size {
+                    Some(size) if size.is_finite() && size >= 0.0 => size,
+                    Some(_) => 0.0,
+                    None => desired_quantity,
+                };
                 let quantity = (desired_quantity.min(available) / self.config.quantity_step).floor()
                     * self.config.quantity_step;
                 let remaining = (desired_quantity - quantity).max(0.0);
@@ -410,7 +413,7 @@ impl PaperAccount {
                 order_remaining_quantity = Some(remaining);
                 if debit <= self.cash && quantity.is_finite() && quantity > 0.0 {
                     self.cash -= debit; self.fees_paid += fee;
-                    self.entries = self.entries.saturating_add(u64::from(self.position.is_none()));
+                    self.entries = self.entries.saturating_add(if self.position.is_none() { 1 } else { 0 });
                     if let Some(position) = self.position.as_mut() {
                         let total_quantity = position.quantity + quantity;
                         position.entry_price = ((position.entry_price * position.quantity)
@@ -460,8 +463,11 @@ impl PaperAccount {
                 if let Some(mut open) = self.position.take() {
                     let exit_price = bid * (1.0 - self.config.slippage_bps / 10_000.0);
                     let desired_quantity = action.remaining_quantity.unwrap_or(open.quantity).min(open.quantity);
-                    let available = event.bid_size.filter(|size| size.is_finite() && *size >= 0.0)
-                        .unwrap_or(desired_quantity);
+                    let available = match event.bid_size {
+                        Some(size) if size.is_finite() && size >= 0.0 => size,
+                        Some(_) => 0.0,
+                        None => desired_quantity,
+                    };
                     let fill_quantity = (desired_quantity.min(available) / self.config.quantity_step).floor()
                         * self.config.quantity_step;
                     let remaining_order_quantity = (desired_quantity - fill_quantity).max(0.0);
