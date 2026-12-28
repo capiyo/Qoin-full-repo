@@ -6,6 +6,7 @@ use crate::MarketEvent;
 use qoin_vector_engine::{Decision, DecisionDiagnostics, RejectReason, Signal};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use crate::instrument_workers::InstrumentWorkerKey;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PaperAccountConfig {
@@ -531,6 +532,21 @@ impl PaperSession {
     pub fn resume(&mut self) { if self.active { self.paused = false; } }
     pub fn is_active(&self) -> bool { self.active && !self.paused }
     pub fn is_paused(&self) -> bool { self.active && self.paused }
+
+    /// Stable virtual worker identities for this session. The cycle ID is
+    /// namespaced as a Poke-only account and never aliases a broker account.
+    pub fn instrument_worker_keys(&self, owner_uid: &str) -> Vec<InstrumentWorkerKey> {
+        let Some(cycle_id) = self.cycle_id.as_deref() else { return Vec::new(); };
+        if !self.active || owner_uid.trim().is_empty() { return Vec::new(); }
+        self.accounts.values().map(|account| InstrumentWorkerKey {
+            owner: owner_uid.to_owned(),
+            broker: account.config.venue.clone(),
+            account: format!("poke:{cycle_id}"),
+            instrument: account.config.symbol.clone(),
+        }).collect()
+    }
+
+    pub fn cycle_id_owned(&self) -> Option<String> { self.cycle_id.clone() }
     #[allow(dead_code)]
     pub fn cycle_id(&self) -> Option<&str> { self.cycle_id.as_deref() }
     #[allow(dead_code)]
