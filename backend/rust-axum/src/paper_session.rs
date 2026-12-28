@@ -520,14 +520,21 @@ impl PaperAccount {
                             exit_reason: if remaining_order_quantity >= self.config.quantity_step { "partial_exit".into() } else { exit_reason.unwrap_or("strategy_sell").into() },
                         });
                         let remaining_position = (open.quantity - fill_quantity).max(0.0);
-                        if remaining_position >= self.config.quantity_step {
-                            open.quantity = remaining_position; open.entry_fee = (open.entry_fee - entry_fee).max(0.0);
+                        if remaining_position > 0.0 {
+                            // Never erase a sub-step residual position: it remains
+                            // visible as dust until a later valid aggregate close.
+                            open.quantity = remaining_position;
+                            open.entry_fee = (open.entry_fee - entry_fee).max(0.0);
                             self.position = Some(open);
                             if remaining_order_quantity >= self.config.quantity_step {
                                 self.pending = Some(PendingAction { action: "sell".into(), signal_ts_ms: action.signal_ts_ms, remaining_quantity: Some(remaining_order_quantity) });
                                 if let Some(ctx) = order_context.as_mut() { ctx.2 = "partially_filled".into(); }
                                 execution = "partially_filled_sell".into();
-                            } else { execution = "partially_closed_position".into(); }
+                            } else {
+                                order_remaining_quantity = Some(remaining_position);
+                                if let Some(ctx) = order_context.as_mut() { ctx.2 = "partially_filled".into(); }
+                                execution = "position_residual_below_quantity_step".into();
+                            }
                         } else {
                             order_remaining_quantity = Some(0.0);
                             execution = exit_reason.map(str::to_owned).unwrap_or_else(|| if action.signal_ts_ms == event.ts_ms { "exited_long" } else { "filled_pending_sell" }.into());
@@ -961,6 +968,22 @@ mod tests {
         assert_eq!(continued_exit.order.as_ref().unwrap().status, "partially_filled");
         assert!((session.snapshot().accounts[0].open_position.as_ref().unwrap().quantity - 0.015).abs() < 1e-9);
     }
+    #[test]
+    fn partial_exit_never_discards_sub_step_position_residual() {
+        let mut session = PaperSession::start("cycle-exit-dust".into(), &[config()]).unwrap();
+        let mut entry = event(1_000, Some(99.9), Some(100.1));
+        entry.ask_size = Some(0.025);
+        let (opened, _) = session.process_event(&entry, &decision("buy"), "v1").unwrap();
+        assert!(opened.order.as_ref().unwrap().filled_quantity.unwrap() > 0.0);
+        let mut exit = event(2_000, Some(101.0), Some(101.1));
+        exit.bid_size = Some(0.02);
+        let (closed, _) = session.process_event(&exit, &decision("sell"), "v1").unwrap();
+        assert_eq!(closed.order.as_ref().unwrap().status, "partially_filled");
+        let remaining = session.snapshot().accounts[0].open_position.as_ref().unwrap().quantity;
+        assert!(remaining > 0.0);
+        assert!(remaining < config().quantity_step);
+    }
+
     #[test]
     fn partial_fill_and_remaining_order_survive_restart() {
         let mut session = PaperSession::start("cycle-partial-restart".into(), &[config()]).unwrap();
