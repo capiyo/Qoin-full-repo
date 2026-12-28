@@ -696,6 +696,47 @@ impl InstrumentWorkerSupervisor {
         ))
     }
 
+    /// Start a durable owner/session/instrument-scoped Poke actor. The account
+    /// namespace is virtual and cannot alias a funded broker account.
+    pub async fn ensure_poke_worker(&self, key: InstrumentWorkerKey) -> Result<bool, String> {
+        if !key.account.starts_with("poke:") {
+            return Err("Poke worker requires a namespaced virtual account identity".to_owned());
+        }
+        let started = self.start_worker(key.clone(), None).await.map_err(str::to_owned)?;
+        if started {
+            if let Err(error) = self.configure_timing(&key, ActivityUnit::Ticks).await {
+                let _ = self.stop_worker(&key).await;
+                return Err(error);
+            }
+        }
+        Ok(started)
+    }
+
+    pub async fn feed_poke_provider_event(
+        &self, key: &InstrumentWorkerKey, event: crate::MarketEvent,
+    ) -> Result<ProviderActivityResult, String> {
+        if !key.account.starts_with("poke:") {
+            return Err("Poke provider event requires a virtual account identity".to_owned());
+        }
+        self.feed_provider_activity_event_with_result(key, event).await
+    }
+
+    pub async fn stop_poke_session_workers(
+        &self, owner: &str, cycle_id: &str,
+    ) -> Result<usize, String> {
+        let account = format!("poke:{cycle_id}");
+        let keys = self.active_keys().await.into_iter()
+            .filter(|key| key.owner == owner && key.account == account)
+            .collect::<Vec<_>>();
+        let mut stopped = 0usize;
+        for key in keys {
+            if self.stop_worker(&key).await.map_err(str::to_owned)? {
+                stopped = stopped.saturating_add(1);
+            }
+        }
+        Ok(stopped)
+    }
+
     pub async fn stop_worker(&self, key: &InstrumentWorkerKey) -> Result<bool, &'static str> {
         let worker = self.workers.lock().await.remove(key);
         let Some(worker) = worker else { return Ok(false); };
@@ -1095,9 +1136,12 @@ fn apply_provider_activity_event(
     }
 
     let mut next_accumulator = state.provider_activity_accumulator;
-    let threshold = state.provider_activity_threshold
-        .filter(|value| value.is_finite() && *value > 0.0)
-        .ok_or_else(|| "canonical provider activity threshold is unavailable".to_owned())?;
+    let threshold = match unit {
+        ActivityUnit::Ticks => 1.0,
+        ActivityUnit::Volume => state.provider_activity_threshold
+            .filter(|value| value.is_finite() && *value > 0.0)
+            .ok_or_else(|| "canonical provider activity threshold is unavailable".to_owned())?,
+    };
     let completed_activity = match unit {
         ActivityUnit::Ticks => Some(1.0),
         ActivityUnit::Volume => {
