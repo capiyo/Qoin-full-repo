@@ -413,6 +413,7 @@ mod tests {
         assert_eq!(paused.phase, "paused");
         assert!(paused.paused);
         assert!(!paused.active);
+        assert!(cycle.configure(CycleConfig::default()).is_err());
         cycle.record_observation();
         assert_eq!(cycle.snapshot().observations, observations);
         let resumed = cycle.resume();
