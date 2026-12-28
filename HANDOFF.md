@@ -644,13 +644,15 @@ and a persisted order-state ledger is superseded by the implementation below:
 - **NOT COMPLETE:** no confirmed-fill-to-worker association, durable position/edge registry, independent Live position supervisor, or Adaptive Timing-driven broker close dispatch has been implemented in this slice.
 - **UNVERIFIED:** no local Rust formatting/build/test was run, and final-head GitHub Actions has not yet been observed passing.
 
-## Timing checkpoint ordering and unlinked-position safety — 2026-12-28
+## Timing checkpoint ordering and Live exit dispatch — 2026-12-28
 
-- `52fcda08ad072de155734af13e6d052710e7aecb` persists the owning Poke account/learner checkpoint before delivering its timing prediction to the Poke instrument-worker checkpoint. This avoids persisting a worker prediction whose source learner decision was not yet durable.
-- `2bc4b47a250e7779dd0a87085df387f34f22a873` makes the worker's timing-exit decision fail closed when an open trade exists without both a valid opening timing link and an adaptive timing state. It does not fabricate an opening link or submit a close order.
-- `3a78f563dd41ff967f60d5e9f950033ba5a8c5d3` documents the Poke checkpoint ordering.
-- **Still not integrated:** the confirmed-fill reconciliation path does not yet install every broker position's opening timing link, and the timing-exit signal is not yet connected to the shared durable Live close dispatcher. Do not describe timing-driven Live exits as complete.
-- **UNVERIFIED:** the latest Rust, integration, container, mobile and broker workflows remain queued/pending in the observed run set; no final-head green run, MongoDB multi-replica recovery, broker sandbox verification or deployment is claimed.
+- `52fcda08ad072de155734af13e6d052710e7aecb` persists the owning Poke account/learner checkpoint before delivering its timing prediction to the Poke instrument-worker checkpoint.
+- `2bc4b47a250e7779dd0a87085df387f34f22a873` makes the worker's timing-exit decision fail closed when an open trade exists without a complete opening timing link and adaptive timing state.
+- `331d7a02e473ebd155bf86dc24640769509b2e09` extracts the owner-scoped close path so an internal server-side supervisor can use the same ownership, fresh-position, idempotency and provider-close checks as the manual close route. `ff37f221bb8c17dc90c7a26f4d14741a078c8818` preserves the existing manual-close idempotency fingerprint while binding internal timing closes to the expected instrument.
+- `eba829eea092baffaede8b5f08fad25d2775e4da` adds the durable Live timing-exit instruction processor. It consumes the worker decision, persists the owner/broker/account/position instruction before dispatch, uses a stable idempotency key, and marks completion only after fresh provider inventory confirms the exact position is absent.
+- `f92e51b439d1b9eee9e14faeb0263530fea2d137` reconciles accepted close orders and permits a bounded retry with a new key only after the provider reports a terminal rejected/cancelled/expired order. Pending and unknown outcomes are not blindly resubmitted.
+- `bf3e05570415a9721f7472b8d088f9f8ac5285b0` adds the persistent supervisor loop; `4faeb1a7aa89bc9de8a1d94fa62a6318a33e6414` starts it after confirmed Live position associations are restored.
+- **Acceptance still outstanding:** multi-replica supervisor races, asynchronous rejection and partial-close reconciliation tests, MongoDB restart/recovery, exact final-head CI, broker sandbox verification and deployment. The close dispatcher is now wired, but do not call the lifecycle fully verified until those checks pass.
 
 
 ## Confirmed-fill Adaptive Timing position association — 2026-12-28
