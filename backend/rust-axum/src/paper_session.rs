@@ -817,14 +817,22 @@ impl PaperSession {
         if require_poke_decision {
             // Poke is fail-closed: a missing/invalid Poke-owned adaptive decision
             // cannot fall back to the shared Live signal.
-            poke_signal.action = adaptive_decision.map(|value| value.action.as_str())
-                .filter(|action| matches!(*action, "buy" | "sell"))
+            let eligible_adaptive = adaptive_decision.filter(|value| {
+                value.instrument_id.eq_ignore_ascii_case(&event.symbol)
+                    && value.venue_id.eq_ignore_ascii_case(&event.venue)
+                    && value.evidence_readiness.ready
+                    && value.warmup_complete
+                    && value.temporal.decision_eligible
+                    && matches!(value.action.as_str(), "buy" | "sell")
+            });
+            poke_signal.action = eligible_adaptive.map(|value| value.action.as_str())
                 .unwrap_or("neutral").to_owned();
-            if let Some(adaptive) = adaptive_decision {
+            if let Some(adaptive) = eligible_adaptive {
                 poke_signal.rationale = adaptive.reason.clone();
                 poke_signal.score = adaptive.score;
             } else {
-                poke_signal.rationale = "Poke-owned adaptive decision unavailable; execution held neutral".to_owned();
+                poke_signal.rationale = adaptive_decision.map(|value| value.reason.clone())
+                    .unwrap_or_else(|| "Poke-owned adaptive decision unavailable; execution held neutral".to_owned());
             }
         }
         Some(account.process(event, &poke_signal, cycle_id, strategy_version, adaptive_decision))
