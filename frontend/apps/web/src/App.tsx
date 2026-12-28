@@ -16,7 +16,7 @@ import { createPortal } from "react-dom";
 import { clearQoinPrivateCache } from "@qoin/cache";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinBrokerAccountInstruments, getQoinBrokerAccountPurposeSelections, putQoinBrokerAccountPurposeSelection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinPokeConfig, saveQoinPokeConfig, startQoinPoke, pauseQoinPoke, resumeQoinPoke, stopQoinPoke, getQoinPokeSession, getQoinPokeSessionHistory, type QoinPokeSessionSnapshot, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences, type QoinBrokerAccountPurpose } from "@qoin/core";
+import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinBrokerAccountInstruments, getQoinBrokerAccountPurposeSelections, putQoinBrokerAccountPurposeSelection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinPokeConfig, saveQoinPokeConfig, startQoinPoke, pauseQoinPoke, resumeQoinPoke, stopQoinPoke, getQoinPokeSession, getQoinPokeSessionHistory, type QoinPokeSessionSnapshot, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, type QoinPaperAccountConfig, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences, type QoinBrokerAccountPurpose } from "@qoin/core";
 
 function getModalOwnerStyle(zone: "archive" | "mechanics"): Record<string, string> {
   if (typeof window === "undefined" || window.innerWidth < 1100) return {};
@@ -621,125 +621,210 @@ export function BrokerCollectionPanel() {
   </section>;
 }
 
+function createDefaultPokeAccount(): QoinPaperAccountConfig {
+  return {
+    symbol: "", venue: "", quote_currency: "",
+    initial_cash: 100, notional_per_trade: 25, contract_multiplier: 1,
+    quantity_step: 0.000001, reinvest_profits: true, fee_bps: 10, slippage_bps: 5,
+    stop_loss_bps: null, take_profit_bps: null, trailing_stop_bps: null,
+    activity_unit: "ticks", activity_threshold: null,
+  };
+}
+
+function normalizePokeAccount(account: QoinPaperAccountConfig): QoinPaperAccountConfig {
+  return {
+    ...account,
+    symbol: account.symbol.trim().toUpperCase(),
+    venue: account.venue.trim().toLowerCase(),
+    quote_currency: account.quote_currency.trim().toUpperCase(),
+    initial_cash: Number(account.initial_cash),
+    notional_per_trade: Number(account.notional_per_trade),
+    contract_multiplier: Number(account.contract_multiplier),
+    quantity_step: Number(account.quantity_step),
+    fee_bps: Number(account.fee_bps),
+    slippage_bps: Number(account.slippage_bps),
+    stop_loss_bps: account.stop_loss_bps == null ? null : Number(account.stop_loss_bps),
+    take_profit_bps: account.take_profit_bps == null ? null : Number(account.take_profit_bps),
+    trailing_stop_bps: account.trailing_stop_bps == null ? null : Number(account.trailing_stop_bps),
+    execution_latency_ms: account.execution_latency_ms == null ? undefined : Number(account.execution_latency_ms),
+    max_order_age_ms: account.max_order_age_ms == null ? undefined : Number(account.max_order_age_ms),
+    activity_threshold: account.activity_threshold == null ? null : Number(account.activity_threshold),
+  };
+}
+
+function validPokeAccount(account: QoinPaperAccountConfig): boolean {
+  const stops = [account.stop_loss_bps, account.take_profit_bps, account.trailing_stop_bps];
+  return account.symbol.length > 0 && account.venue.length > 0 && account.quote_currency.length > 0
+    && [account.initial_cash, account.notional_per_trade, account.contract_multiplier, account.quantity_step, account.fee_bps, account.slippage_bps].every(Number.isFinite)
+    && account.initial_cash > 0 && account.notional_per_trade > 0 && account.notional_per_trade <= account.initial_cash
+    && account.contract_multiplier > 0 && account.quantity_step > 0
+    && account.fee_bps >= 0 && account.fee_bps <= 100
+    && account.slippage_bps >= 0 && account.slippage_bps <= 100
+    && stops.every(value => value == null || (Number.isFinite(value) && value > 0 && value <= 10_000))
+    && (account.execution_latency_ms == null || (Number.isInteger(account.execution_latency_ms) && account.execution_latency_ms >= 0 && account.execution_latency_ms <= 60_000))
+    && (account.max_order_age_ms == null || (Number.isInteger(account.max_order_age_ms) && account.max_order_age_ms >= 1_000 && account.max_order_age_ms <= 86_400_000))
+    && (account.activity_threshold == null || (Number.isFinite(account.activity_threshold) && account.activity_threshold > 0));
+}
+
 export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }: { authenticated: boolean; accountKey: string; onRequireAuth: () => void }) {
   const [observation, setObservation] = useState("5");
-  const [evaluation, setEvaluation] = useState("60");
+  const [evaluation, setEvaluation] = useState("15");
   const [session, setSession] = useState("0");
-  const [symbol, setSymbol] = useState("BTCUSDT");
-  const [venue, setVenue] = useState("binance_usdm");
-  const [currency, setCurrency] = useState("USDT");
-  const [capital, setCapital] = useState("100");
-  const [notional, setNotional] = useState("25");
-  const [fee, setFee] = useState("10");
-  const [slippage, setSlippage] = useState("5");
-  const [stopLoss, setStopLoss] = useState("");
-  const [takeProfit, setTakeProfit] = useState("");
-  const [trailingStop, setTrailingStop] = useState("");
+  const [accounts, setAccounts] = useState<QoinPaperAccountConfig[]>([createDefaultPokeAccount()]);
+  const [selectedAccountIndex, setSelectedAccountIndex] = useState(0);
   const [cycle, setCycle] = useState<QoinOperatingCycleSnapshot | null>(null);
   const [paper, setPaper] = useState<QoinPaperSessionSnapshot | null>(null);
   const [pokeHistory, setPokeHistory] = useState<{ decisions: Record<string, unknown>[]; trades: Record<string, unknown>[] } | null>(null);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const loadedForUser = useRef<string | null>(null);
+  const locked = Boolean(cycle?.active || cycle?.paused);
+  const form = accounts[selectedAccountIndex] ?? accounts[0] ?? createDefaultPokeAccount();
+  const normalizedAccounts = useMemo(() => accounts.map(normalizePokeAccount), [accounts]);
+  const account = normalizedAccounts[selectedAccountIndex] ?? normalizedAccounts[0] ?? normalizePokeAccount(createDefaultPokeAccount());
+  const durations = [Number(observation), Number(evaluation), Number(session)];
+  const valid = durations.every(Number.isInteger) && durations[0] >= 1 && durations[0] <= 120
+    && durations[1] >= 1 && durations[1] <= 720 && durations[2] >= 0 && durations[2] <= 1440
+    && normalizedAccounts.length > 0 && normalizedAccounts.every(validPokeAccount);
+
+  const hydrate = (snapshot: QoinOperatingCycleSnapshot) => {
+    setObservation(String(snapshot.config.observation_minutes));
+    setEvaluation(String(snapshot.config.weight_evaluation_minutes));
+    setSession(String(snapshot.config.session_minutes));
+    const saved = snapshot.config.paper_accounts;
+    setAccounts(saved.length ? saved.map(item => ({ ...createDefaultPokeAccount(), ...item })) : [createDefaultPokeAccount()]);
+    setSelectedAccountIndex(0);
+  };
 
   const refresh = async () => {
-    const [nextCycle, nextPaper, nextHistory] = await Promise.all([getQoinPokeConfig(), getQoinPokeSession(), getQoinPokeSessionHistory({limit:10})]);
+    const [nextCycle, nextPaper, nextHistory] = await Promise.all([
+      getQoinPokeConfig(), getQoinPokeSession(), getQoinPokeSessionHistory({ limit: 10 }),
+    ]);
     setCycle(nextCycle); setPaper(nextPaper); setPokeHistory(nextHistory);
-    setObservation(String(nextCycle.config.observation_minutes));
-    setEvaluation(String(nextCycle.config.weight_evaluation_minutes));
-    setSession(String(nextCycle.config.session_minutes));
-    const savedAccount = nextCycle.config.paper_accounts[0];
-    if (savedAccount) {
-      setSymbol(savedAccount.symbol); setVenue(savedAccount.venue); setCurrency(savedAccount.quote_currency);
-      setCapital(String(savedAccount.initial_cash)); setNotional(String(savedAccount.notional_per_trade));
-      setFee(String(savedAccount.fee_bps)); setSlippage(String(savedAccount.slippage_bps)); setStopLoss(savedAccount.stop_loss_bps == null ? "" : String(savedAccount.stop_loss_bps)); setTakeProfit(savedAccount.take_profit_bps == null ? "" : String(savedAccount.take_profit_bps)); setTrailingStop(savedAccount.trailing_stop_bps == null ? "" : String(savedAccount.trailing_stop_bps));
-    } else {
-      setSymbol("BTCUSDT"); setVenue("binance_usdm"); setCurrency("USDT");
-      setCapital("100"); setNotional("25"); setFee("10"); setSlippage("5"); setStopLoss(""); setTakeProfit(""); setTrailingStop("");
-    }
+    hydrate(nextCycle);
     loadedForUser.current = accountKey;
   };
+
   useEffect(() => {
     if (!authenticated) return;
     let active = true;
-    const load = () => Promise.all([getQoinPokeConfig(), getQoinPokeSession(), getQoinPokeSessionHistory({limit:10})]).then(([c,p,h]) => {
-      if (!active) return; setCycle(c); setPaper(p); setPokeHistory(h);
-      if (loadedForUser.current !== accountKey) {
-        setObservation(String(c.config.observation_minutes)); setEvaluation(String(c.config.weight_evaluation_minutes)); setSession(String(c.config.session_minutes));
-        const savedAccount = c.config.paper_accounts[0];
-        if (savedAccount) {
-          setSymbol(savedAccount.symbol); setVenue(savedAccount.venue); setCurrency(savedAccount.quote_currency);
-          setCapital(String(savedAccount.initial_cash)); setNotional(String(savedAccount.notional_per_trade));
-          setFee(String(savedAccount.fee_bps)); setSlippage(String(savedAccount.slippage_bps)); setStopLoss(savedAccount.stop_loss_bps == null ? "" : String(savedAccount.stop_loss_bps)); setTakeProfit(savedAccount.take_profit_bps == null ? "" : String(savedAccount.take_profit_bps)); setTrailingStop(savedAccount.trailing_stop_bps == null ? "" : String(savedAccount.trailing_stop_bps));
-        } else {
-          setSymbol("BTCUSDT"); setVenue("binance_usdm"); setCurrency("USDT");
-          setCapital("100"); setNotional("25"); setFee("10"); setSlippage("5"); setStopLoss(""); setTakeProfit(""); setTrailingStop("");
+    const load = async () => {
+      try {
+        const [nextCycle, nextPaper, nextHistory] = await Promise.all([
+          getQoinPokeConfig(), getQoinPokeSession(), getQoinPokeSessionHistory({ limit: 10 }),
+        ]);
+        if (!active) return;
+        setCycle(nextCycle); setPaper(nextPaper); setPokeHistory(nextHistory);
+        if (loadedForUser.current !== accountKey) {
+          hydrate(nextCycle);
+          loadedForUser.current = accountKey;
         }
-        loadedForUser.current = accountKey;
+        setStatus("");
+      } catch (error) {
+        if (active) setStatus(error instanceof Error ? error.message : "Poke status unavailable.");
       }
-    }).catch(error => { if (active) setStatus(error instanceof Error ? error.message : "Poke status unavailable."); });
+    };
     void load();
     const timer = window.setInterval(() => { void load(); }, 5000);
     return () => { active = false; window.clearInterval(timer); };
   }, [authenticated, accountKey]);
 
-  const account: QoinOperatingCycleConfig["paper_accounts"][number] = {
-    symbol: symbol.trim().toUpperCase(), venue: venue.trim(), quote_currency: currency.trim().toUpperCase(),
-    initial_cash: Number(capital), notional_per_trade: Number(notional), contract_multiplier: 1,
-    quantity_step: 0.000001, reinvest_profits: true, fee_bps: Number(fee), slippage_bps: Number(slippage),
-    stop_loss_bps: stopLoss.trim() ? Number(stopLoss) : null, take_profit_bps: takeProfit.trim() ? Number(takeProfit) : null, trailing_stop_bps: trailingStop.trim() ? Number(trailingStop) : null,
+  const updateAccount = <K extends keyof QoinPaperAccountConfig,>(key: K, value: QoinPaperAccountConfig[K]) => {
+    setAccounts(current => current.map((item, index) => index === selectedAccountIndex ? { ...item, [key]: value } : item));
   };
-  const durations = [Number(observation), Number(evaluation), Number(session)];
-  const valid = durations.every(Number.isInteger) && durations[0] >= 1 && durations[0] <= 120 &&
-    durations[1] >= 1 && durations[1] <= 720 && durations[2] >= 0 && durations[2] <= 1440 &&
-    account.symbol.length > 0 && account.venue.length > 0 && account.quote_currency.length > 0 &&
-    [account.initial_cash,account.notional_per_trade,account.fee_bps,account.slippage_bps].every(Number.isFinite) &&
-    account.initial_cash > 0 && account.notional_per_trade > 0 && account.notional_per_trade <= account.initial_cash &&
-    account.fee_bps >= 0 && account.fee_bps <= 100 && account.slippage_bps >= 0 && account.slippage_bps <= 100 &&
-    [account.stop_loss_bps,account.take_profit_bps,account.trailing_stop_bps].every(value => value == null || (Number.isFinite(value) && value > 0 && value <= 10_000));
+  const addAccount = () => {
+    const next = {
+      ...createDefaultPokeAccount(),
+      venue: form.venue,
+      quote_currency: form.quote_currency,
+      initial_cash: form.initial_cash,
+      notional_per_trade: form.notional_per_trade,
+      contract_multiplier: form.contract_multiplier,
+      quantity_step: form.quantity_step,
+      fee_bps: form.fee_bps,
+      slippage_bps: form.slippage_bps,
+    };
+    setAccounts(current => [...current, next]);
+    setSelectedAccountIndex(accounts.length);
+  };
+  const removeAccount = () => {
+    if (locked || accounts.length <= 1) return;
+    const next = accounts.filter((_, index) => index !== selectedAccountIndex);
+    setAccounts(next);
+    setSelectedAccountIndex(Math.min(selectedAccountIndex, next.length - 1));
+  };
+
   const act = async (action: "configure" | "start" | "pause" | "resume" | "stop") => {
     if (!authenticated) { onRequireAuth(); return; }
-    if (action === "configure" && !valid) { setStatus("Check the instrument, venue, currency, capital, notional and cost assumptions."); return; }
+    if ((action === "configure" || action === "start") && !valid) {
+      setStatus("Complete every instrument's symbol, provider, currency, capital, quantity and cost assumptions before saving.");
+      return;
+    }
     setBusy(true); setStatus("");
     try {
-      if (action === "configure") await saveQoinPokeConfig({
-        observation_minutes: Number(observation), weight_evaluation_minutes: Number(evaluation),
-        session_minutes: Number(session), mode: "paper", paper_accounts: [account],
-      });
-      else if (action === "start") await startQoinPoke();
-      else if (action === "pause") await pauseQoinPoke();
+      const config: QoinOperatingCycleConfig = {
+        observation_minutes: Number(observation),
+        weight_evaluation_minutes: Number(evaluation),
+        session_minutes: Number(session),
+        mode: "paper",
+        paper_accounts: normalizedAccounts,
+      };
+      if (action === "configure") await saveQoinPokeConfig(config);
+      else if (action === "start") {
+        await saveQoinPokeConfig(config);
+        await startQoinPoke();
+      } else if (action === "pause") await pauseQoinPoke();
       else if (action === "resume") await resumeQoinPoke();
       else await stopQoinPoke();
-      await refresh(); setStatus(action === "stop" ? "Poke stopped." : action === "start" ? "Poke started." : action === "pause" ? "Poke paused." : action === "resume" ? "Poke resumed." : "Configuration saved.");
-    } catch (error) { setStatus(error instanceof Error ? error.message : "Poke action failed."); }
-    finally { setBusy(false); }
+      await refresh();
+      setStatus(action === "stop" ? "Poke stopped." : action === "start" ? "Poke started." : action === "pause" ? "Poke paused." : action === "resume" ? "Poke resumed." : "Configuration saved.");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Poke action failed.");
+    } finally {
+      setBusy(false);
+    }
   };
+
   const money = (value: number, code: string) => code + " " + value.toFixed(2);
   return <section id="qoin-poke-control-center" className="algorithm-catalogue operating-cycle-panel" aria-label="Poke simulated trading session">
-    <div className="coverage-heading"><div><p className="eyebrow">RESEARCH OPERATIONS</p><h3>Poke</h3><p>Live market observations and simulated execution using Qoin's existing engine.</p></div><span className="coverage-status">{cycle?.phase?.replaceAll("_"," ").toUpperCase() || "NOT LOADED"}</span></div>
+    <div className="coverage-heading"><div><p className="eyebrow">RESEARCH OPERATIONS</p><h3>Poke</h3><p>Live market observations and isolated simulated execution across configured instruments.</p></div><span className="coverage-status">{cycle?.phase?.replaceAll("_"," ").toUpperCase() || "NOT LOADED"}</span></div>
     {!authenticated ? <div className="empty-state"><p>Sign in to configure and monitor your private Poke session.</p><button className="primary-button" onClick={onRequireAuth}>Sign in</button></div> : <>
       <div className="poke-config-controls">
-        <label>Observation (minutes)<input type="number" min="1" max="120" value={observation} onChange={e=>setObservation(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
-        <label>Weight evaluation (minutes)<input type="number" min="1" max="720" value={evaluation} onChange={e=>setEvaluation(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
-        <label>Session cap (minutes; 0 = continuous)<input type="number" min="0" max="1440" value={session} onChange={e=>setSession(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
-        <label>Engine symbol<input value={symbol} onChange={e=>setSymbol(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
-        <label>Venue ID<input value={venue} onChange={e=>setVenue(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
-        <label>Quote currency<input value={currency} onChange={e=>setCurrency(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
-        <label>Starting capital<input type="number" min="0.01" value={capital} onChange={e=>setCapital(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
-        <label>Entry notional<input type="number" min="0.01" value={notional} onChange={e=>setNotional(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
-        <label>Fee (bps)<input type="number" min="0" max="100" value={fee} onChange={e=>setFee(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
-        <label>Slippage (bps)<input type="number" min="0" max="100" value={slippage} onChange={e=>setSlippage(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
-        <label>Stop loss (bps; optional)<input type="number" min="0.01" max="10000" value={stopLoss} onChange={e=>setStopLoss(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
-        <label>Take profit (bps; optional)<input type="number" min="0.01" max="10000" value={takeProfit} onChange={e=>setTakeProfit(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
-        <label>Trailing stop (bps; optional)<input type="number" min="0.01" max="10000" value={trailingStop} onChange={e=>setTrailingStop(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
+        <label>Observation (minutes)<input type="number" min="1" max="120" value={observation} onChange={e=>setObservation(e.target.value)} disabled={locked} /></label>
+        <label>Weight evaluation (minutes)<input type="number" min="1" max="720" value={evaluation} onChange={e=>setEvaluation(e.target.value)} disabled={locked} /></label>
+        <label>Session cap (minutes; 0 = continuous)<input type="number" min="0" max="1440" value={session} onChange={e=>setSession(e.target.value)} disabled={locked} /></label>
+      </div>
+      <div className="poke-account-tabs" role="tablist" aria-label="Poke instruments">
+        {accounts.map((item, index) => <button type="button" key={index} role="tab" aria-selected={selectedAccountIndex === index} className={selectedAccountIndex === index ? "primary-button" : "secondary-button"} disabled={busy} onClick={() => setSelectedAccountIndex(index)}>{item.symbol.trim() || `Instrument ${index + 1}`} <small>{item.venue || "Choose provider"}</small></button>)}
+        <button type="button" className="secondary-button" disabled={busy || locked} onClick={addAccount}>Add instrument</button>
+        <button type="button" className="secondary-button" disabled={busy || locked || accounts.length <= 1} onClick={removeAccount}>Remove selected</button>
+      </div>
+      <div className="poke-config-controls">
+        <label>Engine symbol<input value={form.symbol} onChange={e=>updateAccount("symbol",e.target.value)} disabled={locked} /></label>
+        <label>Venue / provider ID<input value={form.venue} onChange={e=>updateAccount("venue",e.target.value)} disabled={locked} /></label>
+        <label>Quote currency<input value={form.quote_currency} onChange={e=>updateAccount("quote_currency",e.target.value)} disabled={locked} /></label>
+        <label>Starting capital<input type="number" min="0.01" value={String(form.initial_cash)} onChange={e=>updateAccount("initial_cash",Number(e.target.value))} disabled={locked} /></label>
+        <label>Entry notional<input type="number" min="0.01" value={String(form.notional_per_trade)} onChange={e=>updateAccount("notional_per_trade",Number(e.target.value))} disabled={locked} /></label>
+        <label>Contract multiplier<input type="number" min="0.00000001" value={String(form.contract_multiplier)} onChange={e=>updateAccount("contract_multiplier",Number(e.target.value))} disabled={locked} /></label>
+        <label>Quantity step<input type="number" min="0.00000001" value={String(form.quantity_step)} onChange={e=>updateAccount("quantity_step",Number(e.target.value))} disabled={locked} /></label>
+        <label>Fee (bps)<input type="number" min="0" max="100" value={String(form.fee_bps)} onChange={e=>updateAccount("fee_bps",Number(e.target.value))} disabled={locked} /></label>
+        <label>Slippage (bps)<input type="number" min="0" max="100" value={String(form.slippage_bps)} onChange={e=>updateAccount("slippage_bps",Number(e.target.value))} disabled={locked} /></label>
+        <label>Stop loss (bps; optional)<input type="number" min="0.01" max="10000" value={form.stop_loss_bps == null ? "" : String(form.stop_loss_bps)} onChange={e=>updateAccount("stop_loss_bps",e.target.value.trim() ? Number(e.target.value) : null)} disabled={locked} /></label>
+        <label>Take profit (bps; optional)<input type="number" min="0.01" max="10000" value={form.take_profit_bps == null ? "" : String(form.take_profit_bps)} onChange={e=>updateAccount("take_profit_bps",e.target.value.trim() ? Number(e.target.value) : null)} disabled={locked} /></label>
+        <label>Trailing stop (bps; optional)<input type="number" min="0.01" max="10000" value={form.trailing_stop_bps == null ? "" : String(form.trailing_stop_bps)} onChange={e=>updateAccount("trailing_stop_bps",e.target.value.trim() ? Number(e.target.value) : null)} disabled={locked} /></label>
+        <label>Execution latency (ms)<input type="number" min="0" max="60000" value={form.execution_latency_ms == null ? "" : String(form.execution_latency_ms)} onChange={e=>updateAccount("execution_latency_ms",e.target.value.trim() ? Number(e.target.value) : undefined)} disabled={locked} /></label>
+        <label>Maximum order age (ms)<input type="number" min="1000" max="86400000" value={form.max_order_age_ms == null ? "" : String(form.max_order_age_ms)} onChange={e=>updateAccount("max_order_age_ms",e.target.value.trim() ? Number(e.target.value) : undefined)} disabled={locked} /></label>
+        <label>Activity threshold<input type="number" min="0.00000001" value={form.activity_threshold == null ? "" : String(form.activity_threshold)} onChange={e=>updateAccount("activity_threshold",e.target.value.trim() ? Number(e.target.value) : null)} disabled={locked} /></label>
+        <label>Activity unit<select value={form.activity_unit ?? "ticks"} onChange={e=>updateAccount("activity_unit",e.target.value as "ticks" | "volume")} disabled={locked}><option value="ticks">Ticks</option><option value="volume">Volume</option></select></label>
+        <label className="poke-checkbox"><input type="checkbox" checked={form.reinvest_profits} onChange={e=>updateAccount("reinvest_profits",e.target.checked)} disabled={locked} /> Reinvest profits</label>
       </div>
       <div className="coverage-actions">
-        <button className="secondary-button" disabled={busy || cycle?.active || cycle?.paused} onClick={()=>void act("configure")}>Save configuration</button>
-        <button className="primary-button" disabled={busy || Boolean(cycle?.active || cycle?.paused)} onClick={()=>void act("start")}>Start Poke</button>
-        {cycle?.active ? <button className="secondary-button" disabled={busy} onClick={()=>void act("pause")}>Pause Poke</button> : cycle?.paused ? <button className="secondary-button" disabled={busy} onClick={()=>void act("resume")}>Resume Poke</button> : null}
+        <button className="secondary-button" disabled={busy || locked} onClick={()=>void act("configure")}>Save configuration</button>
+        <button className="primary-button" disabled={busy || locked || !valid} onClick={()=>void act("start")}>Start Poke</button>
+        {cycle?.active && !cycle.paused ? <button className="secondary-button" disabled={busy} onClick={()=>void act("pause")}>Pause Poke</button> : cycle?.paused ? <button className="secondary-button" disabled={busy} onClick={()=>void act("resume")}>Resume Poke</button> : null}
         <button className="secondary-button" disabled={busy || (!cycle?.active && !cycle?.paused)} onClick={()=>void act("stop")}>Stop Poke</button>
       </div>
-      <p className="disclaimer">Research and paper only. Live execution is disabled by the server contract. No broker orders are sent. Venue, contract multiplier and quantity step must match the provider instrument.</p>
+      <p className="disclaimer">Paper-only execution. Live execution is disabled by the server contract. No broker orders are sent. Venue, contract multiplier and quantity step must match each provider instrument.</p>
       {cycle ? <div className="live-state-grid">
         <div><span>Session cap</span><strong>{cycle.config.session_minutes === 0 ? "Until stopped" : Math.max(0,Math.ceil(cycle.phase_seconds_remaining/60)) + " min"}</strong></div>
         <div><span>Elapsed</span><strong>{Math.floor(cycle.elapsed_seconds/60)} min</strong></div>
@@ -750,15 +835,14 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
       </div> : null}
       {paper?.accounts?.length ? <><h4>Poke simulated account ledger</h4><div className="instrument-grid">{paper.accounts.map((a)=><article className="instrument-card" key={a.venue+":"+a.symbol}><div className="card-topline"><span>{a.symbol}</span><span>{a.venue}</span></div><h3>{money(a.equity,a.quote_currency)}</h3><p>Net P/L {money(a.net_pnl,a.quote_currency)} · realized {money(a.realized_pnl,a.quote_currency)} · unrealized {money(a.unrealized_pnl,a.quote_currency)}</p><div className="live-state-grid"><div><span>Cash</span><strong>{money(a.cash,a.quote_currency)}</strong></div><div><span>Fees</span><strong>{money(a.fees_paid,a.quote_currency)}</strong></div><div><span>Drawdown</span><strong>{a.max_drawdown_pct.toFixed(2)}%</strong></div><div><span>Win rate</span><strong>{a.win_rate_pct.toFixed(1)}%</strong></div><div><span>Entries / exits</span><strong>{a.entries} / {a.exits}</strong></div><div><span>Open position</span><strong>{a.has_open_position ? "Yes" : "No"}</strong></div><div><span>Adaptive edge</span><strong>{a.adaptive_edge_status ?? "warming up"}</strong></div><div><span>Poke action</span><strong>{String(a.latest_adaptive_decision?.action ?? "neutral").toUpperCase()}</strong></div><div><span>Matured outcomes</span><strong>{Number(a.latest_adaptive_decision?.directional_outcomes_matured ?? 0)}</strong></div><div><span>Last simulated order</span><strong>{a.latest_order ? `${a.latest_order.side.toUpperCase()} · ${a.latest_order.status.replace(/_/g, " ")}` : "—"}</strong></div><div><span>Fill / remaining</span><strong>{a.latest_order ? `${a.latest_order.filled_quantity ?? 0} / ${a.latest_order.remaining_quantity ?? 0}` : "—"}</strong></div></div>{a.open_position ? <div className="live-state-grid"><div><span>Stop loss</span><strong>{typeof a.open_position.stop_loss_price === "number" ? Number(a.open_position.stop_loss_price).toFixed(6) : "Off"}</strong></div><div><span>Take profit</span><strong>{typeof a.open_position.take_profit_price === "number" ? Number(a.open_position.take_profit_price).toFixed(6) : "Off"}</strong></div><div><span>Trailing stop</span><strong>{typeof a.open_position.trailing_stop_price === "number" ? Number(a.open_position.trailing_stop_price).toFixed(6) : "Off"}</strong></div></div> : null}{a.order_history?.length ? <div className="poke-history"><h4>Recent order lifecycle</h4>{a.order_history.slice(-5).reverse().map(order=><div className="card-topline" key={order.order_id}><span>{order.side.toUpperCase()} · {order.status.replace(/_/g, " ")}</span><span>{Number(order.filled_quantity ?? 0).toPrecision(4)} / {Number(order.requested_quantity ?? 0).toPrecision(4)} · {new Date(order.updated_at_ms).toLocaleTimeString()}</span></div>)}</div> : null}</article>)}</div></> : <p className="disclaimer">No Poke simulated account snapshot is available yet.</p>}
       <div className="poke-history">
-         <h4>Recent simulated decisions</h4>
-         {pokeHistory?.decisions?.length ? pokeHistory.decisions.slice(0,5).map((item,index)=><div className="card-topline" key={String(item.event_id ?? index)}><span>{String(item.symbol ?? "Instrument")} · {String(item.action ?? "decision").toUpperCase()}</span><span>{Number(item.ts_ms ?? 0) > 0 ? new Date(Number(item.ts_ms)).toLocaleString() : "—"}</span></div>) : <p className="disclaimer">No persisted Poke decisions yet.</p>}
-         <h4>Recent simulated trades</h4>
-         {pokeHistory?.trades?.length ? pokeHistory.trades.slice(0,5).map((item,index)=><div className="card-topline" key={String(item.exit_event_id ?? index)}><span>{String(item.symbol ?? "Instrument")} · {String(item.exit_reason ?? "exit")}</span><strong>{typeof item.net_pnl === "number" ? money(item.net_pnl,String(item.quote_currency ?? "")) : "—"}</strong></div>) : <p className="disclaimer">No completed Poke trades yet.</p>}
-       </div>
-       {status ? <p className="disclaimer" role="status">{status}</p> : null}
+        <h4>Recent simulated decisions</h4>
+        {pokeHistory?.decisions?.length ? pokeHistory.decisions.slice(0,5).map((item,index)=><div className="card-topline" key={String(item.event_id ?? index)}><span>{String(item.symbol ?? "Instrument")} · {String(item.action ?? "decision").toUpperCase()}</span><span>{Number(item.ts_ms ?? 0) > 0 ? new Date(Number(item.ts_ms)).toLocaleString() : "—"}</span></div>) : <p className="disclaimer">No persisted Poke decisions yet.</p>}
+        <h4>Recent simulated trades</h4>
+        {pokeHistory?.trades?.length ? pokeHistory.trades.slice(0,5).map((item,index)=><div className="card-topline" key={String(item.exit_event_id ?? index)}><span>{String(item.symbol ?? "Instrument")} · {String(item.exit_reason ?? "exit")}</span><strong>{typeof item.net_pnl === "number" ? money(item.net_pnl,String(item.quote_currency ?? "")) : "—"}</strong></div>) : <p className="disclaimer">No completed Poke trades yet.</p>}
+      </div>
+      {status ? <p className="disclaimer" role="status">{status}</p> : null}
     </>}
   </section>;
-}
 
 
 export default function App() {
