@@ -5226,7 +5226,9 @@ pub(crate) async fn ingest(
                                                         }
                                                         // Evaluate first, then learn from this completed window.
                                                         // A failed Mongo write leaves the old checkpoint authoritative.
-                                                        if !adaptive_snapshot.variables.is_empty() {
+                                                        if adaptive_snapshot.variables.iter().any(|item|
+                                                            item.value.is_some() && item.quality > 0.0
+                                                        ) {
                                                             if let Err(error) = learner.observe_window(
                                                                 &schema, &adaptive_snapshot,
                                                             ) {
