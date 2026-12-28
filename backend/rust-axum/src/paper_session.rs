@@ -338,13 +338,15 @@ impl PaperAccount {
                     else if position.trailing_stop_price.is_some_and(|price| bid <= price) { Some("trailing_stop") }
                     else { None };
                 if let Some(reason) = exit_reason {
-                    let remaining = self.pending.as_ref()
-                        .filter(|pending| pending.action == "sell")
-                        .and_then(|pending| pending.remaining_quantity);
+                    let pending_sell = self.pending.take()
+                        .filter(|pending| pending.action == "sell");
+                    let remaining = pending_sell.as_ref().and_then(|pending| pending.remaining_quantity);
+                    let order_signal_ts_ms = pending_sell.as_ref()
+                        .map(|pending| pending.signal_ts_ms).unwrap_or(event.ts_ms);
                     self.pending = None;
-                    order_context = Some(("sell".to_owned(), event.ts_ms, "filled".to_owned()));
+                    order_context = Some(("sell".to_owned(), order_signal_ts_ms, "filled".to_owned()));
                     action_to_execute = Some(PendingAction {
-                        action: "sell".into(), signal_ts_ms: event.ts_ms,
+                        action: "sell".into(), signal_ts_ms: order_signal_ts_ms,
                         remaining_quantity: remaining,
                     });
                     execution = reason.to_owned();
@@ -445,7 +447,7 @@ impl PaperAccount {
                         order_remaining_quantity = Some(0.0);
                         execution = if action.signal_ts_ms == event.ts_ms { "entered_long" } else { "filled_pending_buy" }.into();
                     }
-                } else if quantity <= 0.0 && available >= 0.0 && action.remaining_quantity.is_some() {
+                } else if quantity <= 0.0 && available >= 0.0 {
                     self.pending = Some(action.clone());
                     if let Some(context) = order_context.as_mut() { context.2 = "partially_filled".to_owned(); }
                     execution = "pending_buy_insufficient_depth".into();
@@ -976,6 +978,37 @@ mod tests {
         assert_eq!(snapshot.accounts[0].exits, 1);
         assert!(!snapshot.accounts[0].has_open_position);
     }
+    #[test]
+    fn simulated_orders_partially_fill_against_observed_quote_depth() {
+        let mut session = PaperSession::start("cycle-depth-fills".into(), &[config()]).unwrap();
+        let mut entry = event(1_000, Some(99.9), Some(100.1));
+        entry.ask_size = Some(0.01);
+        let (first, _) = session.process_event(&entry, &decision("buy"), "v1").unwrap();
+        assert_eq!(first.order.as_ref().unwrap().status, "partially_filled");
+        assert!((first.order.as_ref().unwrap().filled_quantity.unwrap() - 0.01).abs() < 1e-9);
+        assert!(first.order.as_ref().unwrap().remaining_quantity.unwrap() > 0.0);
+        assert!((session.snapshot().accounts[0].open_position.as_ref().unwrap().quantity - 0.01).abs() < 1e-9);
+
+        let mut next = event(2_000, Some(99.9), Some(100.1));
+        next.ask_size = Some(0.02);
+        let (second, _) = session.process_event(&next, &decision("wait"), "v1").unwrap();
+        assert_eq!(second.order.as_ref().unwrap().status, "partially_filled");
+        assert!((session.snapshot().accounts[0].open_position.as_ref().unwrap().quantity - 0.03).abs() < 1e-9);
+
+        let mut exit = event(3_000, Some(101.0), Some(101.1));
+        exit.bid_size = Some(0.005);
+        let (partial_exit, trade) = session.process_event(&exit, &decision("sell"), "v1").unwrap();
+        assert_eq!(partial_exit.order.as_ref().unwrap().status, "partially_filled");
+        assert_eq!(trade.unwrap().exit_reason, "partial_exit");
+        assert!((session.snapshot().accounts[0].open_position.as_ref().unwrap().quantity - 0.025).abs() < 1e-9);
+
+        let mut next_exit = event(4_000, Some(101.0), Some(101.1));
+        next_exit.bid_size = Some(0.01);
+        let (continued_exit, _) = session.process_event(&next_exit, &decision("wait"), "v1").unwrap();
+        assert_eq!(continued_exit.order.as_ref().unwrap().status, "partially_filled");
+        assert!((session.snapshot().accounts[0].open_position.as_ref().unwrap().quantity - 0.015).abs() < 1e-9);
+    }
+
     #[test]
     fn pending_simulated_order_is_durable_and_opposite_signal_cancels_it() {
         let mut session = PaperSession::start("cycle-order-state".into(), &[config()]).unwrap();
