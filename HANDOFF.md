@@ -553,3 +553,14 @@ and a persisted order-state ledger is superseded by the implementation below:
 - These are implementation and test-source claims, not passing test claims. Full provider-
   backed Poke/Live parity, multi-replica Mongo/Axum integration, and final-head CI remain
   unverified until the queued workflows complete successfully. No deployment was started.
+
+
+### Poke acceptance work added to Mongo integration workflow
+
+- `.github/workflows/qoin-integration.yml` now starts two authenticated Poke owners on one MongoDB service with the same venue/instrument.
+- It verifies each owner gets an independent `poke:<cycle-id>` instrument-worker lease, one accepted provider event advances both owner-scoped paper ledgers, and each snapshot reports live execution disabled.
+- It pauses owner A and verifies only A's worker lease is fenced while B continues; resumes A and verifies a newer fencing generation; then stops both owners and checks both session/lease records are inactive.
+- Simulated order lifecycle now includes stable per-order IDs, pending market-data and latency states, depth-capped partial fills, cumulative weighted average fill price/fees, cancellation, risk rejection, insufficient-cash rejection, expiry, and persisted order history. Missing or invalid quote depth is zero available liquidity rather than an assumed full fill.
+- Configurable `execution_latency_ms` and `max_order_age_ms` are backward-compatible optional account settings with safe defaults. Tests cover latency, expiry, partial-fill recovery, and engine risk rejection.
+- Added direct tests that a Poke order follows its own matching eligible adaptive decision rather than a conflicting shared Live signal, and that cross-instrument/venue decisions are rejected.
+- Current final-head GitHub Actions have not yet completed; no CI pass or deployment is claimed.
