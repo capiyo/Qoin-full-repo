@@ -1,0 +1,52 @@
+# Qoin Poke
+
+Poke is Qoin's user-facing live-market-data research mode. It runs a server-side simulated account against incoming market events and never submits broker orders. Deterministic event replay remains internal infrastructure for debugging, recovery and parity work; it is not the user-facing Backtest product.
+
+## User workflow
+
+1. Configure one or more simulated instrument accounts with the exact engine symbol, venue ID, quote currency, starting cash, trade notional, fees, slippage and optional protective stops.
+2. Start Poke. A zero `session_minutes` value means continuous operation until the user explicitly stops the session. A positive value is an optional session cap, not an edge lifetime.
+3. Pause to stop Poke ledger processing while preserving its account state. Resume continues the same session. Stop ends the session and archives its final snapshot.
+4. Disconnecting the web or mobile client does not itself stop the server-side session. The client polls the owner-scoped status API when connected again.
+
+Poke controls are available in the web Archive workspace, desktop/Tauri shared web workspace and React Native dashboard.
+
+## API
+
+The public Drogon gateway exposes owner-authenticated endpoints:
+
+- `GET /api/v1/poke` — simulated session snapshot.
+- `GET /api/v1/poke/config` and `PUT /api/v1/poke/config` — operating-cycle and simulated account configuration.
+- `POST /api/v1/poke/start`, `pause`, `resume`, `stop` — lifecycle controls.
+- `GET /api/v1/poke/history` — persisted decision and completed-trade history.
+- `GET /api/v1/poke/runs` — archived session snapshots.
+
+Axum registers matching private `/internal/poke` routes. The gateway forwards requests; it does not calculate decisions or execute orders.
+
+## Persistence and safety
+
+MongoDB is authoritative for owner-scoped Poke state and history:
+
+- `operating_cycles` — cycle configuration, lifecycle and phase evidence.
+- `paper_sessions` — active simulated account ledger and event watermark.
+- `paper_session_decisions` — insert-once owner/cycle/instrument/event decision records.
+- `paper_session_trades` — insert-once owner/cycle/instrument/exit-event trade records.
+- `paper_session_runs` — final session snapshots, unique by owner and cycle.
+
+The backend reports `live_execution_enabled: false`. Poke uses the simulated ledger and has no broker order-dispatch path. Live trading remains a separate, independently authorized workflow. Pausing or stopping Poke does not call scanner stop APIs or stop shared market-data infrastructure.
+
+Simulated execution currently supports observed two-sided market quotes, market entries/exits, cash/equity and realized/unrealized P&L, configured fees and slippage, pending signal actions while a usable quote is absent, and optional stop-loss, take-profit and trailing-stop exits. Protective exits are evaluated only from later observed bid quotes. It does not yet implement depth-based partial fills, explicit broker-style rejection states, configurable execution latency, a full pending-limit-order model or exchange reconciliation.
+
+## Integration boundary and outstanding acceptance work
+
+The current event-ingestion path forwards the existing engine signal to each matching owner-scoped Poke ledger. The durable Poke ledger is isolated per owner and per venue/symbol account, but Poke does not yet own a separate adaptive learner from Live. Its own worker-driven relationship network, directional weights, edge lifecycle, matured outcome/timing distributions and versioned promotion evidence are still required. Do not treat the existing shared adaptive runtime learner or historical replay as Poke-owned validation evidence.
+
+The complete Poke acceptance path still requires:
+- a Poke-owned, per-owner/per-instrument adaptive learner and edge lifecycle, separate from Live;
+- direct integration with instrument-worker leases, provider discovery/coverage and provider interruption recovery;
+- outcome-matured timing calibration with no future leakage and versioned Poke-to-Live promotion;
+- depth-aware partial fills, explicit rejects, execution latency and complete simulated order/position lifecycle;
+- Poke-versus-Live parity, no-real-order, restart recovery, fencing and multi-user isolation tests;
+- verified React web, React Native, Tauri, Axum, Drogon and MongoDB integration runs.
+
+A Poke route, UI control or passing compile alone is not completion evidence. Record exact GitHub Actions run and job results in `HANDOFF.md`.
