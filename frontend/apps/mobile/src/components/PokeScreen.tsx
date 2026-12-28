@@ -371,6 +371,20 @@ export default function PokeScreen({ onAuthRequested }: Props) {
         {status ? <Text accessibilityLiveRegion="polite" style={styles.status}>{status}</Text> : null}
       </View>
 
+      {cycle ? (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Cycle status</Text>
+          <View style={styles.metrics}>
+            <Metric label="Session cap" value={cycle.config.session_minutes === 0 ? "Until stopped" : `${Math.max(0, Math.ceil(cycle.phase_seconds_remaining / 60))} min`} />
+            <Metric label="Elapsed" value={`${Math.floor(cycle.elapsed_seconds / 60)} min`} />
+            <Metric label="Observations" value={String(cycle.observations)} />
+            <Metric label="Evaluations" value={String(cycle.signal_evaluations)} />
+            <Metric label="BUY / SELL / WAIT" value={`${cycle.buy_signals} / ${cycle.sell_signals} / ${cycle.wait_signals}`} />
+            <Metric label="Mean alignment" value={cycle.mean_alignment?.toFixed(4) ?? "—"} />
+          </View>
+        </View>
+      ) : null}
+
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Virtual account</Text>
         {selectedAccount ? (
