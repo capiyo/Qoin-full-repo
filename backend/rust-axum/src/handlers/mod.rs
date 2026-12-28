@@ -259,7 +259,7 @@ pub(crate) async fn persist_paper_account_checkpoint(
 ) -> Result<(), String> {
     let cycle_id = session.cycle_id_owned()
         .ok_or_else(|| "active Poke account checkpoint has no cycle identity".to_owned())?;
-    let account_key = venue_state_key(&event.venue, &event.symbol);
+    let account_key = format!("{}::{}", event.venue, event.symbol);
     if account_key.contains('.') || account_key.contains('$') {
         return Err("Poke account key is not safe for an atomic MongoDB field path".to_owned());
     }
