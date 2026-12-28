@@ -35,6 +35,10 @@ pub struct PaperAccountConfig {
     pub execution_latency_ms: i64,
     #[serde(default = "default_order_ttl_ms")]
     pub max_order_age_ms: i64,
+    #[serde(default = "default_activity_unit")]
+    pub activity_unit: crate::adaptive_timing::ActivityUnit,
+    #[serde(default)]
+    pub activity_threshold: Option<f64>,
 }
 fn default_multiplier() -> f64 { 1.0 }
 fn default_quantity_step() -> f64 { 0.000001 }
