@@ -2346,6 +2346,8 @@ pub(crate) async fn run(){
         .route("/internal/poke",get(get_paper_session))
         .route("/internal/poke/config",get(get_operating_cycle).put(configure_operating_cycle))
         .route("/internal/poke/start",post(start_operating_cycle))
+        .route("/internal/poke/pause",post(pause_operating_cycle))
+        .route("/internal/poke/resume",post(resume_operating_cycle))
         .route("/internal/poke/stop",post(stop_operating_cycle))
         .route("/internal/poke/history",get(get_paper_session_history))
         .route("/internal/poke/runs",get(get_paper_session_runs))
