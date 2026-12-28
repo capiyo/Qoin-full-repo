@@ -67,3 +67,17 @@ trade/tick events advance its tick-count timing stream; book quotes are not fabr
 trades. The worker checkpoint stores compact timing/learning state and event watermarks,
 not raw market ticks. Worker lease acquisition, renewal, checkpoint writes, and stop actions
 are owner/session/instrument scoped and protected by fencing generations.
+
+
+## Simulated order lifecycle
+
+Poke records owner/session/instrument-scoped simulated order transitions alongside each
+decision. Orders move through pending-market-data, partially-filled, filled, cancelled,
+or rejected states. Observed ask-size caps buy fills and observed bid-size caps sell fills;
+remaining quantities stay pending and can fill on later provider events. Entry fills are
+aggregated into the open position at a quantity-weighted price with allocated entry fees.
+Partial exits reduce the position and allocate entry fees proportionally; the residual order
+remains pending. Protective exits use the same depth-aware path. Invalid depth is treated as
+zero available liquidity, not unlimited liquidity. Fill price, fees, requested/filled/
+remaining quantity, and reject reason are persisted in the Poke decision history and latest
+account snapshot. This simulated ledger is never passed to broker order adapters.
