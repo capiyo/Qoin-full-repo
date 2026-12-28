@@ -1713,13 +1713,9 @@ pub fn dynamic_hard_risk_exit_reason(
     if now_ms.saturating_sub(position.opened_at_ms) >= position.max_hold_ms {
         return Ok(Some(ExitReason::HardRisk));
     }
-    if daily_realized_loss_bps.is_none() {
-        return Err(
-            "daily realized loss input is unavailable; position lifecycle must fail closed",
-        );
-    }
+    // Missing daily-loss evidence blocks new entries at the entry gate, not exits.
+    // Independent stop/time exits and model exits must remain available.
     Ok(None)
-}
 
 pub fn position_pnl_bps(side: PositionSide, entry_price: f64, mark_price: f64) -> Option<f64> {
     if !entry_price.is_finite()
@@ -2303,7 +2299,11 @@ mod tests {
             dynamic_hard_risk_exit_reason(&position, 100.0, 62_000, Some(0.0), &risk).unwrap(),
             Some(ExitReason::HardRisk)
         );
-        assert!(dynamic_hard_risk_exit_reason(&position, 100.0, 2_000, None, &risk).is_err());
+        assert_eq!(
+            dynamic_hard_risk_exit_reason(&position, 100.0, 2_000, None, &risk).unwrap(),
+            None,
+            "unknown daily loss must not suppress non-risk exit evaluation"
+        );
     }
 
     #[test]
@@ -3018,7 +3018,7 @@ mod tests {
     }
 
     #[test]
-    fn hard_risk_overrides_model_state_and_missing_daily_loss_fails_closed() {
+    fn hard_risk_and_model_exits_remain_available_without_daily_loss_evidence() {
         let risk = sample_risk_config();
         assert!(risk.validate());
         let position = sample_position();
@@ -3041,7 +3041,11 @@ mod tests {
             .unwrap(),
             Some(ExitReason::HardRisk)
         );
-        assert!(hard_risk_exit_reason(&position, 100.0, 2_000, None, &risk).is_err());
+        assert_eq!(
+            hard_risk_exit_reason(&position, 100.0, 2_000, None, &risk).unwrap(),
+            None,
+            "unknown daily loss must not suppress non-risk exit evaluation"
+        );
         assert_eq!(
             hard_risk_exit_reason(&position, 100.0, 2_000, Some(0.0), &risk).unwrap(),
             None
