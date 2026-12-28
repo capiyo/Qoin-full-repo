@@ -163,3 +163,17 @@ The branch adds `backend/rust-axum/src/adaptive_timing.rs` as an extension to th
 
 The latest master CI run inspected before these changes failed during Rust compilation, before the Rust test suite could run. The branch fixes the MongoDB IndexOptions builder calls in `instrument_pipeline.rs`, rewrites the malformed account-cursor loop in `autonomous_backtest_supervisor.rs`, and replaces the incompatible serde_json method-function references with closures. These fixes are not verified until a new exact-branch CI run completes.
 The task branch is based on master commit `51d031e91bf85286ad9c3b687f19e0987d21ff82`, which adds the owner/broker/account/instrument-scoped actor supervisor in `instrument_workers.rs`. The adaptive timing core is not yet attached to `InstrumentWorkerState`; that actor-local typed checkpoint and its MongoDB recovery path are the next integration boundary.
+
+
+## Per-tick evaluation and selective persistence (28 December 2026)
+
+Live market events are evaluated continuously without turning each tick into an independent learning sample.
+
+- The ingestion handler normalizes and applies the accepted event to bounded rolling market state, then constructs a point-in-time `AdaptiveTickSnapshot` and evaluates it against the instrument's last durable `AdaptiveRelationshipState`.
+- `evaluate_adaptive_tick_snapshot` is read-only. It rejects evidence at or before the learner checkpoint, mismatched instrument/venue identity, and feature values that were not available by the tick timestamp. It does not call `observe_window`, mature labels, advance edge lifecycle, or modify relationship counts.
+- The per-process evaluator cache is bounded to 512 instrument/venue entries. It loads a learner checkpoint on a cold miss and refreshes from MongoDB no more frequently than the five-minute cache age. A completed-window checkpoint refreshes the matching cache entry only after the optimistic-concurrency write succeeds.
+- Duplicate and out-of-order tick timestamps are skipped. Tick previews are explicitly marked non-executable and are not broker authorization.
+- The five-minute provider boundary remains the only live relationship-learning boundary. At that boundary the engine evaluates the completed snapshot, accepts only usable feature evidence, matures only causally available outcomes, advances lifecycle state, and persists compact learner/edge checkpoints with idempotent transition/outcome records.
+- Raw ticks, intermediate rolling snapshots, and per-tick learner copies are not written to MongoDB. When no usable feature evidence or material edge/outcome transition exists, no raw observation is archived to compensate.
+
+The in-memory cache is an optimization only; MongoDB checkpoints remain authoritative across process restarts. If the durable checkpoint cannot be read or validated, the preview is skipped rather than silently resetting the learner. This path does not claim exact raw-tick replay: recovery resumes from compact relationship and lifecycle evidence.
