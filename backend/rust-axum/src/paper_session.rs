@@ -934,6 +934,22 @@ mod tests {
     }
 
     #[test]
+    fn forward_price_and_adaptive_state_are_isolated_per_owner_and_instrument() {
+        let mut eth = config();
+        eth.symbol = "ETHUSDT".into();
+        let mut owner_a = PaperSession::start("cycle-owner-a".into(), &[config(), eth]).unwrap();
+        let owner_b = PaperSession::start("cycle-owner-b".into(), &[config()]).unwrap();
+        owner_a.accounts.get_mut("venue-a::BTCUSDT").unwrap().last_adaptive_price = Some((10, 100.0));
+        assert_eq!(owner_a.accounts.get("venue-a::ETHUSDT").unwrap().last_adaptive_price, None);
+        assert_eq!(owner_b.accounts.get("venue-a::BTCUSDT").unwrap().last_adaptive_price, None);
+        let restored: PaperSession = serde_json::from_slice(
+            &serde_json::to_vec(&owner_a).unwrap(),
+        ).unwrap();
+        assert_eq!(restored.accounts.get("venue-a::BTCUSDT").unwrap().last_adaptive_price, Some((10, 100.0)));
+        assert_eq!(restored.accounts.get("venue-a::ETHUSDT").unwrap().last_adaptive_price, None);
+    }
+
+    #[test]
     fn production_poke_path_holds_neutral_without_its_own_adaptive_decision() {
         let mut session = PaperSession::start("cycle-poke-fail-closed".into(), &[config()]).unwrap();
         let (record, trade) = session.process_event_with_adaptive_decision(
@@ -944,6 +960,7 @@ mod tests {
         ).unwrap();
         assert_eq!(record.action, "neutral");
         assert_eq!(record.execution, "no_action");
+        assert!(!session.snapshot().live_execution_enabled);
         assert!(trade.is_none());
         assert!(!session.snapshot().accounts[0].has_open_position);
     }
