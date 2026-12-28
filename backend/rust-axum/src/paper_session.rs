@@ -22,6 +22,73 @@ fn poke_execution_rejection(signal: &Signal) -> Option<RejectReason> {
     }
 }
 
+fn build_poke_signal(
+    live_signal: &Signal,
+    event: &MarketEvent,
+    adaptive: Option<&crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
+) -> (Signal, String) {
+    let mut signal = live_signal.clone();
+    signal.reject_reason = poke_execution_rejection(live_signal);
+    let eligible = adaptive.filter(|value| {
+        value.instrument_id.eq_ignore_ascii_case(&event.symbol)
+            && value.venue_id.eq_ignore_ascii_case(&event.venue)
+            && value.evidence_readiness.ready
+            && value.warmup_complete
+            && value.temporal.decision_eligible
+            && value.score.is_finite()
+            && matches!(value.action.as_str(), "buy" | "sell")
+    });
+    if let Some(value) = eligible {
+        signal.decision = if value.action == "buy" { Decision::Buy } else { Decision::Sell };
+        signal.action = value.action.clone();
+        signal.score = value.score;
+        signal.rationale = value.reason.clone();
+        signal.strategy_version = format!("poke-adaptive:{}", value.schema_fingerprint);
+        signal.config_fingerprint = value.schema_fingerprint.clone();
+        signal.feature_names = value.feature_names.clone();
+        signal.features = value.feature_names.iter().zip(value.feature_values.iter())
+            .filter_map(|(name, feature)| feature.filter(|number| number.is_finite())
+                .map(|number| (name.clone(), number)))
+            .collect();
+        signal.raw_inputs.clear();
+        signal.attention.clear();
+        signal.attend.clear();
+        signal.attended_features = value.attended_features.clone();
+        signal.feature_trace.clear();
+        signal.decision_vector = value.decision_vector;
+        signal.magnitude = value.score.abs();
+        signal.angle_radians = value.decision_vector[1].atan2(value.decision_vector[0]);
+        signal.angle_degrees = signal.angle_radians.to_degrees();
+        signal.active_force_count = value.feature_names.len();
+        signal.pulse = value.decision_vector;
+        signal.interaction_contribution = 0.0;
+        (signal, format!("poke-adaptive:{}", value.schema_fingerprint))
+    } else {
+        signal.decision = Decision::Wait;
+        signal.action = "neutral".to_owned();
+        signal.score = 0.0;
+        signal.rationale = adaptive.map(|value| value.reason.clone())
+            .unwrap_or_else(|| "Poke-owned adaptive decision unavailable; execution held neutral".to_owned());
+        signal.strategy_version = "poke-adaptive-unavailable".to_owned();
+        signal.config_fingerprint.clear();
+        signal.feature_names.clear();
+        signal.features.clear();
+        signal.raw_inputs.clear();
+        signal.attention.clear();
+        signal.attend.clear();
+        signal.attended_features.clear();
+        signal.feature_trace.clear();
+        signal.decision_vector = [0.0, 0.0];
+        signal.magnitude = 0.0;
+        signal.angle_radians = 0.0;
+        signal.angle_degrees = 0.0;
+        signal.active_force_count = 0;
+        signal.pulse = [0.0, 0.0];
+        signal.interaction_contribution = 0.0;
+        (signal, "poke-adaptive-unavailable".to_owned())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PaperAccountConfig {
     pub symbol: String,
@@ -918,31 +985,14 @@ impl PaperSession {
         account.last_event_ts_ms = Some(event.ts_ms);
         account.last_event_id = Some(event.event_id.clone());
         let cycle_id = self.cycle_id.as_deref().unwrap_or("unknown");
-        let mut poke_signal = decision.clone();
-        if require_poke_decision {
-            // Poke is fail-closed: a missing/invalid Poke-owned adaptive decision
-            // cannot fall back to the shared Live signal.
-            let eligible_adaptive = adaptive_decision.filter(|value| {
-                value.instrument_id.eq_ignore_ascii_case(&event.symbol)
-                    && value.venue_id.eq_ignore_ascii_case(&event.venue)
-                    && value.evidence_readiness.ready
-                    && value.warmup_complete
-                    && value.temporal.decision_eligible
-                    && value.score.is_finite()
-                    && matches!(value.action.as_str(), "buy" | "sell")
-            });
-            poke_signal.action = eligible_adaptive.map(|value| value.action.as_str())
-                .unwrap_or("neutral").to_owned();
-            poke_signal.reject_reason = poke_execution_rejection(decision);
-            if let Some(adaptive) = eligible_adaptive {
-                poke_signal.rationale = adaptive.reason.clone();
-                poke_signal.score = adaptive.score;
-            } else {
-                poke_signal.rationale = adaptive_decision.map(|value| value.reason.clone())
-                    .unwrap_or_else(|| "Poke-owned adaptive decision unavailable; execution held neutral".to_owned());
-            }
-        }
-        Some(account.process(event, &poke_signal, cycle_id, strategy_version, adaptive_decision))
+        let (poke_signal, poke_strategy_version) = if require_poke_decision {
+            // Poke records and executes its own adaptive vector. Only the
+            // shared hard spread-quality gate is reused from the Live signal.
+            build_poke_signal(decision, event, adaptive_decision)
+        } else {
+            (decision.clone(), strategy_version.to_owned())
+        };
+        Some(account.process(event, &poke_signal, cycle_id, &poke_strategy_version, adaptive_decision))
     }
     pub fn snapshot(&self) -> PaperSessionSnapshot {
         let accounts = self.accounts.values().map(|account| {
