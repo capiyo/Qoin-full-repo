@@ -136,10 +136,104 @@ pub(crate) async fn restore_active_poke_sessions(s: &AppState) -> Result<usize, 
     Ok(restored_count)
 }
 
+async fn reconcile_poke_session_cache(s: &AppState) -> Result<(), String> {
+    let mut paper_cursor = s.paper_sessions.find(
+        doc! {"session_key": "active"},
+        None,
+    ).await.map_err(|error| format!("Poke session reconciliation query failed: {error}"))?;
+    let mut authoritative_papers = BTreeMap::new();
+    while let Some(mut document) = paper_cursor.try_next().await
+        .map_err(|error| format!("Poke session reconciliation cursor failed: {error}"))? {
+        let owner_uid = document.get_str("owner_uid")
+            .map_err(|error| format!("Poke session document has no owner: {error}"))?.to_owned();
+        document.remove("_id");
+        document.remove("owner_uid");
+        document.remove("session_key");
+        let paper: PaperSession = mongodb::bson::from_document(document)
+            .map_err(|error| format!("Poke session recovery decode failed for {owner_uid}: {error}"))?;
+        authoritative_papers.insert(owner_uid, paper);
+    }
+
+    let mut cycle_cursor = s.operating_cycles.find(
+        doc! {"cycle_id": "active"},
+        None,
+    ).await.map_err(|error| format!("Poke operating-cycle reconciliation query failed: {error}"))?;
+    let mut authoritative_cycles = BTreeMap::new();
+    while let Some(mut document) = cycle_cursor.try_next().await
+        .map_err(|error| format!("Poke operating-cycle reconciliation cursor failed: {error}"))? {
+        let owner_uid = document.get_str("owner_uid")
+            .map_err(|error| format!("Poke operating-cycle document has no owner: {error}"))?.to_owned();
+        document.remove("_id");
+        document.remove("owner_uid");
+        document.remove("cycle_id");
+        let cycle: OperatingCycle = mongodb::bson::from_document(document)
+            .map_err(|error| format!("Poke operating-cycle recovery decode failed for {owner_uid}: {error}"))?;
+        authoritative_cycles.insert(owner_uid, cycle);
+    }
+
+    let mut stop_leases = Vec::new();
+    {
+        let mut local = s.active_paper_sessions.lock().await;
+        for (owner_uid, paper) in authoritative_papers {
+            if let Some(previous) = local.get(&owner_uid) {
+                let same_generation = previous.cycle_id_owned() == paper.cycle_id_owned();
+                let same_lifecycle = previous.is_active() == paper.is_active()
+                    && previous.is_paused() == paper.is_paused();
+                if same_generation && same_lifecycle { continue; }
+                if let Some(old_cycle_id) = previous.cycle_id_owned() {
+                    if !same_generation || !paper.is_active() {
+                        stop_leases.push((owner_uid.clone(), old_cycle_id));
+                    }
+                }
+            }
+            local.insert(owner_uid, paper);
+        }
+        let stale_owners = local.keys()
+            .filter(|owner_uid| !s.paper_sessions.contains_one(
+                doc! {"owner_uid": *owner_uid, "session_key": "active"}, None,
+            ).now_or_never().is_some_and(|result| result.ok().flatten().is_some()))
+            .cloned().collect::<Vec<_>>();
+        for owner_uid in stale_owners {
+            if let Some(previous) = local.remove(&owner_uid) {
+                if let Some(old_cycle_id) = previous.cycle_id_owned() {
+                    stop_leases.push((owner_uid, old_cycle_id));
+                }
+            }
+        }
+    }
+
+    {
+        let mut local = s.active_cycles.lock().await;
+        for (owner_uid, cycle) in authoritative_cycles {
+            if let Some(previous) = local.get(&owner_uid) {
+                let before = previous.snapshot();
+                let after = cycle.snapshot();
+                if before.started_at_ms == after.started_at_ms
+                    && before.active == after.active && before.paused == after.paused {
+                    continue;
+                }
+            }
+            local.insert(owner_uid, cycle);
+        }
+    }
+
+    for (owner_uid, cycle_id) in stop_leases {
+        if let Err(error) = stop_poke_worker_leases(s, &owner_uid, Some(&cycle_id)).await {
+            tracing::warn!(error=%error, owner_uid=%owner_uid, cycle_id=%cycle_id,
+                "Poke stale worker cleanup will retry");
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn spawn_poke_worker_reconciler(s: AppState) {
     tokio::spawn(async move {
         loop {
             tokio::time::sleep(Duration::from_secs(15)).await;
+            if let Err(error) = reconcile_poke_session_cache(&s).await {
+                tracing::warn!(error=%error, "Poke authoritative session reconciliation failed");
+                continue;
+            }
             let sessions = s.active_paper_sessions.lock().await.iter()
                 .map(|(owner_uid, paper)| (owner_uid.clone(), paper.clone()))
                 .collect::<Vec<_>>();
