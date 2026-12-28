@@ -2554,6 +2554,23 @@ fn broker_execution_fingerprint(
     )
 }
 
+fn fresh_position_matches_confirmed_opening_fill(
+    position: &broker_contract::BrokerPositionSnapshot,
+    broker_id: &str,
+    account_id: &str,
+    instrument_id: &str,
+    side: broker_contract::OrderSide,
+    now_ms: i64,
+) -> bool {
+    position.validate(broker_id, account_id).is_ok()
+        && position.instrument_id == instrument_id
+        && position.side == side
+        && position.quantity > Decimal::ZERO
+        && position.stop_loss.is_some()
+        && position.observed_at_ms <= now_ms
+        && now_ms.saturating_sub(position.observed_at_ms) <= 5_000
+}
+
 /// Create or refresh the Adaptive Timing association only after durable provider
 /// execution reports and a fresh, identity-matched provider position snapshot exist.
 async fn register_confirmed_live_position_timing(
@@ -2612,9 +2629,10 @@ async fn register_confirmed_live_position_timing(
         return Err("provider position inventory is stale or contains a mismatched position".into());
     }
     let matching: Vec<_> = positions.into_iter().filter(|position|
-        position.instrument_id == submission.order.instrument_id
-            && position.side == submission.order.side
-            && position.quantity > Decimal::ZERO
+        fresh_position_matches_confirmed_opening_fill(
+            position, &receipt.broker_id, &receipt.account_id,
+            &submission.order.instrument_id, submission.order.side, now_ms,
+        )
     ).collect();
     if matching.len() != 1 {
         // Netting accounts, multiple same-instrument positions and absent positions
@@ -12215,6 +12233,56 @@ mod trading_preferences_validation_tests {
     }
 }
 
+
+#[cfg(test)]
+mod confirmed_live_timing_association_tests {
+    use super::*;
+    use crate::broker_contract::{BrokerPositionSnapshot, OrderSide};
+
+    fn position() -> BrokerPositionSnapshot {
+        BrokerPositionSnapshot {
+            broker_id: "broker-a".into(), account_id: "account-a".into(),
+            position_id: "provider-position-1".into(), instrument_id: "EURUSD".into(),
+            side: OrderSide::Buy, quantity: "0.4".parse().unwrap(),
+            entry_price: "1.08".parse().unwrap(), mark_price: "1.09".parse().unwrap(),
+            unrealized_pnl: Decimal::ZERO, stop_loss: Some("1.07".parse().unwrap()),
+            take_profit: None, observed_at_ms: 10_000,
+        }
+    }
+
+    #[test]
+    fn timing_association_requires_fresh_exact_provider_position_identity() {
+        let value = position();
+        assert!(fresh_position_matches_confirmed_opening_fill(
+            &value, "broker-a", "account-a", "EURUSD", OrderSide::Buy, 11_000,
+        ));
+        assert!(!fresh_position_matches_confirmed_opening_fill(
+            &value, "broker-b", "account-a", "EURUSD", OrderSide::Buy, 11_000,
+        ));
+        assert!(!fresh_position_matches_confirmed_opening_fill(
+            &value, "broker-a", "account-b", "EURUSD", OrderSide::Buy, 11_000,
+        ));
+        assert!(!fresh_position_matches_confirmed_opening_fill(
+            &value, "broker-a", "account-a", "GBPUSD", OrderSide::Buy, 11_000,
+        ));
+        assert!(!fresh_position_matches_confirmed_opening_fill(
+            &value, "broker-a", "account-a", "EURUSD", OrderSide::Sell, 11_000,
+        ));
+        assert!(!fresh_position_matches_confirmed_opening_fill(
+            &value, "broker-a", "account-a", "EURUSD", OrderSide::Buy, 20_001,
+        ));
+        let mut no_stop = value.clone();
+        no_stop.stop_loss = None;
+        assert!(!fresh_position_matches_confirmed_opening_fill(
+            &no_stop, "broker-a", "account-a", "EURUSD", OrderSide::Buy, 11_000,
+        ));
+        let mut no_quantity = value;
+        no_quantity.quantity = Decimal::ZERO;
+        assert!(!fresh_position_matches_confirmed_opening_fill(
+            &no_quantity, "broker-a", "account-a", "EURUSD", OrderSide::Buy, 11_000,
+        ));
+    }
+}
 
 #[cfg(test)]
 mod broker_execution_pnl_audit_tests {
