@@ -10,7 +10,7 @@ import PaymentsPage from "./components/PaymentsPage";
 import TradingChart from "./components/TradingChart";
 import BinanceSpotCredentialConnect from "./components/BinanceSpotCredentialConnect";
 import BrokerCredentialConnect from "./components/BrokerCredentialConnect";
-import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { clearQoinPrivateCache } from "@qoin/cache";
