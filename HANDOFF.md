@@ -478,7 +478,7 @@ The user-facing Backtest product has been removed from the web/mobile/desktop UI
 - Latest GitHub Actions set observed for commit `6d4156f49714513e1462dee668cf1b94e9c5dc79`: web, mobile, desktop, Rust, gateway and integration workflows were queued/pending; Netlify deploy workflow was skipped by its manual-dispatch gate. This commit was followed by additional Poke documentation and HANDOFF updates, so those queued runs are not proof for the current HEAD.
 - No local build/test command was run in this work session. No CI pass or deployment is claimed.
 - The adaptive learner/event integration and Mongo startup recovery still need a completed Rust workspace and Axum/Drogon/Mongo integration run before acceptance.
-- Instrument-worker lease lifecycle is not yet bound directly to Poke account lifecycle; Poke is currently fed by the shared live ingestion event path. The per-instrument adaptive timing inside Poke is distinct and persisted, but the separate worker actor's lease/heartbeat lifecycle remains a follow-up integration requirement.
+- Earlier checkpoint, superseded by the 2026-12-28 Poke worker integration below: Poke then used shared ingestion without direct instrument-worker lease ownership.
 
 ### Final incremental checkpoint — compact evidence and current queue
 
@@ -493,7 +493,7 @@ The user-facing Backtest product has been removed from the web/mobile/desktop UI
 - Poke start/resume establishes one durable worker actor per configured venue/instrument. Worker actors use the existing MongoDB lease acquisition, fencing generation, periodic heartbeat renewal and compact checkpoint path.
 - Startup recovery now reacquires worker leases for restored active or paused Poke sessions before market scanner startup.
 - Accepted provider events route to the matching Poke worker. Only native trade/tick events advance tick-count timing; quotes are not represented as trades.
-- Pause retains the server-side worker lease/heartbeat; stop releases only workers belonging to the stopped cycle. Replacing a prior session releases its prior worker set.
+- Pause fences and releases only that Poke cycle's worker leases; resume reacquires them. Stop and session replacement also release only the matching cycle's worker set.
 - Added tests for virtual worker identity isolation, serialization recovery, idempotent actor startup, stop behavior and rejection of real-account identities.
 - These changes have not yet been validated by a passing GitHub Actions run. The simulated order engine still needs depth-aware partial fills and a complete persisted order-state ledger; parity/isolation still needs full multi-user Mongo/Axum integration evidence.
 
@@ -501,7 +501,7 @@ The user-facing Backtest product has been removed from the web/mobile/desktop UI
 ### Poke worker lease and simulated execution implementation — 2026-12-28
 
 - Added a dedicated virtual account key `poke:<cycle-id>` to the existing owner/venue/instrument worker supervisor. It cannot alias funded provider accounts.
-- Poke start and resume establish worker actors; restored active/paused sessions reacquire leases before scanner startup; pause retains server-side heartbeats; stop and session replacement release only the matching Poke worker set.
+- Poke start and resume establish worker actors; restored active/unpaused sessions reacquire leases before scanner startup; pause fences/releases the worker set; stop and session replacement release only the matching Poke worker set.
 - Existing Mongo worker lease renewal, fencing generations and compact checkpoint persistence are used. Accepted provider event fan-out now refreshes worker watermarks on two-sided book quotes without synthesizing activity bars; only provider trade/tick events advance tick-count bars.
 - Added unit tests for worker idempotency/stop, virtual account identity isolation, serialization recovery and quote-heartbeat-versus-trade-bar semantics.
 - Added a persisted Poke simulated-order lifecycle to account snapshots and decision history. Orders now record pending-market-data, partial-fill, filled, cancelled and rejected transitions, including order identity, timestamps, requested/filled/remaining quantity, average fill price, fees and reject reason.
