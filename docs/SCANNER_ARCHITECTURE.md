@@ -27,3 +27,16 @@ The owner-scoped scanner opportunity promotion now writes a deterministic owner-
 Scanner discovery reads the owner's explicit `market_data` purpose selection. It does not require a live account or dealing permission. MongoDB controls persist `selected_market_data_broker_ids` and `selected_market_data_account_ids` separately from `selected_broker_ids` and `selected_account_ids`, which are populated only by Live session activation. This prevents Live account selection from silently changing market-data coverage and allows read-only accounts to support discovery.
 
 Scanner Start now also preserves an optional, separately verified `live_trading` account selection for owner-specific cost/risk validation and Archive promotion. Those accounts do not authorize orders: Live flags remain disabled until the explicit Live session endpoint is called. If no eligible Live account is selected, discovery continues using `market_data` accounts while owner-specific opportunity approval remains pending.
+
+## Independent instrument learning and execution state
+
+The global supervisor coordinates discovery and capacity; it does not own or pool mutable instrument learning state.
+
+- The global market scanner provisions one child per provider and canonical instrument. Each child has its own lease, generation, heartbeat and provider/instrument identity.
+- The canonical state-paced market session is keyed by venue and native symbol. Adaptive Mechanics checkpoints are keyed by canonical `instrument_id`, `venue_id` and schema fingerprint. The schema fingerprint includes venue, instrument and market type.
+- Each adaptive relationship learner now persists its own explicit instrument and venue identity. Observation, directional outcome training, schema migration, checkpoint restore, evidence-readiness evaluation and decision evaluation reject a learner whose identity does not match the requested instrument. Legacy checkpoints with both identity fields absent are backfilled only from their validated old schema; partially present or mismatched identities fail closed.
+- Pairwise relationship statistics, directional coefficients, pending and matured outcomes, edge lifecycle evidence and temporal calibration stay inside that instrument's learner checkpoint. A schema change may migrate dimensions only within the same instrument, venue and market type.
+- Owner/account scanner actors are keyed by owner, broker, account and instrument. Their scanner, timing learner, activity cursor, open-trade timing and checkpoint are actor-local. The supervisor shares only immutable runtime configuration, bounded CPU permits and the signal bus. The default actor capacity is 2,048; the configured hard cap remains bounded.
+- A worker signal is informational and explicitly carries `execution_authorized=false`. It does not authorize or submit an order. Live execution remains behind the separate authenticated Live-session, broker-account, risk, idempotency, protection and reconciliation gates.
+
+This separation means EUR/USD relationship weights and edge/timing outcomes cannot be loaded into BTC/USD merely because both instruments use the same learner implementation or variable names. Shared code is intentional; mutable model state is not shared across instrument identities.
