@@ -35,17 +35,17 @@ MongoDB is authoritative for owner-scoped Poke state and history:
 
 The backend reports `live_execution_enabled: false`. Poke uses the simulated ledger and has no broker order-dispatch path. Live trading remains a separate, independently authorized workflow. Pausing or stopping Poke does not call scanner stop APIs or stop shared market-data infrastructure.
 
-Simulated execution currently supports observed two-sided market quotes, market entries/exits, cash/equity and realized/unrealized P&L, configured fees and slippage, pending signal actions while a usable quote is absent, and optional stop-loss, take-profit and trailing-stop exits. Protective exits are evaluated only from later observed bid quotes. It does not yet implement depth-based partial fills, explicit broker-style rejection states, configurable execution latency, a full pending-limit-order model or exchange reconciliation.
+Simulated execution supports observed two-sided quotes and depth-aware fills, including partial entries/exits, weighted average fill prices, fee allocation, pending market-data/latency/liquidity states, explicit cancellation/expiry/rejection states, and optional stop-loss, take-profit and trailing-stop exits. Protective exits use the same simulated liquidity path and are evaluated from later provider observations. Configurable execution latency and maximum order age are persisted with stable order identities. The bounded order ledger and account snapshot are restart-safe. These are simulated fills only: there is no broker order dispatch and no claim of exchange-side reconciliation.
 
 ## Integration boundary and outstanding acceptance work
 
 The live event-ingestion path evaluates a separate adaptive learner inside each matching owner-scoped Poke instrument account. The account owns its variable relationships, directional weights, forward-outcome queue, edge lifecycle, timing calibration and latest decision. Poke simulated entries/exits use only this Poke-owned decision; if its decision is absent, stale or not independently eligible, the execution action is neutral. The shared Live signal is never used as a Poke execution fallback. The same provider event is used as input, but mutable learning state is not shared. The durable account checkpoint includes this learner state, and startup restores active owner-scoped sessions before scanner startup.
 
 The complete Poke acceptance path still requires:
-- direct integration with instrument-worker leases, provider discovery/coverage and provider interruption recovery;
-- outcome-matured timing calibration with no future leakage and versioned Poke-to-Live promotion;
-- depth-aware partial fills, explicit rejects, execution latency and complete simulated order/position lifecycle;
-- Poke-versus-Live parity, no-real-order, restart recovery, fencing and multi-user isolation tests;
+- complete provider catalogue/coverage integration and interruption/reconnect recovery across scanner replicas; accepted canonical provider events are routed to the exact owner/session/instrument worker, but end-to-end recovery still needs verification;
+- automatic binding of each canonical Mechanics decision to a versioned timing prediction before the next provider activity bar, followed by matured-outcome scoring, edge validation and explicit Poke-to-Live promotion evidence;
+- end-to-end order/position accounting verification across partial fills, fees, protective exits, restart recovery and concurrent provider-event delivery; the simulated lifecycle primitives are implemented but are not yet accepted by a passing full integration run;
+- Poke-versus-Live parity, no-real-order, restart recovery, fencing and multi-user isolation tests on the exact final master head;
 - verified React web, React Native, Tauri, Axum, Drogon and MongoDB integration runs.
 
 A Poke route, UI control or passing compile alone is not completion evidence. Record exact GitHub Actions run and job results in `HANDOFF.md`.
