@@ -7400,20 +7400,54 @@ pub(crate) async fn ingest(
         let paper_updates = {
             let mut sessions = s.active_paper_sessions.lock().await;
             sessions.iter_mut().filter_map(|(owner_uid, paper)| {
-                let owns_instrument_worker = paper.instrument_worker_keys(owner_uid).iter()
+                let worker_keys = paper.instrument_worker_keys(owner_uid);
+                let owns_instrument_worker = worker_keys.iter()
                     .any(|key| key.broker.eq_ignore_ascii_case(&event.venue)
                         && key.instrument.eq_ignore_ascii_case(&event.symbol)
                         && owned_worker_keys.contains(key));
                 if !owns_instrument_worker { return None; }
+
+                // Poke timing predictions are generated from the same owner's
+                // validated edge/calibration and attached only to the exact
+                // provider activity bar closed by this event. Never borrow the
+                // funded-account Mechanics timing outbox or its learner.
+                let poke_timing_draft = poke_adaptive_decisions.get(owner_uid)
+                    .and_then(|adaptive| worker_keys.into_iter().find_map(|worker_key| {
+                        let completed_bar = completed_worker_keys.iter()
+                            .find(|(completed_key, result)| completed_key == &worker_key
+                                && result.bar_completed
+                                && result.closed_at_ms == event.ts_ms)?;
+                        paper.poke_timing_prediction_draft(
+                            &event, adaptive, completed_bar.1.bar_sequence,
+                        ).map(|draft| (worker_key, draft))
+                    }));
+
                 paper.process_event_with_adaptive_decision(
                     &event,
                     signal,
                     &s.signal_strategy_version,
                     poke_adaptive_decisions.get(owner_uid),
-                ).map(|(decision, trade)| (owner_uid.clone(), paper.clone(), decision, trade))
+                ).map(|(decision, trade)| (
+                    owner_uid.clone(), paper.clone(), decision, trade, poke_timing_draft,
+                ))
             }).collect::<Vec<_>>()
         };
-        for (owner_uid, paper, decision, trade) in paper_updates {
+        for (owner_uid, paper, decision, trade, poke_timing_draft) in paper_updates {
+            if let Some((worker_key, draft)) = poke_timing_draft {
+                match s.instrument_workers.record_mechanics_timing_draft(&worker_key, draft).await {
+                    Ok(true) => {}
+                    Ok(false) => tracing::debug!(
+                        owner=%worker_key.owner, broker=%worker_key.broker,
+                        account=%worker_key.account, instrument=%worker_key.instrument,
+                        "Poke timing prediction was not attached to its exact worker activity bar"
+                    ),
+                    Err(error) => tracing::warn!(
+                        owner=%worker_key.owner, broker=%worker_key.broker,
+                        account=%worker_key.account, instrument=%worker_key.instrument,
+                        %error, "Poke-owned timing prediction checkpoint failed"
+                    ),
+                }
+            }
             // Insert-once event/trade history is durable before advancing the
             // session checkpoint. A retry after a crash cannot duplicate a fill.
             if let Err(error) = persist_poke_decision_once(&s, &owner_uid, &decision).await {
