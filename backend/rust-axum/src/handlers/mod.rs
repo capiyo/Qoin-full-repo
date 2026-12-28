@@ -257,6 +257,74 @@ pub(crate) async fn authenticated_cycle_uid(s: &AppState, headers: &HeaderMap) -
     ensure_paper_state_loaded(s, &owner_uid).await?;
     Ok(owner_uid)
 }
+struct PokeLifecycleLockGuard {
+    database: mongodb::Database,
+    owner_uid: String,
+    token: String,
+}
+impl Drop for PokeLifecycleLockGuard {
+    fn drop(&mut self) {
+        let database = self.database.clone();
+        let owner_uid = self.owner_uid.clone();
+        let token = self.token.clone();
+        tokio::spawn(async move {
+            let _ = database.collection::<mongodb::bson::Document>("poke_lifecycle_leases")
+                .update_one(
+                    mongodb::bson::doc! {"owner_uid": owner_uid, "lease_owner": token},
+                    mongodb::bson::doc! {"$set": {"lease_expires_at_ms": 0_i64}},
+                    None,
+                ).await;
+        });
+    }
+}
+
+async fn acquire_poke_lifecycle_lock(
+    s: &AppState, owner_uid: &str,
+) -> Result<PokeLifecycleLockGuard, String> {
+    use rand::RngCore;
+    let collection = s.database.collection::<mongodb::bson::Document>("poke_lifecycle_leases");
+    collection.create_index(
+        mongodb::IndexModel::builder()
+            .keys(mongodb::bson::doc! {"owner_uid": 1})
+            .options(mongodb::options::IndexOptions::builder()
+                .unique(true).name(Some("uq_poke_lifecycle_owner".to_owned())).build())
+            .build(),
+        None,
+    ).await.map_err(|error| format!("Poke lifecycle lock index failed: {error}"))?;
+    let mut nonce = [0_u8; 16];
+    rand::rngs::OsRng.fill_bytes(&mut nonce);
+    let token = format!("{}:{}", std::process::id(), hex::encode(nonce));
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let result = collection.find_one_and_update(
+        mongodb::bson::doc! {
+            "owner_uid": owner_uid,
+            "$or": [
+                {"lease_expires_at_ms": {"$lte": now_ms}},
+                {"lease_expires_at_ms": {"$exists": false}},
+            ],
+        },
+        mongodb::bson::doc! {"$set": {
+            "owner_uid": owner_uid,
+            "lease_owner": &token,
+            "lease_expires_at_ms": now_ms.saturating_add(120_000_i64),
+            "heartbeat_at_ms": now_ms,
+        }},
+        mongodb::options::FindOneAndUpdateOptions::builder()
+            .upsert(true)
+            .return_document(mongodb::options::ReturnDocument::After)
+            .build(),
+    ).await;
+    match result {
+        Ok(Some(_)) => Ok(PokeLifecycleLockGuard {
+            database: s.database.clone(), owner_uid: owner_uid.to_owned(), token,
+        }),
+        Ok(None) => Err("Poke lifecycle lock acquisition returned no lease".to_owned()),
+        Err(error) if error.to_string().contains("E11000") || error.to_string().contains("duplicate key") =>
+            Err("another replica is already changing this Poke lifecycle".to_owned()),
+        Err(error) => Err(format!("Poke lifecycle lock acquisition failed: {error}")),
+    }
+}
+
 pub(crate) async fn persist_operating_cycle(s: &AppState, owner_uid: &str, cycle: &OperatingCycle) -> Result<(), String> {
     let mut document = mongodb::bson::to_document(cycle).map_err(|error| error.to_string())?;
     document.insert("owner_uid", owner_uid);
@@ -573,6 +641,13 @@ pub(crate) async fn configure_operating_cycle(State(s): State<AppState>, headers
 }
 pub(crate) async fn start_operating_cycle(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
+    let _lifecycle_guard = match acquire_poke_lifecycle_lock(&s, &owner_uid).await {
+        Ok(guard) => guard,
+        Err(error) => {
+            tracing::warn!(error=%error, owner_uid=%owner_uid, "Poke lifecycle control was fenced");
+            return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Poke lifecycle is being changed on another replica"})));
+        }
+    };
     if let Err(status) = ensure_paper_state_loaded(&s, &owner_uid).await {
         return (status, Json(serde_json::json!({"error":"Poke lifecycle state could not be refreshed from MongoDB"})));
     }
@@ -631,6 +706,13 @@ pub(crate) async fn start_operating_cycle(State(s): State<AppState>, headers: He
 }
 pub(crate) async fn pause_operating_cycle(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
+    let _lifecycle_guard = match acquire_poke_lifecycle_lock(&s, &owner_uid).await {
+        Ok(guard) => guard,
+        Err(error) => {
+            tracing::warn!(error=%error, owner_uid=%owner_uid, "Poke lifecycle control was fenced");
+            return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Poke lifecycle is being changed on another replica"})));
+        }
+    };
     if let Err(status) = ensure_paper_state_loaded(&s, &owner_uid).await {
         return (status, Json(serde_json::json!({"error":"Poke lifecycle state could not be refreshed from MongoDB"})));
     }
@@ -664,6 +746,13 @@ pub(crate) async fn pause_operating_cycle(State(s): State<AppState>, headers: He
 
 pub(crate) async fn resume_operating_cycle(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
+    let _lifecycle_guard = match acquire_poke_lifecycle_lock(&s, &owner_uid).await {
+        Ok(guard) => guard,
+        Err(error) => {
+            tracing::warn!(error=%error, owner_uid=%owner_uid, "Poke lifecycle control was fenced");
+            return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Poke lifecycle is being changed on another replica"})));
+        }
+    };
     if let Err(status) = ensure_paper_state_loaded(&s, &owner_uid).await {
         return (status, Json(serde_json::json!({"error":"Poke lifecycle state could not be refreshed from MongoDB"})));
     }
@@ -696,6 +785,13 @@ pub(crate) async fn resume_operating_cycle(State(s): State<AppState>, headers: H
 
 pub(crate) async fn stop_operating_cycle(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
+    let _lifecycle_guard = match acquire_poke_lifecycle_lock(&s, &owner_uid).await {
+        Ok(guard) => guard,
+        Err(error) => {
+            tracing::warn!(error=%error, owner_uid=%owner_uid, "Poke lifecycle control was fenced");
+            return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Poke lifecycle is being changed on another replica"})));
+        }
+    };
     if let Err(status) = ensure_paper_state_loaded(&s, &owner_uid).await {
         return (status, Json(serde_json::json!({"error":"Poke lifecycle state could not be refreshed from MongoDB"})));
     }
