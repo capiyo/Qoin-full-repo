@@ -36,6 +36,7 @@ fn build_poke_signal(
             && value.warmup_complete
             && value.temporal.decision_eligible
             && value.score.is_finite()
+            && value.decision_vector.iter().all(|component| component.is_finite())
             && matches!(value.action.as_str(), "buy" | "sell")
     });
     if let Some(value) = eligible {
@@ -47,13 +48,16 @@ fn build_poke_signal(
         signal.config_fingerprint = value.schema_fingerprint.clone();
         signal.feature_names = value.feature_names.clone();
         signal.features = value.feature_names.iter().zip(value.feature_values.iter())
-            .filter_map(|(name, feature)| feature.filter(|number| number.is_finite())
-                .map(|number| (name.clone(), number)))
+            .filter_map(|(name, feature)| match feature {
+                Some(number) if number.is_finite() => Some((name.clone(), *number)),
+                _ => None,
+            })
             .collect();
         signal.raw_inputs.clear();
         signal.attention.clear();
         signal.attend.clear();
-        signal.attended_features = value.attended_features.clone();
+        signal.attended_features = value.attended_features.iter().copied()
+            .filter(|number| number.is_finite()).collect();
         signal.feature_trace.clear();
         signal.decision_vector = value.decision_vector;
         signal.magnitude = value.score.abs();
