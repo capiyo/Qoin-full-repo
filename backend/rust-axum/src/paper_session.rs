@@ -764,7 +764,7 @@ impl PaperSession {
     pub fn adaptive_checkpoint_due(&self, event: &MarketEvent) -> bool {
         let key = format!("{}::{}", event.venue, event.symbol);
         self.accounts.get(&key).is_some_and(|account|
-            account.latest_adaptive_decision_ts_ms == Some(event.ts_ms)
+            account.latest_adaptive_decision_ts_ms.is_some_and(|latest| latest <= event.ts_ms)
                 && account.last_adaptive_checkpoint_ts_ms.is_none_or(|last|
                     event.ts_ms.saturating_sub(last) >= crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS
                 )
