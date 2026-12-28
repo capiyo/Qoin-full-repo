@@ -1921,7 +1921,7 @@ export default function App() {
           </div>
         </aside>
         <section className="desktop-mechanics-dock" aria-label="Mechanics">
-          {selected ? <MechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} symbol={selected.symbol} instrumentId={selected.engineSymbol} market={selected.market} name={selected.name} demo={selected.demo} demoPrice={selected.demoPrice} onBack={closeInstrument} showBacktestsPane={false} /> : (
+          {selected ? <MechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} symbol={selected.symbol} instrumentId={selected.engineSymbol} market={selected.market} name={selected.name} demo={selected.demo} demoPrice={selected.demoPrice} onBack={closeInstrument} /> : (
             <div className="desktop-mechanics-empty">
               <h2>Choose an instrument</h2>
               <p>Select a market card from your Archive to open its Mechanics workspace.</p>
@@ -1942,7 +1942,7 @@ export default function App() {
 
 
 
-      {selected && !window.matchMedia("(min-width: 1100px)").matches ? <MechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} symbol={selected.symbol} instrumentId={selected.engineSymbol} market={selected.market} name={selected.name} demo={selected.demo} demoPrice={selected.demoPrice} onBack={closeInstrument} showBacktestsPane={false} /> : null}
+      {selected && !window.matchMedia("(min-width: 1100px)").matches ? <MechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} symbol={selected.symbol} instrumentId={selected.engineSymbol} market={selected.market} name={selected.name} demo={selected.demo} demoPrice={selected.demoPrice} onBack={closeInstrument} /> : null}
 
       {commentsTarget ? createPortal(<div className="qoin-comments-backdrop" data-modal-zone={commentsTarget.id.startsWith("archive:") ? "archive" : "market"} role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setCommentsTarget(null)}}>
        <section className="qoin-comments-surface" role="dialog" aria-modal="true" aria-labelledby="qoin-comments-title">
