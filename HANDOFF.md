@@ -707,3 +707,11 @@ Evidence commit: `43fd207b90c75abd0ae35f1866d236b6ba2f9d92`. The provider quanti
 
 
 The immutable execution replay fingerprint now also has a regression assertion proving that adding/removing `provider_position_id` changes the fingerprint (`89eb89a75772be0e9fadb02ca2791c0ae3d97d43`). This is code-level test coverage, not a claim that the test has passed CI.
+
+## Scanner account catalogues and provider-wide market-data gates — 2026-12-28
+
+- Account-scoped scanner discovery calls each selected account adapter's native `discover_instruments` method and persists the account catalogue before reconciling instrument children. Exness and Alpaca therefore use their authenticated account adapter catalogues; they are not incorrectly treated as public Binance-style catalogues.
+- The account quote worker applies the shared MongoDB provider gate to catalogue discovery, batch quote refresh, stream subscription setup, instrument-spec lookups and per-instrument latest quotes. The public Binance snapshot path records its request outcome against the same shared quote-gate collection.
+- Provider pacing defaults are Binance Spot/USD-M/COIN-M 250 ms, Alpaca 600 ms, OANDA 200 ms and Exness 1,100 ms. The gate serializes local requests and atomically schedules requests across API replicas.
+- Five consecutive provider request failures open a provider circuit for 60 seconds. Successful provider responses reset the consecutive failure count. Explicitly unsupported adapter capabilities do not count as provider failures and do not open the circuit.
+- **Acceptance still outstanding:** MongoDB multi-replica rate/circuit race tests, provider sandbox and real market-data contract tests for Exness/Alpaca/Binance product scopes, full scanner coverage API/UI verification, and exact final-head CI. These changes cover scanner catalogue/market-data calls, not every broker operation in the application.
