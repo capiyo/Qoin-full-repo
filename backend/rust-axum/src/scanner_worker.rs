@@ -259,11 +259,12 @@ async fn verify_scanner_order_risk(
     quote: &crate::broker_contract::BrokerQuote,
     side: crate::broker_contract::OrderSide,
     adverse_excursion_bps: f64,
-    commission: &crate::broker_contract::BrokerCommissionSchedule,    now_ms: i64,
+    commission: &crate::broker_contract::BrokerCommissionSchedule,
+    now_ms: i64,
     policy: &crate::broker_contract::PortfolioRiskPolicy,
 ) -> Result<ScannerOrderRiskEvidence, String> {
     use crate::broker_contract::{
-        validate_portfolio_order, NormalizedOrder, OrderSide, OrderType, QuantityUnit, RiskCheckInput,
+        validate_portfolio_order, NormalizedOrder, OrderSide, OrderType, RiskCheckInput,
     };
     if quote.broker_id != account.broker_id || quote.account_id != account.account_id
         || quote.instrument_id != instrument.broker_symbol
