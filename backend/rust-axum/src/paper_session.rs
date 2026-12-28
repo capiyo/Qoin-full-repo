@@ -170,7 +170,11 @@ struct PaperAccount {
     #[serde(default)]
     latest_adaptive_decision: Option<crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
     #[serde(default)]
+    latest_adaptive_summary: Option<PokeAdaptiveDecisionSummary>,
+    #[serde(default)]
     latest_adaptive_decision_ts_ms: Option<i64>,
+    #[serde(default)]
+    last_adaptive_checkpoint_ts_ms: Option<i64>,
     #[serde(default)]
     last_adaptive_tick_event_time_ms: Option<i64>,
     #[serde(default)]
@@ -189,7 +193,8 @@ impl PaperAccount {
             last_event_ts_ms: None, last_event_id: None,
             adaptive_schema: None, adaptive_learner: None, adaptive_edge: None,
             adaptive_edge_history: Vec::new(), latest_adaptive_decision: None,
-            latest_adaptive_decision_ts_ms: None, last_adaptive_tick_event_time_ms: None,
+            latest_adaptive_summary: None, latest_adaptive_decision_ts_ms: None,
+            last_adaptive_checkpoint_ts_ms: None, last_adaptive_tick_event_time_ms: None,
             last_adaptive_price: None,
         }
     }
@@ -309,6 +314,22 @@ impl PaperAccount {
         self.adaptive_edge_history.push(edge);
         if self.adaptive_edge_history.len() > 128 { self.adaptive_edge_history.remove(0); }
         self.latest_adaptive_decision = Some(decision.clone());
+        self.latest_adaptive_summary = Some(PokeAdaptiveDecisionSummary {
+            instrument_id: decision.instrument_id.clone(),
+            venue_id: decision.venue_id.clone(),
+            schema_fingerprint: decision.schema_fingerprint.clone(),
+            action: decision.action.clone(),
+            score: decision.score,
+            edge_id: Some(edge.edge_id.clone()),
+            edge_status: Some(edge.lifecycle_status.clone()),
+            evidence_ready: decision.evidence_readiness.ready,
+            warmup_complete: decision.warmup_complete,
+            directional_outcomes_matured: decision.directional_outcomes_matured,
+            decision_eligible: decision.temporal.decision_eligible,
+            decision_horizon_windows: decision.temporal.decision_horizon_windows,
+            edge_validity_horizon_windows: decision.temporal.edge_validity_horizon_windows,
+            temporal_confidence: decision.temporal.temporal_confidence,
+        });
         self.latest_adaptive_decision_ts_ms = Some(tick.event_time_ms);
         self.last_adaptive_tick_event_time_ms = Some(tick.event_time_ms);
         if let Some(price) = price { self.last_adaptive_price = Some((event.ts_ms, price)); }
@@ -739,6 +760,23 @@ impl PaperSession {
     }
 
     pub fn cycle_id_owned(&self) -> Option<String> { self.cycle_id.clone() }
+
+    pub fn adaptive_checkpoint_due(&self, event: &MarketEvent) -> bool {
+        let key = format!("{}::{}", event.venue, event.symbol);
+        self.accounts.get(&key).is_some_and(|account|
+            account.latest_adaptive_decision_ts_ms == Some(event.ts_ms)
+                && account.last_adaptive_checkpoint_ts_ms.is_none_or(|last|
+                    event.ts_ms.saturating_sub(last) >= crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS
+                )
+        )
+    }
+
+    pub fn mark_adaptive_checkpointed(&mut self, event: &MarketEvent) {
+        let key = format!("{}::{}", event.venue, event.symbol);
+        if let Some(account) = self.accounts.get_mut(&key) {
+            account.last_adaptive_checkpoint_ts_ms = Some(event.ts_ms);
+        }
+    }
     #[allow(dead_code)]
     pub fn cycle_id(&self) -> Option<&str> { self.cycle_id.as_deref() }
     #[allow(dead_code)]
@@ -837,7 +875,7 @@ impl PaperSession {
                 }),
                 pending_action: account.pending.as_ref().map(|pending| pending.action.clone()),
                 adaptive_edge_status: account.adaptive_edge.as_ref().map(|edge| edge.lifecycle_status.clone()),
-                latest_adaptive_decision: account.latest_adaptive_decision.clone(),
+                latest_adaptive_decision: account.latest_adaptive_summary.clone(),
                 latest_order: account.latest_order.clone(),
             }
         }).collect();
