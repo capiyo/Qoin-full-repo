@@ -4443,6 +4443,7 @@ pub(crate) async fn ingest(
     // pairwise relationships at a capped cadence in that cache. Tick samples
     // remain memory-only until merged into a completed-window checkpoint.
     let mut adaptive_tick_evaluation: Option<serde_json::Value> = None;
+    let mut poke_adaptive_decisions: BTreeMap<String, crate::adaptive_mechanics::AdaptiveMechanicsDecision> = BTreeMap::new();
     if config.window_ms == crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS {
         let cache_key = format!("{}:{}", event.venue, event.symbol);
         let cached_entry = s.adaptive_tick_cache.read().ok()
@@ -4611,6 +4612,29 @@ pub(crate) async fn ingest(
                         spread_bps: window_view.spread_bps,
                         spread_age_ms: window_view.spread_age_ms,
                     };
+                    // Each owner-scoped Poke account maintains its own learner,
+                    // matured outcome queue, edge lifecycle and timing calibration.
+                    // This is deliberately separate from the shared Live learner.
+                    {
+                        let mut sessions = s.active_paper_sessions.lock().await;
+                        for (owner_uid, paper) in sessions.iter_mut() {
+                            match paper.observe_adaptive_tick(
+                                &event,
+                                &entry.schema,
+                                &tick,
+                                &crate::adaptive_mechanics::AdaptiveMechanicsConfig::default(),
+                            ) {
+                                Ok(Some(decision)) => {
+                                    poke_adaptive_decisions.insert(owner_uid.clone(), decision);
+                                }
+                                Ok(None) => {}
+                                Err(error) => tracing::warn!(
+                                    error=%error, owner_uid=%owner_uid, symbol=%event.symbol,
+                                    "Poke-owned adaptive tick rejected; this event remains fail-closed"
+                                ),
+                            }
+                        }
+                    }
                     if let Ok(decision) = crate::adaptive_mechanics::evaluate_adaptive_tick_snapshot(
                         &entry.schema, &entry.learner, &tick,
                         &crate::adaptive_mechanics::AdaptiveMechanicsConfig {
@@ -6598,8 +6622,12 @@ pub(crate) async fn ingest(
         let paper_updates = {
             let mut sessions = s.active_paper_sessions.lock().await;
             sessions.iter_mut().filter_map(|(owner_uid, paper)| {
-                paper.process_event(&event, signal, &s.signal_strategy_version)
-                    .map(|(decision, trade)| (owner_uid.clone(), paper.clone(), decision, trade))
+                paper.process_event_with_adaptive_decision(
+                    &event,
+                    signal,
+                    &s.signal_strategy_version,
+                    poke_adaptive_decisions.get(owner_uid),
+                ).map(|(decision, trade)| (owner_uid.clone(), paper.clone(), decision, trade))
             }).collect::<Vec<_>>()
         };
         for (owner_uid, paper, decision, trade) in paper_updates {
