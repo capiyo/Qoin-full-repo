@@ -681,7 +681,6 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
   const locked = Boolean(cycle?.active || cycle?.paused);
   const form = accounts[selectedAccountIndex] ?? accounts[0] ?? createDefaultPokeAccount();
   const normalizedAccounts = useMemo(() => accounts.map(normalizePokeAccount), [accounts]);
-  const account = normalizedAccounts[selectedAccountIndex] ?? normalizedAccounts[0] ?? normalizePokeAccount(createDefaultPokeAccount());
   const durations = [Number(observation), Number(evaluation), Number(session)];
   const valid = durations.every(Number.isInteger) && durations[0] >= 1 && durations[0] <= 120
     && durations[1] >= 1 && durations[1] <= 720 && durations[2] >= 0 && durations[2] <= 1440
