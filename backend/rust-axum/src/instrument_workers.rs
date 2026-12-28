@@ -1619,6 +1619,40 @@ async fn run_worker(
 }
 
 #[cfg(test)]
+mod poke_worker_lease_tests {
+    use super::{InstrumentWorkerKey, InstrumentWorkerSupervisor};
+
+    #[tokio::test]
+    async fn poke_worker_start_is_idempotent_and_stop_releases_the_actor() {
+        let supervisor = InstrumentWorkerSupervisor::new(Some(8), Some(1));
+        let key = InstrumentWorkerKey {
+            owner: "owner-a".into(),
+            broker: "venue-a".into(),
+            account: "poke:cycle-a".into(),
+            instrument: "BTCUSDT".into(),
+        };
+        assert!(supervisor.ensure_poke_worker(key.clone()).await.unwrap());
+        assert!(!supervisor.ensure_poke_worker(key.clone()).await.unwrap());
+        assert_eq!(supervisor.active_keys().await, vec![key.clone()]);
+        assert!(supervisor.stop_worker(&key).await.unwrap());
+        assert!(supervisor.active_keys().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn poke_worker_rejects_real_account_identity() {
+        let supervisor = InstrumentWorkerSupervisor::new(Some(8), Some(1));
+        let key = InstrumentWorkerKey {
+            owner: "owner-a".into(),
+            broker: "venue-a".into(),
+            account: "funded-account-1".into(),
+            instrument: "BTCUSDT".into(),
+        };
+        assert!(supervisor.ensure_poke_worker(key).await.is_err());
+        assert!(supervisor.active_keys().await.is_empty());
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::adaptive_timing::LearningLifecycle;
