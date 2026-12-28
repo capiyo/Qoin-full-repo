@@ -1978,7 +1978,7 @@ export type QoinOperatingCycleConfig = {
 };
 export type QoinOperatingCycleSnapshot = {
   config: QoinOperatingCycleConfig;
-  phase: string; active: boolean; started_at_ms: number | null;
+  phase: string; active: boolean; paused: boolean; started_at_ms: number | null;
   elapsed_seconds: number; phase_seconds_remaining: number; observations: number; signal_evaluations: number;
   mean_absolute_score: number | null; mean_alignment: number | null;
   mean_feature_values: Record<string, number>; mean_weight_contributions: Record<string, [number, number]>;
@@ -1995,7 +1995,7 @@ export type QoinPaperAccountSnapshot = {
   open_position: Record<string, unknown> | null; pending_action: string | null;
 };
 export type QoinPaperSessionSnapshot = {
-  cycle_id: string | null; active: boolean; accounts: QoinPaperAccountSnapshot[];
+  cycle_id: string | null; active: boolean; paused: boolean; accounts: QoinPaperAccountSnapshot[];
   live_execution_enabled: false; note: string;
 };
 export type QoinScannerSnapshot = {
@@ -2165,6 +2165,12 @@ export function saveQoinPokeConfig(config: QoinOperatingCycleConfig): Promise<Qo
 }
 export function startQoinPoke(): Promise<QoinOperatingCycleSnapshot> {
   return authenticatedQoinRequest("/api/v1/poke/start", { method: "POST", body: JSON.stringify({}) });
+}
+export function pauseQoinPoke(): Promise<QoinOperatingCycleSnapshot> {
+  return authenticatedQoinRequest("/api/v1/poke/pause", { method: "POST", body: JSON.stringify({}) });
+}
+export function resumeQoinPoke(): Promise<QoinOperatingCycleSnapshot> {
+  return authenticatedQoinRequest("/api/v1/poke/resume", { method: "POST", body: JSON.stringify({}) });
 }
 export function stopQoinPoke(): Promise<QoinOperatingCycleSnapshot> {
   return authenticatedQoinRequest("/api/v1/poke/stop", { method: "POST", body: JSON.stringify({}) });
