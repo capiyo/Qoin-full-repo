@@ -526,3 +526,30 @@ The user-facing Backtest product has been removed from the web/mobile/desktop UI
 - The earlier incremental notes saying that pause retained Poke worker heartbeats are superseded. Pause now persists the paused ledger state and fences/releases only that Poke cycle's instrument-worker leases; shared provider streams remain untouched.
 - Resume reacquires the same cycle's owner/venue/virtual-account/instrument worker leases. The background reconciler restarts workers only for active, unpaused sessions. A paused session cannot continue learner observations or simulated fills on another replica.
 - Stop remains terminal and fences/releases the same cycle's workers. Account state is retained through pause and archived from the authoritative MongoDB snapshot on stop.
+
+
+### Poke lifecycle and order-ledger completion correction — 2026-12-28
+
+The earlier statement that the simulated order engine still lacked depth-aware partial fills
+and a persisted order-state ledger is superseded by the implementation below:
+
+- Poke ingestion now uses the explicit virtual-account worker event path. Every event is
+  accepted only by the local actor holding the current owner/venue/cycle/instrument lease;
+  rejected, stale, mismatched or unaccepted events cannot enter Poke learning or execution.
+- Worker heartbeat renewal and actor-side event handling both check the current fencing
+  generation, active-session flag and paused-session flag. A lost lease stops the actor.
+- Order IDs persist across pending quote waits, partial fills, restarts, cancellations and
+  protective exits. Repeated partial fills update one order-history entry with cumulative
+  fill quantity, weighted average price, fees and remaining quantity; same-timestamp signals
+  have distinct IDs. The account exposes the bounded 100-order history to web and mobile.
+- Protective exits cancel unfilled entry remainder, partial exits retain sub-step residual
+  positions instead of silently dropping them, and engine risk/insufficient-cash rejections
+  are recorded explicitly.
+- Owner/instrument isolation tests now exercise separate user ledgers and independent
+  instrument accounts. Worker tests exercise exact instrument event acceptance and lease
+  lifecycle. Lifecycle control requests refresh persisted cycle generations and use a
+  MongoDB owner-scoped lifecycle lease to serialize start/configure/pause/resume/stop across
+  replicas. Paper metadata updates are conditional on the same cycle ID.
+- These are implementation and test-source claims, not passing test claims. Full provider-
+  backed Poke/Live parity, multi-replica Mongo/Axum integration, and final-head CI remain
+  unverified until the queued workflows complete successfully. No deployment was started.
