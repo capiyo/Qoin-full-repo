@@ -656,6 +656,9 @@ pub(crate) async fn evaluate_multi_horizon_inputs(Json(inputs): Json<Vec<Horizon
 
 pub(crate) async fn get_operating_cycle(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
+    if let Err(status) = ensure_paper_state_loaded(&s, &owner_uid).await {
+        return (status, Json(serde_json::json!({"error":"Poke lifecycle state could not be refreshed from MongoDB"})));
+    }
     let cycles = s.active_cycles.lock().await;
     let snapshot = cycles.get(&owner_uid).map(|cycle| cycle.snapshot());
     match snapshot {
