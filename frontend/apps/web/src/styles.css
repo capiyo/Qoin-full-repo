@@ -5181,3 +5181,9 @@ html, body, #root, #root * {
 .poke-config-controls button{min-height:38px;padding:8px 14px;border:1px solid var(--qoin-divider);border-radius:9px;background:transparent;color:var(--qoin-blue);font-weight:700;cursor:pointer}
 .poke-config-controls button:disabled{opacity:.55;cursor:wait}
 @media(max-width:640px){.poke-config-controls{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.poke-account-tabs{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0}
+.poke-account-tabs button{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-height:38px;padding:7px 11px}
+.poke-account-tabs button small{font-size:9px;opacity:.75;font-weight:500}
+.poke-config-controls select{width:100%;min-width:0;min-height:40px;padding:9px 10px;border:1px solid var(--qoin-divider);border-radius:9px;background:var(--qoin-surface);color:var(--qoin-text);font:inherit}
+.poke-config-controls .poke-checkbox{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:8px;min-height:40px}
+.poke-config-controls .poke-checkbox input{width:16px;min-height:16px;accent-color:var(--qoin-blue)}
