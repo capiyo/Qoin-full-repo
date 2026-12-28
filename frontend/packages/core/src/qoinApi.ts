@@ -1971,6 +1971,7 @@ export type QoinPaperAccountConfig = {
   symbol: string; venue: string; quote_currency: string;
   initial_cash: number; notional_per_trade: number; contract_multiplier: number;
   quantity_step: number; reinvest_profits: boolean; fee_bps: number; slippage_bps: number;
+  stop_loss_bps?: number | null; take_profit_bps?: number | null; trailing_stop_bps?: number | null;
 };
 export type QoinOperatingCycleConfig = {
   observation_minutes: number; weight_evaluation_minutes: number; session_minutes: number;
