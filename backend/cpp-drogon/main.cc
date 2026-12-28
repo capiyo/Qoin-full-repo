@@ -591,6 +591,14 @@ int main() {
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyPostJson(req, std::move(cb), "/internal/poke/start");
     }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/poke/pause", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/internal/poke/pause");
+    }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/poke/resume", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/internal/poke/resume");
+    }, {drogon::Post});
     drogon::app().registerHandler("/api/v1/poke/stop", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyPostJson(req, std::move(cb), "/internal/poke/stop");
