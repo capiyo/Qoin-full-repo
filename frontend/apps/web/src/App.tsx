@@ -684,7 +684,9 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
   const durations = [Number(observation), Number(evaluation), Number(session)];
   const valid = durations.every(Number.isInteger) && durations[0] >= 1 && durations[0] <= 120
     && durations[1] >= 1 && durations[1] <= 720 && durations[2] >= 0 && durations[2] <= 1440
-    && normalizedAccounts.length > 0 && normalizedAccounts.every(validPokeAccount);
+    && normalizedAccounts.length > 0
+    && new Set(normalizedAccounts.map(item => `${item.venue}:${item.symbol}`)).size === normalizedAccounts.length
+    && normalizedAccounts.every(validPokeAccount);
 
   const hydrate = useCallback((snapshot: QoinOperatingCycleSnapshot) => {
     setObservation(String(snapshot.config.observation_minutes));
