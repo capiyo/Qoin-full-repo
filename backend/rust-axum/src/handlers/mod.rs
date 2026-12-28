@@ -40,6 +40,7 @@ fn ensure_evidence_readiness_payload(payload: &mut serde_json::Value) {
 async fn cached_round_trip_commission_bps(
     state: &AppState,
     key: &crate::instrument_workers::InstrumentWorkerKey,
+    reference_price: f64,
     now_ms: i64,
 ) -> Option<f64> {
     const CACHE_MAX_AGE_MS: i64 = 15 * 60 * 1_000;
@@ -62,7 +63,7 @@ async fn cached_round_trip_commission_bps(
             && now_ms.saturating_sub(observed_at_ms) <= max_age_ms
         {
             if available {
-                let amount = cached.get_f64("round_trip_taker_bps").ok()?;
+                let amount = cached.get_f64("round_trip_commission_bps").ok()?;
                 return (amount.is_finite() && amount >= 0.0).then_some(amount);
             }
             return None;
@@ -104,7 +105,54 @@ async fn cached_round_trip_commission_bps(
                 && value.observed_at_ms <= now_ms
                 && now_ms.saturating_sub(value.observed_at_ms) <= CACHE_MAX_AGE_MS =>
         {
-            (true, value.amount.to_string().parse::<f64>().ok()?, value.observed_at_ms)
+            match value.amount.to_string().parse::<f64>() {
+                Ok(amount) => (true, amount, value.observed_at_ms),
+                Err(_) => (false, 0.0, now_ms),
+            }
+        }
+        Some(value)
+            if value.commission_type == "per_lot_per_side"
+                && value.amount >= Decimal::ZERO
+                && reference_price.is_finite()
+                && reference_price > 0.0
+                && value.observed_at_ms > 0
+                && value.observed_at_ms <= now_ms
+                && now_ms.saturating_sub(value.observed_at_ms) <= CACHE_MAX_AGE_MS =>
+        {
+            let account = adapter.account_snapshot(&key.owner, &key.account).await.ok();
+            let instrument = adapter.instrument_spec(&key.owner, &key.account, &key.instrument).await.ok();
+            let normalized = match (account, instrument) {
+                (Some(account), Some(instrument))
+                    if account.broker_id.eq_ignore_ascii_case(&key.broker)
+                        && account.account_id == key.account
+                        && account.account_currency.eq_ignore_ascii_case(&value.currency)
+                        && account.observed_at_ms > 0
+                        && account.observed_at_ms <= now_ms
+                        && now_ms.saturating_sub(account.observed_at_ms) <= CACHE_MAX_AGE_MS
+                        && instrument.broker_id.eq_ignore_ascii_case(&key.broker)
+                        && instrument.instrument_id == key.instrument
+                        && instrument.quantity_unit == crate::broker_contract::QuantityUnit::Lots
+                        && instrument.conversion_rate_observed_at_ms > 0
+                        && instrument.conversion_rate_observed_at_ms <= now_ms
+                        && now_ms.saturating_sub(instrument.conversion_rate_observed_at_ms) <= CACHE_MAX_AGE_MS =>
+                {
+                    let price = reference_price.to_string().parse::<Decimal>().ok();
+                    price.and_then(|price| instrument.notional_in_account_currency(Decimal::ONE, price).ok())
+                        .filter(|notional| *notional > Decimal::ZERO)
+                        .and_then(|notional| value.amount.checked_mul(Decimal::from(2))
+                            .and_then(|round_trip| round_trip.checked_mul(Decimal::from(10_000)))
+                            .and_then(|round_trip| round_trip.checked_div(notional)))
+                }
+                _ => None,
+            };
+            match normalized {
+                Some(amount) if amount >= Decimal::ZERO
+                    && amount.to_string().parse::<f64>().ok().is_some_and(f64::is_finite) =>
+                {
+                    (true, amount.to_string().parse::<f64>().unwrap_or_default(), value.observed_at_ms)
+                }
+                _ => (false, 0.0, now_ms),
+            }
         }
         // Unsupported provider commission units are negatively cached too;
         // otherwise every market event would repeat the same unsupported lookup.
@@ -6840,7 +6888,7 @@ pub(crate) async fn ingest(
                                                                                             // total remains unverified until slippage and all
                                                                                             // other account costs are also evidenced.
                                                                                             let provider_commission_bps = cached_round_trip_commission_bps(
-                                                                                                &s, worker_key, event.ts_ms,
+                                                                                                &s, worker_key, sample.reference_price, event.ts_ms,
                                                                                             ).await;
                                                                                             let direction_label = if direction > 0 { "BUY" } else { "SELL" };
                                                                                             let historical_slippage_bps = cached_historical_slippage_bps(
