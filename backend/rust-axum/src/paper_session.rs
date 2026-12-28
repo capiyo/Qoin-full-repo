@@ -3,7 +3,7 @@
 //! has an isolated quote-currency ledger; capital is never silently shared
 //! across instruments or currencies.
 use crate::MarketEvent;
-use qoin_vector_engine::{RejectReason, Signal};
+use qoin_vector_engine::{Decision, DecisionDiagnostics, RejectReason, Signal};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -124,6 +124,23 @@ struct PaperAccount {
     last_event_ts_ms: Option<i64>,
     #[serde(default)]
     last_event_id: Option<String>,
+    /// Poke owns a distinct adaptive learner for this owner-scoped instrument account.
+    #[serde(default)]
+    adaptive_schema: Option<crate::adaptive_mechanics::AdaptiveVariableSchema>,
+    #[serde(default)]
+    adaptive_learner: Option<crate::adaptive_mechanics::AdaptiveRelationshipState>,
+    #[serde(default)]
+    adaptive_edge: Option<crate::edge_lifecycle::EdgeLifecycleState>,
+    #[serde(default)]
+    adaptive_edge_history: Vec<crate::edge_lifecycle::EdgeLifecycleState>,
+    #[serde(default)]
+    latest_adaptive_decision: Option<crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
+    #[serde(default)]
+    latest_adaptive_decision_ts_ms: Option<i64>,
+    #[serde(default)]
+    last_adaptive_tick_event_time_ms: Option<i64>,
+    #[serde(default)]
+    last_adaptive_price: Option<(i64, f64)>,
 }
 
 impl PaperAccount {
@@ -135,6 +152,10 @@ impl PaperAccount {
             entries: 0, exits: 0, wins: 0, losses: 0, net_winning_pnl: 0.0, net_losing_pnl: 0.0,
             skipped_entries: 0, max_drawdown_pct: 0.0, last_bid: None,
             last_event_ts_ms: None, last_event_id: None,
+            adaptive_schema: None, adaptive_learner: None, adaptive_edge: None,
+            adaptive_edge_history: Vec::new(), latest_adaptive_decision: None,
+            latest_adaptive_decision_ts_ms: None, last_adaptive_tick_event_time_ms: None,
+            last_adaptive_price: None,
         }
     }
     fn unrealized_pnl(&self) -> f64 {
