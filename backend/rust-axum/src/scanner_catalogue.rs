@@ -179,7 +179,10 @@ pub(crate) async fn finish_quote_permit(
                     let failures = document.get_i64("failure_count").unwrap_or_default();
                     if failures >= 5 {
                         let update = quote_gate_failure_update(4, now_ms, &error_message);
-                        if let Err(error) = collection.update_one(doc! { "_id": gate_id }, update, None).await {
+                        if let Err(error) = collection.update_one(
+                            doc! { "_id": gate_id, "failure_count": { "$gte": 5 } },
+                            update, None,
+                        ).await {
                             tracing::warn!(provider=gate_id, %error, "provider quote circuit open checkpoint failed");
                         }
                     }
@@ -218,7 +221,16 @@ pub(crate) async fn acquire_quote_permit(
     if wait_ms>0{tokio::time::sleep(Duration::from_millis(wait_ms as u64)).await;}
     // A MongoDB schedule extends the pacing guarantee across independent API replicas.
     let distributed=db.collection::<Document>("global_provider_quote_gates");
-    let deadline=chrono::Utc::now().timestamp_millis().saturating_add(10_000);
+    let initial_now = chrono::Utc::now().timestamp_millis();
+    if let Some(existing) = distributed.find_one(doc! { "_id": gate_id }, None).await
+        .map_err(|error| format!("distributed quote gate lookup failed: {error}"))?
+    {
+        let open_until = existing.get_i64("circuit_open_until_ms").unwrap_or(0);
+        if open_until > initial_now {
+            return Err(format!("provider circuit open for {provider} until {open_until}"));
+        }
+    }
+    let deadline=initial_now.saturating_add(10_000);
     loop {
         let now=chrono::Utc::now().timestamp_millis();
         if now>deadline{return Err(format!("distributed quote gate timed out for {provider}"));}
