@@ -599,7 +599,7 @@ impl PaperAccount {
                     } else {
                         self.position = Some(open);
                         self.pending = Some(PendingAction { action: "sell".into(), signal_ts_ms: action.signal_ts_ms, remaining_quantity: Some(desired_quantity), order_id: action.order_id.clone(), eligible_after_ms: action.eligible_after_ms });
-                        if let Some(ctx) = order_context.as_mut() { ctx.2 = "partially_filled".into(); }
+                        if let Some(ctx) = order_context.as_mut() { ctx.2 = "pending_liquidity".into(); }
                         execution = "pending_sell_insufficient_depth".into();
                     }
                 }
@@ -1078,14 +1078,14 @@ mod tests {
         let mut no_depth = event(1_000, Some(99.9), Some(100.1));
         no_depth.ask_size = None;
         let (pending, _) = session.process_event(&no_depth, &decision("buy"), "v1").unwrap();
-        assert_eq!(pending.order.as_ref().unwrap().status, "partially_filled");
+        assert_eq!(pending.order.as_ref().unwrap().status, "pending_liquidity");
         assert_eq!(pending.order.as_ref().unwrap().filled_quantity, None);
         assert!(!session.snapshot().accounts[0].has_open_position);
 
         let mut invalid_depth = event(2_000, Some(99.9), Some(100.1));
         invalid_depth.ask_size = Some(f64::NAN);
         let (still_pending, _) = session.process_event(&invalid_depth, &decision("wait"), "v1").unwrap();
-        assert_eq!(still_pending.order.as_ref().unwrap().status, "partially_filled");
+        assert_eq!(still_pending.order.as_ref().unwrap().status, "pending_liquidity");
         assert_eq!(still_pending.order.as_ref().unwrap().filled_quantity, None);
         assert!(!session.snapshot().accounts[0].has_open_position);
     }
