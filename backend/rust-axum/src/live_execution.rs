@@ -872,6 +872,40 @@ pub(crate) async fn close_live_position(
             _ => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"close volume must be a positive decimal string"}))).into_response(),
         }
     };
+    close_live_position_for_owner(
+        state,
+        owner_uid,
+        broker_id,
+        account_id.to_owned(),
+        position_id.to_owned(),
+        idempotency_key.to_owned(),
+        volume,
+    ).await
+}
+
+pub(crate) async fn close_live_position_for_owner(
+    state: AppState,
+    owner_uid: String,
+    broker_id: String,
+    account_id: String,
+    position_id: String,
+    idempotency_key: String,
+    volume: Option<Decimal>,
+) -> Response {
+    if broker_id.trim().is_empty()
+        || account_id.trim().is_empty()
+        || position_id.trim().is_empty()
+        || position_id.len() > 128
+        || idempotency_key.len() < 12
+        || idempotency_key.len() > 128
+        || !idempotency_key.bytes().all(|byte|
+            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'~'))
+        || volume.is_some_and(|quantity| quantity <= Decimal::ZERO)
+    {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":"invalid owner-scoped position close identity, idempotency key or volume"
+        }))).into_response();
+    }
     // Closing reduces exposure and must remain available when new trading is
     // disabled; account ownership and active status are still mandatory.
     let _account = match state.broker_accounts.find_one(doc! {
