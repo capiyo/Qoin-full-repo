@@ -152,40 +152,77 @@ pub(crate) fn spawn_poke_worker_reconciler(s: AppState) {
 }
 
 pub(crate) async fn ensure_paper_state_loaded(s: &AppState, owner_uid: &str) -> Result<(), StatusCode> {
+    // Refresh lifecycle generations from MongoDB on every control request.
+    // A replica may have started/stopped/paused a cycle after this process booted.
+    let persisted_cycle = s.operating_cycles.find_one(
+        doc! {"owner_uid": owner_uid, "cycle_id": "active"}, None,
+    ).await.map_err(|error| {
+        tracing::error!(error=%error, owner_uid=%owner_uid, "operating cycle refresh failed");
+        StatusCode::SERVICE_UNAVAILABLE
+    })?;
+    let persisted_cycle = match persisted_cycle {
+        Some(mut document) => {
+            document.remove("_id");
+            Some(mongodb::bson::from_document::<OperatingCycle>(document).map_err(|error| {
+                tracing::error!(error=%error, owner_uid=%owner_uid, "persisted operating cycle is invalid");
+                StatusCode::SERVICE_UNAVAILABLE
+            })?)
+        }
+        None => None,
+    };
     {
         let mut cycles = s.active_cycles.lock().await;
-        if !cycles.contains_key(owner_uid) {
-            let persisted = s.operating_cycles.find_one(doc! {"owner_uid":owner_uid,"cycle_id":"active"}, None)
-                .await.map_err(|error| { tracing::error!(error=%error,"operating cycle restore failed"); StatusCode::SERVICE_UNAVAILABLE })?;
-            let cycle = match persisted {
-                Some(mut document) => {
-                    document.remove("_id");
-                    mongodb::bson::from_document::<OperatingCycle>(document).map_err(|error| {
-                        tracing::error!(error=%error, owner_uid=%owner_uid, "persisted operating cycle is invalid");
-                        StatusCode::SERVICE_UNAVAILABLE
-                    })?
-                }
-                None => OperatingCycle::default(),
-            };
-            cycles.insert(owner_uid.to_owned(), cycle);
+        let replace = match (cycles.get(owner_uid), persisted_cycle.as_ref()) {
+            (None, Some(_)) => true,
+            (Some(current), Some(persisted)) => {
+                let current = current.snapshot();
+                let persisted = persisted.snapshot();
+                current.started_at_ms != persisted.started_at_ms
+                    || current.active != persisted.active
+                    || current.paused != persisted.paused
+            }
+            _ => false,
+        };
+        if replace {
+            cycles.insert(owner_uid.to_owned(), persisted_cycle.clone().unwrap());
+        } else if !cycles.contains_key(owner_uid) {
+            cycles.insert(owner_uid.to_owned(), OperatingCycle::default());
         }
     }
+
+    let persisted_paper = s.paper_sessions.find_one(
+        doc! {"owner_uid": owner_uid, "session_key": "active"}, None,
+    ).await.map_err(|error| {
+        tracing::error!(error=%error, owner_uid=%owner_uid, "Poke session refresh failed");
+        StatusCode::SERVICE_UNAVAILABLE
+    })?;
+    let persisted_paper = match persisted_paper {
+        Some(mut document) => {
+            document.remove("_id");
+            document.remove("owner_uid");
+            document.remove("session_key");
+            Some(mongodb::bson::from_document::<PaperSession>(document).map_err(|error| {
+                tracing::error!(error=%error, owner_uid=%owner_uid, "persisted Poke session is invalid");
+                StatusCode::SERVICE_UNAVAILABLE
+            })?)
+        }
+        None => None,
+    };
     {
         let mut sessions = s.active_paper_sessions.lock().await;
-        if !sessions.contains_key(owner_uid) {
-            let persisted = s.paper_sessions.find_one(doc! {"owner_uid":owner_uid,"session_key":"active"}, None)
-                .await.map_err(|error| { tracing::error!(error=%error,"paper session restore failed"); StatusCode::SERVICE_UNAVAILABLE })?;
-            let session = match persisted {
-                Some(mut document) => {
-                    document.remove("_id");
-                    mongodb::bson::from_document::<PaperSession>(document).map_err(|error| {
-                        tracing::error!(error=%error, owner_uid=%owner_uid, "persisted paper session is invalid");
-                        StatusCode::SERVICE_UNAVAILABLE
-                    })?
-                }
-                None => PaperSession::default(),
-            };
-            sessions.insert(owner_uid.to_owned(), session);
+        let replace = match (sessions.get(owner_uid), persisted_paper.as_ref()) {
+            (None, Some(_)) => true,
+            (Some(current), Some(persisted)) => {
+                current.cycle_id_owned() != persisted.cycle_id_owned()
+                    || current.is_active() != persisted.is_active()
+                    || current.is_paused() != persisted.is_paused()
+            }
+            _ => false,
+        };
+        if replace {
+            sessions.insert(owner_uid.to_owned(), persisted_paper.clone().unwrap());
+        } else if !sessions.contains_key(owner_uid) {
+            sessions.insert(owner_uid.to_owned(), PaperSession::default());
         }
     }
     Ok(())
