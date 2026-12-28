@@ -90,6 +90,8 @@ struct OpenPosition {
 struct PendingAction {
     action: String,
     signal_ts_ms: i64,
+    #[serde(default)]
+    remaining_quantity: Option<f64>,
 }
 
 /// Persisted simulated-order state. This ledger is independent of the Live
@@ -101,7 +103,9 @@ pub struct PaperOrderLifecycle {
     pub status: String,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
+    pub requested_quantity: Option<f64>,
     pub filled_quantity: Option<f64>,
+    pub remaining_quantity: Option<f64>,
     pub average_fill_price: Option<f64>,
     pub fees_paid: f64,
     pub reject_reason: Option<String>,
@@ -316,7 +320,9 @@ impl PaperAccount {
         let mut exit_reason: Option<&str> = None;
         let mut action_to_execute: Option<PendingAction> = None;
         let mut order_context: Option<(String, i64, String)> = None;
+        let mut order_requested_quantity: Option<f64> = None;
         let mut order_fill_quantity: Option<f64> = None;
+        let mut order_remaining_quantity: Option<f64> = None;
         let mut order_fill_price: Option<f64> = None;
         let mut order_fees = 0.0_f64;
         if let Some((bid, _)) = quote {
@@ -332,9 +338,15 @@ impl PaperAccount {
                     else if position.trailing_stop_price.is_some_and(|price| bid <= price) { Some("trailing_stop") }
                     else { None };
                 if let Some(reason) = exit_reason {
+                    let remaining = self.pending.as_ref()
+                        .filter(|pending| pending.action == "sell")
+                        .and_then(|pending| pending.remaining_quantity);
                     self.pending = None;
                     order_context = Some(("sell".to_owned(), event.ts_ms, "filled".to_owned()));
-                    action_to_execute = Some(PendingAction { action: "sell".into(), signal_ts_ms: event.ts_ms });
+                    action_to_execute = Some(PendingAction {
+                        action: "sell".into(), signal_ts_ms: event.ts_ms,
+                        remaining_quantity: remaining,
+                    });
                     execution = reason.to_owned();
                 }
             }
@@ -360,69 +372,150 @@ impl PaperAccount {
             if eligible {
                 if quote.is_some() {
                     order_context = Some((decision.action.to_owned(), event.ts_ms, "filled".to_owned()));
-                    action_to_execute = Some(PendingAction { action: decision.action.to_owned(), signal_ts_ms: event.ts_ms });
+                    action_to_execute = Some(PendingAction {
+                    action: decision.action.to_owned(), signal_ts_ms: event.ts_ms,
+                    remaining_quantity: None,
+                });
                 } else {
-                    self.pending = Some(PendingAction { action: decision.action.to_owned(), signal_ts_ms: event.ts_ms });
+                    self.pending = Some(PendingAction {
+                        action: decision.action.to_owned(), signal_ts_ms: event.ts_ms,
+                        remaining_quantity: None,
+                    });
                     order_context = Some((decision.action.to_owned(), event.ts_ms, "pending_market_data".to_owned()));
                     execution = format!("queued_{}_waiting_for_quote", decision.action);
                 }
             }
         }
         if let (Some(action), Some((bid, ask))) = (action_to_execute, quote) {
-            if action.action == "buy" && self.position.is_none() {
+            if action.action == "buy" {
                 let entry_price = ask * (1.0 + self.config.slippage_bps / 10_000.0);
                 let raw_notional = if self.config.reinvest_profits {
                     self.config.notional_per_trade * (self.cash / self.config.initial_cash)
                 } else { self.config.notional_per_trade };
                 let notional = raw_notional.min(self.cash / (1.0 + self.config.fee_bps / 10_000.0));
-                let raw_quantity = notional / (entry_price * self.config.contract_multiplier);
-                let quantity = (raw_quantity / self.config.quantity_step).floor() * self.config.quantity_step;
+                let desired_quantity = action.remaining_quantity.unwrap_or_else(|| {
+                    notional / (entry_price * self.config.contract_multiplier)
+                });
+                let available = event.ask_size.filter(|size| size.is_finite() && *size >= 0.0)
+                    .unwrap_or(desired_quantity);
+                let quantity = (desired_quantity.min(available) / self.config.quantity_step).floor()
+                    * self.config.quantity_step;
+                let remaining = (desired_quantity - quantity).max(0.0);
                 let filled_notional = quantity * entry_price * self.config.contract_multiplier;
                 let fee = filled_notional * self.config.fee_bps / 10_000.0;
                 let debit = filled_notional + fee;
+                order_requested_quantity = Some(desired_quantity);
+                order_remaining_quantity = Some(remaining);
                 if debit <= self.cash && quantity.is_finite() && quantity > 0.0 {
-                    self.cash -= debit; self.fees_paid += fee; self.entries += 1;
-                    self.position = Some(OpenPosition { entry_ts_ms: event.ts_ms, entry_event_id: event.event_id.clone(), strategy_version: strategy_version.to_owned(), quantity, entry_price, entry_fee: fee,
-                        stop_loss_price: self.config.stop_loss_bps.map(|bps| entry_price * (1.0 - bps / 10_000.0)),
-                        take_profit_price: self.config.take_profit_bps.map(|bps| entry_price * (1.0 + bps / 10_000.0)),
-                        trailing_stop_price: self.config.trailing_stop_bps.map(|bps| bid * (1.0 - bps / 10_000.0)),
-                        highest_bid: Some(bid),
-                    });
+                    self.cash -= debit; self.fees_paid += fee;
+                    self.entries = self.entries.saturating_add(u64::from(self.position.is_none()));
+                    if let Some(position) = self.position.as_mut() {
+                        let total_quantity = position.quantity + quantity;
+                        position.entry_price = ((position.entry_price * position.quantity)
+                            + (entry_price * quantity)) / total_quantity;
+                        position.quantity = total_quantity;
+                        position.entry_fee += fee;
+                        position.highest_bid = Some(position.highest_bid.unwrap_or(bid).max(bid));
+                        position.stop_loss_price = self.config.stop_loss_bps
+                            .map(|bps| position.entry_price * (1.0 - bps / 10_000.0));
+                        position.take_profit_price = self.config.take_profit_bps
+                            .map(|bps| position.entry_price * (1.0 + bps / 10_000.0));
+                    } else {
+                        self.position = Some(OpenPosition {
+                            entry_ts_ms: event.ts_ms, entry_event_id: event.event_id.clone(),
+                            strategy_version: strategy_version.to_owned(), quantity, entry_price,
+                            entry_fee: fee,
+                            stop_loss_price: self.config.stop_loss_bps.map(|bps| entry_price * (1.0 - bps / 10_000.0)),
+                            take_profit_price: self.config.take_profit_bps.map(|bps| entry_price * (1.0 + bps / 10_000.0)),
+                            trailing_stop_price: self.config.trailing_stop_bps.map(|bps| bid * (1.0 - bps / 10_000.0)),
+                            highest_bid: Some(bid),
+                        });
+                    }
                     order_fill_quantity = Some(quantity);
                     order_fill_price = Some(entry_price);
                     order_fees = fee;
-                    execution = if action.signal_ts_ms == event.ts_ms { "entered_long" } else { "filled_pending_buy" }.into();
+                    if remaining >= self.config.quantity_step {
+                        self.pending = Some(PendingAction {
+                            action: "buy".into(), signal_ts_ms: action.signal_ts_ms,
+                            remaining_quantity: Some(remaining),
+                        });
+                        if let Some(context) = order_context.as_mut() { context.2 = "partially_filled".to_owned(); }
+                        execution = "partially_filled_buy".into();
+                    } else {
+                        order_remaining_quantity = Some(0.0);
+                        execution = if action.signal_ts_ms == event.ts_ms { "entered_long" } else { "filled_pending_buy" }.into();
+                    }
+                } else if quantity <= 0.0 && available >= 0.0 && action.remaining_quantity.is_some() {
+                    self.pending = Some(action.clone());
+                    if let Some(context) = order_context.as_mut() { context.2 = "partially_filled".to_owned(); }
+                    execution = "pending_buy_insufficient_depth".into();
                 } else {
                     self.skipped_entries += 1;
                     if let Some(context) = order_context.as_mut() { context.2 = "rejected".to_owned(); }
                     execution = "skipped_insufficient_cash".into();
                 }
             } else if action.action == "sell" {
-                if let Some(open) = self.position.take() {
+                if let Some(mut open) = self.position.take() {
                     let exit_price = bid * (1.0 - self.config.slippage_bps / 10_000.0);
-                    let gross = open.quantity * (exit_price - open.entry_price) * self.config.contract_multiplier;
-                    let exit_fee = open.quantity * exit_price * self.config.contract_multiplier * self.config.fee_bps / 10_000.0;
-                    let total_fees = open.entry_fee + exit_fee;
-                    let net = gross - total_fees;
-                    self.cash += open.quantity * exit_price * self.config.contract_multiplier - exit_fee;
-                    self.fees_paid += exit_fee; self.realized_pnl += net; self.exits += 1;
-                    order_fill_quantity = Some(open.quantity);
-                    order_fill_price = Some(exit_price);
-                    order_fees = exit_fee;
-                    if net > 0.0 { self.wins = self.wins.saturating_add(1); self.net_winning_pnl += net; }
-                    else if net < 0.0 { self.losses = self.losses.saturating_add(1); self.net_losing_pnl += -net; }
-                    trade = Some(PaperTradeRecord {
-                        cycle_id: cycle_id.to_owned(), symbol: self.config.symbol.clone(), venue: self.config.venue.clone(),
-                        quote_currency: self.config.quote_currency.to_uppercase(), strategy_version: open.strategy_version.clone(),
-                        entry_event_id: open.entry_event_id.clone(), exit_event_id: event.event_id.clone(), entry_ts_ms: open.entry_ts_ms,
-                        exit_ts_ms: event.ts_ms, quantity: open.quantity, contract_multiplier: self.config.contract_multiplier,
-                        quantity_step: self.config.quantity_step, fee_bps: self.config.fee_bps, slippage_bps: self.config.slippage_bps,
-                        reinvest_profits: self.config.reinvest_profits, entry_price: open.entry_price,
-                        exit_price, gross_pnl: gross, fees: total_fees, net_pnl: net,
-                        return_pct: net / (open.quantity * open.entry_price * self.config.contract_multiplier) * 100.0,
-                        exit_reason: exit_reason.unwrap_or("strategy_sell").into(),
-                    });
-                    execution = exit_reason.map(str::to_owned).unwrap_or_else(|| if action.signal_ts_ms == event.ts_ms { "exited_long" } else { "filled_pending_sell" }.into());
+                    let desired_quantity = action.remaining_quantity.unwrap_or(open.quantity).min(open.quantity);
+                    let available = event.bid_size.filter(|size| size.is_finite() && *size >= 0.0)
+                        .unwrap_or(desired_quantity);
+                    let fill_quantity = (desired_quantity.min(available) / self.config.quantity_step).floor()
+                        * self.config.quantity_step;
+                    let remaining_order_quantity = (desired_quantity - fill_quantity).max(0.0);
+                    order_requested_quantity = Some(desired_quantity);
+                    order_remaining_quantity = Some(remaining_order_quantity);
+                    if fill_quantity > 0.0 {
+                        let entry_fee = open.entry_fee * (fill_quantity / open.quantity);
+                        let gross = fill_quantity * (exit_price - open.entry_price) * self.config.contract_multiplier;
+                        let exit_fee = fill_quantity * exit_price * self.config.contract_multiplier * self.config.fee_bps / 10_000.0;
+                        let net = gross - entry_fee - exit_fee;
+                        self.cash += fill_quantity * exit_price * self.config.contract_multiplier - exit_fee;
+                        self.fees_paid += exit_fee; self.realized_pnl += net;
+                        self.exits = self.exits.saturating_add(1);
+                        order_fill_quantity = Some(fill_quantity);
+                        order_fill_price = Some(exit_price);
+                        order_fees = exit_fee;
+                        if net > 0.0 { self.wins = self.wins.saturating_add(1); self.net_winning_pnl += net; }
+                        else if net < 0.0 { self.losses = self.losses.saturating_add(1); self.net_losing_pnl += -net; }
+                        trade = Some(PaperTradeRecord {
+                            cycle_id: cycle_id.to_owned(), symbol: self.config.symbol.clone(), venue: self.config.venue.clone(),
+                            quote_currency: self.config.quote_currency.to_uppercase(), strategy_version: open.strategy_version.clone(),
+                            entry_event_id: open.entry_event_id.clone(), exit_event_id: event.event_id.clone(), entry_ts_ms: open.entry_ts_ms,
+                            exit_ts_ms: event.ts_ms, quantity: fill_quantity, contract_multiplier: self.config.contract_multiplier,
+                            quantity_step: self.config.quantity_step, fee_bps: self.config.fee_bps, slippage_bps: self.config.slippage_bps,
+                            reinvest_profits: self.config.reinvest_profits, entry_price: open.entry_price,
+                            exit_price, gross_pnl: gross, fees: entry_fee + exit_fee, net_pnl: net,
+                            return_pct: net / (fill_quantity * open.entry_price * self.config.contract_multiplier) * 100.0,
+                            exit_reason: if remaining_order_quantity >= self.config.quantity_step {
+                                "partial_exit".to_owned()
+                            } else { exit_reason.unwrap_or("strategy_sell").to_owned() },
+                        });
+                        let remaining_position = (open.quantity - fill_quantity).max(0.0);
+                        if remaining_position >= self.config.quantity_step {
+                            open.quantity = remaining_position;
+                            open.entry_fee = (open.entry_fee - entry_fee).max(0.0);
+                            self.position = Some(open);
+                            if remaining_order_quantity >= self.config.quantity_step {
+                                self.pending = Some(PendingAction {
+                                    action: "sell".into(), signal_ts_ms: action.signal_ts_ms,
+                                    remaining_quantity: Some(remaining_order_quantity),
+                                });
+                                if let Some(context) = order_context.as_mut() { context.2 = "partially_filled".to_owned(); }
+                                execution = "partially_filled_sell".into();
+                            } else {
+                                execution = "partially_closed_position".into();
+                            }
+                        } else {
+                            order_remaining_quantity = Some(0.0);
+                            execution = exit_reason.map(str::to_owned).unwrap_or_else(|| if action.signal_ts_ms == event.ts_ms { "exited_long" } else { "filled_pending_sell" }.into());
+                        }
+                    } else {
+                        self.position = Some(open);
+                        self.pending = Some(action.clone());
+                        if let Some(context) = order_context.as_mut() { context.2 = "partially_filled".to_owned(); }
+                        execution = "pending_sell_insufficient_depth".into();
+                    }
                 }
             }
         }
@@ -434,7 +527,8 @@ impl PaperAccount {
                 self.config.symbol, created_at_ms);
             let order = PaperOrderLifecycle {
                 order_id, side, status: status.clone(), created_at_ms,
-                updated_at_ms: event.ts_ms, filled_quantity: order_fill_quantity,
+                updated_at_ms: event.ts_ms, requested_quantity: order_requested_quantity,
+                filled_quantity: order_fill_quantity, remaining_quantity: order_remaining_quantity,
                 average_fill_price: order_fill_price, fees_paid: order_fees,
                 reject_reason: (status == "rejected").then(|| "insufficient_cash_or_quantity".to_owned()),
             };
