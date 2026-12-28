@@ -363,3 +363,20 @@ Work is being implemented directly on `master`. This section records verified re
 8. Add and run Poke/Live parity, recovery, ownership, learner-isolation and no-real-orders tests; record exact GitHub Actions job results here.
 
 The Poke route and UI foundation is partial integration only. Do not describe Poke as fully connected or verified until the remaining work and CI evidence above are complete.
+
+### Additional web integration
+
+- `12d437811d84f439107fe4045e32380f035b026f` — removed the autonomous historical Backtest job state, polling, cancel/details panel and header trigger from the web App; the header action now starts Poke and displays the simulated-session status/stop control.
+- A source check against the committed App.tsx found zero remaining references to the removed autonomous Backtest UI state/functions.
+- The per-instrument historical Backtest research panel and replay-related modules remain in the app and are still outstanding for product-level removal/retention separation; they were not blindly renamed.
+
+### New CI observations
+
+After commit `12d437811d84f439107fe4045e32380f035b026f`, GitHub Actions created these master-head runs, all still queued/pending when checked:
+- `52345237638` — Verify retired terminal references are absent.
+- `52345237592` — Qoin production smoke verification.
+- `52345237566` — Broker integration verification.
+- `52345237542` — Qoin React Native.
+- `52345237533` — Qoin engine checks.
+
+No result is yet available for these runs.
