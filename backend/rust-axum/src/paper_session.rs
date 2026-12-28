@@ -8,6 +8,20 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use crate::instrument_workers::InstrumentWorkerKey;
 
+fn poke_execution_rejection(signal: &Signal) -> Option<RejectReason> {
+    match signal.reject_reason {
+        Some(RejectReason::SpreadMissingOrWide) => Some(RejectReason::SpreadMissingOrWide),
+        Some(RejectReason::SpreadStale) => Some(RejectReason::SpreadStale),
+        _ if !signal.diagnostics.spread_present || !signal.diagnostics.spread_within_limit =>
+            Some(RejectReason::SpreadMissingOrWide),
+        _ if !signal.diagnostics.spread_fresh => Some(RejectReason::SpreadStale),
+        // Directional/magnitude rejections belong to the shared Live vector
+        // signal. Poke has its own eligible adaptive direction and must not
+        // inherit another learner's directional rejection.
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PaperAccountConfig {
     pub symbol: String,
@@ -380,7 +394,7 @@ impl PaperAccount {
         let mut order_remaining_quantity: Option<f64> = None;
         let mut order_fill_price: Option<f64> = None;
         let mut order_fees = 0.0_f64;
-        let risk_rejection = decision.reject_reason.as_ref().map(|reason| format!("{reason:?}"));
+        let risk_rejection = poke_execution_rejection(decision).map(|reason| format!("{reason:?}"));
         if let Some((bid, _)) = quote {
             if let Some(position) = self.position.as_mut() {
                 let highest_bid = position.highest_bid.unwrap_or(position.entry_price).max(bid);
@@ -914,6 +928,7 @@ impl PaperSession {
             });
             poke_signal.action = eligible_adaptive.map(|value| value.action.as_str())
                 .unwrap_or("neutral").to_owned();
+            poke_signal.reject_reason = poke_execution_rejection(decision);
             if let Some(adaptive) = eligible_adaptive {
                 poke_signal.rationale = adaptive.reason.clone();
                 poke_signal.score = adaptive.score;
@@ -1285,6 +1300,22 @@ mod tests {
         assert_eq!(record.adaptive_decision.as_ref().unwrap().action, "buy");
         assert_eq!(record.execution, "entered_long");
         assert!(trade.is_none());
+    }
+
+    #[test]
+    fn poke_owned_direction_is_not_blocked_by_live_vector_directional_rejection() {
+        let mut session = PaperSession::start("cycle-own-risk".into(), &[config()]).unwrap();
+        let poke_decision = adaptive_decision("BTCUSDT", "venue-a", "buy");
+        let mut shared_live_signal = decision("sell");
+        shared_live_signal.reject_reason = Some(RejectReason::LowMagnitude);
+        shared_live_signal.diagnostics.magnitude_passed = false;
+        let (record, _) = session.process_event_with_adaptive_decision(
+            &event(1_000, Some(99.9), Some(100.1)),
+            &shared_live_signal, "v1", Some(&poke_decision),
+        ).unwrap();
+        assert_eq!(record.action, "buy");
+        assert_eq!(record.execution, "entered_long");
+        assert!(session.snapshot().accounts[0].has_open_position);
     }
 
     #[test]
