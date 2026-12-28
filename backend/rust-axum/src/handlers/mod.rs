@@ -34,6 +34,100 @@ fn ensure_evidence_readiness_payload(payload: &mut serde_json::Value) {
     object.insert("evidence_readiness".into(), readiness);
 }
 
+/// Read the account/instrument commission component from a bounded Mongo cache,
+/// refreshing through the exact owner-scoped provider adapter when stale.
+/// Only the provider's explicit two-leg taker-bps contract is accepted here.
+async fn cached_round_trip_commission_bps(
+    state: &AppState,
+    key: &crate::instrument_workers::InstrumentWorkerKey,
+    now_ms: i64,
+) -> Option<f64> {
+    const CACHE_MAX_AGE_MS: i64 = 15 * 60 * 1_000;
+    if now_ms <= 0 {
+        return None;
+    }
+    let cache_id = format!(
+        "{}:{}|{}:{}|{}:{}|{}:{}",
+        key.owner.len(), key.owner, key.broker.len(), key.broker,
+        key.account.len(), key.account, key.instrument.len(), key.instrument,
+    );
+    let collection = state.database.collection::<Document>("broker_commission_schedule_cache");
+    let filter = doc! { "_id": &cache_id };
+    if let Ok(Some(cached)) = collection.find_one(filter.clone(), None).await {
+        let observed_at_ms = cached.get_i64("observed_at_ms").ok()?;
+        if observed_at_ms > 0 && observed_at_ms <= now_ms
+            && now_ms.saturating_sub(observed_at_ms) <= CACHE_MAX_AGE_MS
+        {
+            if cached.get_bool("available").ok()? {
+                let amount = cached.get_f64("round_trip_taker_bps").ok()?;
+                return (amount.is_finite() && amount >= 0.0).then_some(amount);
+            }
+            return None;
+        }
+    }
+
+    let registered = state.broker_registry.resolve(&key.broker).ok()?;
+    let adapter = match registered.account_scoped_adapter(
+        &key.owner, &key.account, &state.database,
+    ).await {
+        Ok(Some(scoped)) => scoped,
+        Ok(None) => registered,
+        Err(error) => {
+            tracing::debug!(owner=%key.owner, broker=%key.broker, account=%key.account,
+                instrument=%key.instrument, %error,
+                "owner-scoped commission schedule adapter is unavailable");
+            return None;
+        }
+    };
+    let schedule = match adapter.commission_schedule(
+        &key.owner, &key.account, &key.instrument,
+    ).await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::debug!(owner=%key.owner, broker=%key.broker, account=%key.account,
+                instrument=%key.instrument, %error,
+                "provider commission schedule lookup is unavailable");
+            return None;
+        }
+    };
+    let (available, amount_bps, observed_at_ms) = match schedule {
+        Some(value)
+            if value.commission_type == "round_trip_taker_bps"
+                && value.currency.eq_ignore_ascii_case("bps")
+                && value.amount >= Decimal::ZERO
+                && value.amount.to_string().parse::<f64>().ok()
+                    .is_some_and(|amount| amount.is_finite() && amount >= 0.0)
+                && value.observed_at_ms > 0
+                && value.observed_at_ms <= now_ms
+                && now_ms.saturating_sub(value.observed_at_ms) <= CACHE_MAX_AGE_MS =>
+        {
+            (true, value.amount.to_string().parse::<f64>().ok()?, value.observed_at_ms)
+        }
+        Some(_) => return None,
+        None => (false, 0.0, now_ms),
+    };
+    let mut update = doc! {
+        "$set": {
+            "owner_uid": &key.owner,
+            "broker_id": &key.broker,
+            "account_id": &key.account,
+            "instrument_id": &key.instrument,
+            "available": available,
+            "round_trip_taker_bps": amount_bps,
+            "observed_at_ms": observed_at_ms,
+            "updated_at_ms": now_ms,
+        }
+    };
+    if let Err(error) = collection.update_one(
+        filter, update, Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+    ).await {
+        tracing::debug!(owner=%key.owner, broker=%key.broker, account=%key.account,
+            instrument=%key.instrument, %error,
+            "provider commission schedule cache checkpoint failed");
+    }
+    available.then_some(amount_bps)
+}
+
 
 
 
