@@ -1123,7 +1123,7 @@ fn apply_provider_activity_event(
         // Only provider executions/ticks create tick-count bars. A two-sided
         // book quote advances the worker watermark and heartbeat, never a bar.
         ActivityUnit::Ticks if matches!(event.event_type.as_str(), "trade" | "tick") => 1.0,
-        ActivityUnit::Ticks if event.event_type == "book" => 0.0,
+        ActivityUnit::Ticks if matches!(event.event_type.as_str(), "book" | "quote" | "book_ticker") => 0.0,
         ActivityUnit::Volume if event.event_type == "trade" => {
             let Some(volume) = event.size.filter(|value| value.is_finite() && *value > 0.0) else {
                 return Ok(false);
@@ -2084,5 +2084,44 @@ mod tests {
         assert_eq!(outcomes[0].outcome_bar, 2);
         assert_eq!(state.adaptive_timing.as_ref().unwrap().outcomes.len(), 1);
         assert_eq!(state.adaptive_timing.as_ref().unwrap().last_bar_close_price, Some(50_150.0));
+    }
+}
+
+
+#[cfg(test)]
+mod poke_provider_event_tests {
+    use super::*;
+    use crate::adaptive_timing::{ActivityUnit, AdaptiveTimingState, InstrumentEngineScope};
+
+    fn event(id: &str, ts_ms: i64, event_type: &str) -> crate::MarketEvent {
+        crate::MarketEvent {
+            event_id: id.to_owned(), venue: "venue-a".into(), symbol: "BTCUSDT".into(),
+            event_type: event_type.to_owned(), ts_ms, price: None, size: None, side: None,
+            bid: Some(99.9), ask: Some(100.1), bid_size: Some(1.0), ask_size: Some(1.0),
+            funding_rate: None, open_interest: None, liquidation_side: None,
+        }
+    }
+
+    #[test]
+    fn book_quote_refreshes_poke_worker_heartbeat_without_creating_a_trade_bar() {
+        let key = InstrumentWorkerKey {
+            owner: "owner-a".into(), broker: "venue-a".into(),
+            account: "poke:cycle-a".into(), instrument: "BTCUSDT".into(),
+        };
+        let scope = InstrumentEngineScope {
+            broker_id: key.broker.clone(), account_id: key.account.clone(),
+            instrument_id: key.instrument.clone(),
+        };
+        let mut state = InstrumentWorkerState::default();
+        state.adaptive_timing = Some(AdaptiveTimingState::new(scope, ActivityUnit::Ticks).unwrap());
+        let quote = event("quote-1", 1_000, "book");
+        assert!(apply_provider_activity_event(&key, &mut state, &quote).unwrap());
+        assert_eq!(state.provider_activity_cursor.as_ref().unwrap().last_event_ts_ms, 1_000);
+        assert_eq!(state.adaptive_timing.as_ref().unwrap().last_bar_sequence, 0);
+        assert!(!apply_provider_activity_event(&key, &mut state, &quote).unwrap());
+
+        let trade = event("trade-1", 2_000, "trade");
+        assert!(apply_provider_activity_event(&key, &mut state, &trade).unwrap());
+        assert_eq!(state.adaptive_timing.as_ref().unwrap().last_bar_sequence, 1);
     }
 }
