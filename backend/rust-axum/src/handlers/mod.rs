@@ -573,6 +573,9 @@ pub(crate) async fn configure_operating_cycle(State(s): State<AppState>, headers
 }
 pub(crate) async fn start_operating_cycle(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
+    if let Err(status) = ensure_paper_state_loaded(&s, &owner_uid).await {
+        return (status, Json(serde_json::json!({"error":"Poke lifecycle state could not be refreshed from MongoDB"})));
+    }
     let mut cycles = s.active_cycles.lock().await;
     let cycle = cycles.entry(owner_uid.clone()).or_default();
     let current_cycle = cycle.snapshot();
@@ -628,6 +631,9 @@ pub(crate) async fn start_operating_cycle(State(s): State<AppState>, headers: He
 }
 pub(crate) async fn pause_operating_cycle(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
+    if let Err(status) = ensure_paper_state_loaded(&s, &owner_uid).await {
+        return (status, Json(serde_json::json!({"error":"Poke lifecycle state could not be refreshed from MongoDB"})));
+    }
     let mut cycles = s.active_cycles.lock().await;
     let cycle = cycles.entry(owner_uid.clone()).or_default();
     let current = cycle.snapshot();
@@ -658,6 +664,9 @@ pub(crate) async fn pause_operating_cycle(State(s): State<AppState>, headers: He
 
 pub(crate) async fn resume_operating_cycle(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
+    if let Err(status) = ensure_paper_state_loaded(&s, &owner_uid).await {
+        return (status, Json(serde_json::json!({"error":"Poke lifecycle state could not be refreshed from MongoDB"})));
+    }
     let mut cycles = s.active_cycles.lock().await;
     let cycle = cycles.entry(owner_uid.clone()).or_default();
     if !cycle.snapshot().paused {
@@ -687,6 +696,9 @@ pub(crate) async fn resume_operating_cycle(State(s): State<AppState>, headers: H
 
 pub(crate) async fn stop_operating_cycle(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
+    if let Err(status) = ensure_paper_state_loaded(&s, &owner_uid).await {
+        return (status, Json(serde_json::json!({"error":"Poke lifecycle state could not be refreshed from MongoDB"})));
+    }
     let mut cycles = s.active_cycles.lock().await;
     let cycle = cycles.entry(owner_uid.clone()).or_default();
     let snapshot = cycle.stop();
