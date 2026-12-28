@@ -81,3 +81,19 @@ remains pending. Protective exits use the same depth-aware path. Invalid depth i
 zero available liquidity, not unlimited liquidity. Fill price, fees, requested/filled/
 remaining quantity, and reject reason are persisted in the Poke decision history and latest
 account snapshot. This simulated ledger is never passed to broker order adapters.
+
+
+## Multi-replica ownership and checkpoints
+
+A Poke event is processed only by the replica holding the exact current worker lease and
+fencing generation. A stopped session fences its worker lease records across replicas;
+heartbeat renewal and provider-event processing stop when that fence changes. A stale
+local actor terminates and cannot write another checkpoint. If a different healthy replica
+owns the worker, other replicas do not advance that instrument's Poke learner or ledger.
+
+MongoDB persistence is instrument-scoped: an event updates only its exact
+`accounts.<venue::symbol>` subdocument. Lifecycle metadata updates do not replace other
+instrument accounts, and a checkpoint requires the same active cycle ID. This prevents
+concurrent updates for different instruments from overwriting one another and prevents
+late events from resurrecting a stopped/replaced session. Poke snapshots and archives read
+the authoritative persisted session rather than relying on a possibly stale replica cache.
