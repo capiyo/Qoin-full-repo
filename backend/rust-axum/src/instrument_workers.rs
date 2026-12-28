@@ -1546,7 +1546,7 @@ async fn run_worker(
                         .and_then(|trade| serde_json::to_value(trade).ok());
                     state.revision = state.revision.saturating_add(1);
                     if let Some(database) = database.as_ref() {
-                        if let Err(error) = persist_worker_state(database, &key, &state, &lease_owner, fencing_generation, lease_duration_ms).await {
+                        if persist_worker_state(database, &key, &state, &lease_owner, fencing_generation, lease_duration_ms).await.is_err() {
                             let _ = reply.send(false);
                             break;
                         }
