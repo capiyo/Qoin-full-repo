@@ -978,7 +978,7 @@ impl PaperSession {
         let key = format!("{}::{}", event.venue, event.symbol);
         let account = self.accounts.get(&key)?;
         let edge = account.adaptive_edge.as_ref()?;
-        if edge.lifecycle_status != "VALIDATED"
+        if !matches!(edge.lifecycle_status.as_str(), "VALIDATED" | "DECISION_ELIGIBLE")
             || edge.edge_id.trim().is_empty()
             || edge.model_version.trim().is_empty()
             || edge.relationship_fingerprint.trim().is_empty()
@@ -1450,7 +1450,7 @@ mod tests {
         let mut edge = crate::edge_lifecycle::advance_edge(
             None, &window, &decision, 0.5,
         ).unwrap();
-        edge.lifecycle_status = "VALIDATED".into();
+        edge.lifecycle_status = "DECISION_ELIGIBLE".into();
         edge.direction = "buy".into();
         edge.last_event_time_ms = event.ts_ms;
 
