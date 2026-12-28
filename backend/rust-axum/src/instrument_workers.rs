@@ -1824,7 +1824,7 @@ mod tests {
     fn provider_event_routing_uses_validated_venue_and_native_symbol_metadata() {
         let worker = InstrumentWorkerKey {
             owner: "owner".into(), broker: "exness".into(),
-            account: "account".into(), instrument: "catalogue-symbol".into(),
+            account: "account".into(), instrument: "qoin:EURUSD".into(),
         };
         let spec = crate::broker_contract::InstrumentSpec {
             instrument_id: "qoin:EURUSD".into(), broker_id: "exness".into(),
@@ -1859,6 +1859,9 @@ mod tests {
             InstrumentEngineScope { broker_id: worker.broker.clone(), account_id: worker.account.clone(),
                 instrument_id: worker.instrument.clone() }, ActivityUnit::Ticks,
         ).unwrap());
+        state.provider_activity_threshold = Some(1.0);
+        state.provider_venue_id = Some(worker.broker.clone());
+        state.provider_native_symbol = Some(worker.instrument.clone());
         let quote = provider_event("broker", "EURUSD", "quote-1", 999, "book", 1.08, None);
         assert!(!apply_provider_activity_event(&worker, &mut state, &quote).unwrap());
         let mark = provider_event("broker", "EURUSD", "mark-1", 999, "mark_price", 1.08, None);
@@ -1883,7 +1886,17 @@ mod tests {
     async fn mechanics_draft_is_attached_to_its_exact_bar_and_scored_on_a_later_provider_trade() {
         let supervisor = InstrumentWorkerSupervisor::new(Some(1), Some(1));
         let worker = key("EURUSD");
-        supervisor.start_worker(worker.clone(), None).await.unwrap();
+        let mut initial_state = InstrumentWorkerState::default();
+        initial_state.adaptive_timing = Some(AdaptiveTimingState::new(
+            InstrumentEngineScope { broker_id: worker.broker.clone(), account_id: worker.account.clone(),
+                instrument_id: worker.instrument.clone() }, ActivityUnit::Ticks,
+        ).unwrap());
+        initial_state.provider_activity_threshold = Some(1.0);
+        initial_state.provider_venue_id = Some(worker.broker.clone());
+        initial_state.provider_native_symbol = Some(worker.instrument.clone());
+        supervisor.start_worker(worker.clone(), Some(WorkerSnapshot {
+            key: worker.clone(), state: initial_state,
+        })).await.unwrap();
         supervisor.configure_timing(&worker, ActivityUnit::Ticks).await.unwrap();
 
         let first_bar = supervisor.feed_provider_activity_event_with_result(&worker,

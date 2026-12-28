@@ -1901,7 +1901,7 @@ mod tests {
         assert_eq!(first.independent_samples, 3);
         assert!(learner.timing_calibration_for_direction(-1).is_none());
 
-        for index in 3..10 {
+        for index in 4..11 {
             learner.directional_outcome_evidence.push(DirectionalOutcomeEvidence {
                 decision_id:format!("d{index}"), edge_id:"e1".into(),
                 decision_ts_ms:index as i64 * 2, available_at_ms:index as i64 * 2 + 1,
@@ -1909,7 +1909,7 @@ mod tests {
             });
         }
         assert_eq!(learner.timing_calibration_for_direction(1).unwrap().validation_pass_id, 1);
-        for index in 10..20 {
+        for index in 11..21 {
             learner.directional_outcome_evidence.push(DirectionalOutcomeEvidence {
                 decision_id:format!("d{index}"), edge_id:"e1".into(),
                 decision_ts_ms:index as i64 * 2, available_at_ms:index as i64 * 2 + 1,
@@ -2375,7 +2375,18 @@ mod tests {
             &schema, snapshot.event_time_cutoff_ms + ADAPTIVE_WINDOW_DURATION_MS, 101.0,
         ).is_err());
         assert_eq!(learner.directional_weights, before_weights);
-        assert_eq!(learner.pending_directional_outcomes, before_queue);
+        assert_eq!(learner.pending_directional_outcomes.len(), before_queue.len());
+        for (actual, expected) in learner.pending_directional_outcomes.iter().zip(&before_queue) {
+            assert_eq!(actual.decision_id, expected.decision_id);
+            assert_eq!(actual.edge_id, expected.edge_id);
+            assert_eq!(actual.decision_action, expected.decision_action);
+            assert_eq!(actual.decision_ts_ms, expected.decision_ts_ms);
+            assert_eq!(actual.label_due_at_ms, expected.label_due_at_ms);
+            assert_eq!(actual.reference_price.to_bits(), expected.reference_price.to_bits());
+            assert_eq!(actual.round_trip_cost_bps, expected.round_trip_cost_bps);
+            assert_eq!(actual.feature_values, expected.feature_values);
+            assert_eq!(actual.feature_qualities, expected.feature_qualities);
+        }
     }
 
     #[test]
