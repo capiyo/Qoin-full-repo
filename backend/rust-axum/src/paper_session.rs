@@ -38,6 +38,15 @@ fn default_true() -> bool { true }
 fn default_fee() -> f64 { 10.0 }
 fn default_slippage() -> f64 { 5.0 }
 
+fn floor_to_quantity_step(value: f64, step: f64) -> f64 {
+    if !value.is_finite() || !step.is_finite() || value <= 0.0 || step <= 0.0 {
+        return 0.0;
+    }
+    let units = value / step;
+    let tolerance = f64::EPSILON * units.abs().max(1.0) * 8.0;
+    (units + tolerance).floor() * step
+}
+
 impl PaperAccountConfig {
     pub fn validate(&self) -> Result<(), String> {
         if self.symbol.trim().is_empty() || self.venue.trim().is_empty() || self.quote_currency.trim().is_empty() {
@@ -404,8 +413,9 @@ impl PaperAccount {
                     Some(_) => 0.0,
                     None => desired_quantity,
                 };
-                let quantity = (desired_quantity.min(available) / self.config.quantity_step).floor()
-                    * self.config.quantity_step;
+                let quantity = floor_to_quantity_step(
+                    desired_quantity.min(available), self.config.quantity_step,
+                );
                 let remaining = (desired_quantity - quantity).max(0.0);
                 let filled_notional = quantity * entry_price * self.config.contract_multiplier;
                 let fee = filled_notional * self.config.fee_bps / 10_000.0;
@@ -469,8 +479,9 @@ impl PaperAccount {
                         Some(_) => 0.0,
                         None => desired_quantity,
                     };
-                    let fill_quantity = (desired_quantity.min(available) / self.config.quantity_step).floor()
-                        * self.config.quantity_step;
+                    let fill_quantity = floor_to_quantity_step(
+                        desired_quantity.min(available), self.config.quantity_step,
+                    );
                     let remaining_order_quantity = (desired_quantity - fill_quantity).max(0.0);
                     order_requested_quantity = Some(desired_quantity);
                     order_remaining_quantity = Some(remaining_order_quantity);
