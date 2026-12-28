@@ -613,14 +613,18 @@ and a persisted order-state ledger is superseded by the implementation below:
 - Cost evidence is deliberately marked `transaction_cost_verified=false`. This permits research calibration but cannot authorize a Live entry. Do not change this flag until provider/account commissions, fees, spread and execution costs are sourced and reconciled.
 - **UNVERIFIED:** the Rust workspace, formatting, clippy, worker tests, Axum/Drogon/MongoDB integration, multi-replica recovery and final-head Actions have not yet been observed passing for these commits. No deployment or real-money execution is claimed.
 
-## Provider commission evidence — 2026-12-28
+## Provider commission and slippage evidence — 2026-12-28
 
 - `50eddb5f6456d64212c036c3136302472ef72592` adds the Binance USD-M account/symbol commission-rate lookup using the signed provider endpoint. The adapter normalizes the provider taker rate to two market-order legs in basis points and advertises this capability only for the adapter that implements it.
 - `ec88f6a211a866db0d333e1d1f9c7b87b84c54aa` makes an account/instrument commission schedule a required Live provider-conformance capability. Providers without a verified schedule remain ineligible for Live conformance.
 - `3ddf7c07250943f224bde43e78ec604951281bfb` adds a bounded owner/broker/account/instrument MongoDB cache for normalized provider commission schedules, including short-lived negative cache results.
 - `a751e4d99d21067c316c6e719625a1bb198cc7c0` adds the provider commission component to Live timing cost estimates when the exact account-scoped adapter returns the supported normalized contract.
-- The complete timing cost is still **unverified**: spread and provider commission are not sufficient without execution slippage and any applicable financing/other fees. The draft therefore remains `transaction_cost_verified=false`, and the Live timing entry gate must continue to block it. Do not promote it by flipping the flag.
-- **UNVERIFIED:** no Rust formatting/build/clippy/tests or broker sandbox call has yet been observed passing for these changes. No real-money order was submitted.
+- `bb3b2937040a5f6d2fea8ef458bfadc19e2250b7` and `b582c582a91f14fc7c56252c26397a66c9957333` make the scanner risk normalizer accept both exact account-currency per-lot commission and normalized two-leg taker basis points, with regression coverage.
+- `c82bb761894a34cb3a6046a71410a559d1ede79a` adds Live timing cost components from fresh spread, the exact account-scoped provider commission schedule, and historical direction-specific slippage derived from broker-reconciled fills.
+- `f990148b3ac819c8072c2ea1756e6515d157040f` caches compact slippage evidence per owner/broker/account/instrument/direction. It uses at least five verified fills and a 95th-percentile estimate; missing evidence is negatively cached briefly rather than rescanned on every event.
+- The Live timing cost flag is true only when both the provider commission schedule and reconciled slippage estimate are available; the current event supplies the spread component. Financing/funding and other holding-horizon costs are not modeled, so this is not a complete cost model for positions whose horizon incurs them.
+- **UNVERIFIED:** Rust formatting/build/clippy/tests, broker sandbox calls and final-head Actions have not yet been observed passing for these changes. No real-money order was submitted.
+
 
 ## Daily-loss fail-closed entry / exit availability — 2026-12-28
 
