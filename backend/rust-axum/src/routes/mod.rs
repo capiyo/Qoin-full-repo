@@ -2180,6 +2180,9 @@ pub(crate) async fn run(){
         instrument_workers: crate::instrument_workers::InstrumentWorkerSupervisor::new_with_database(db.clone()),
     };
     state.instrument_workers.set_runtime_state(state.clone()).await;
+    let restored_live_timing_positions = handlers::restore_active_live_position_timing_associations(&state).await
+        .expect("confirmed Live position timing associations must be reconciled before market ingestion");
+    tracing::info!(restored_live_timing_positions, "broker-confirmed Live position timing associations restored before scanner startup");
     let restored_poke_sessions = handlers::restore_active_poke_sessions(&state).await
         .expect("active Poke session recovery must complete before market ingestion");
     tracing::info!(restored_poke_sessions, "owner-scoped Poke sessions restored before scanner startup");

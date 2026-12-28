@@ -2470,6 +2470,258 @@ fn broker_execution_fingerprint(
     )
 }
 
+/// Create or refresh the Adaptive Timing association only after durable provider
+/// execution reports and a fresh, identity-matched provider position snapshot exist.
+async fn register_confirmed_live_position_timing(
+    state: &AppState,
+    owner_uid: &str,
+    submission: &BrokerOrderSubmission,
+    receipt: &broker_contract::BrokerOrderReceipt,
+    reports: &[broker_contract::BrokerExecutionReport],
+    lifecycle: &crate::execution_lifecycle::OrderLifecycle,
+    adapter: &dyn broker_contract::BrokerAdapter,
+) -> Result<Option<Document>, String> {
+    use rust_decimal::prelude::ToPrimitive;
+    if submission.order.reduce_only || lifecycle.filled_quantity <= Decimal::ZERO || reports.is_empty() {
+        return Ok(None);
+    }
+    if lifecycle.broker_order_id.as_deref() != Some(receipt.broker_order_id.as_str())
+        || reports.iter().any(|report|
+            !report.broker_id.eq_ignore_ascii_case(&receipt.broker_id)
+                || report.account_id != receipt.account_id
+                || report.broker_order_id != receipt.broker_order_id)
+        || reports.last().is_none_or(|report| report.cumulative_quantity != lifecycle.filled_quantity)
+    {
+        return Err("confirmed timing association requires matching durable provider fills".into());
+    }
+    let approval = state.database.collection::<Document>("portfolio_risk_approvals")
+        .find_one(doc! {
+            "owner_uid": owner_uid,
+            "client_order_id": &submission.order.client_order_id,
+            "broker_id": &receipt.broker_id,
+            "account_id": &receipt.account_id,
+        }, None).await.map_err(|error| format!("adaptive opening approval lookup failed: {error}"))?
+            .ok_or_else(|| "opening order has no owner-scoped adaptive Mechanics approval".to_owned())?;
+    let pattern_key = approval.get_str("adaptive_pattern_key").unwrap_or_default().trim();
+    let edge_id = approval.get_str("adaptive_edge_id").unwrap_or_default().trim();
+    let model_version = approval.get_str("adaptive_model_version").unwrap_or_default().trim();
+    let direction = approval.get_str("adaptive_edge_direction").unwrap_or_default().to_ascii_lowercase();
+    let expected_direction = match submission.order.side {
+        broker_contract::OrderSide::Buy => "buy",
+        broker_contract::OrderSide::Sell => "sell",
+    };
+    if pattern_key.is_empty() || edge_id.is_empty()
+        || model_version != crate::adaptive_mechanics::ADAPTIVE_MECHANICS_MODEL_VERSION
+        || direction != expected_direction
+    {
+        return Ok(None);
+    }
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let positions = adapter.open_positions(owner_uid, &receipt.account_id).await
+        .map_err(|error| format!("authoritative provider position inventory unavailable: {error}"))?;
+    if positions.iter().any(|position| position.validate(&receipt.broker_id, &receipt.account_id).is_err()
+        || position.observed_at_ms > now_ms
+        || now_ms.saturating_sub(position.observed_at_ms) > 5_000)
+    {
+        return Err("provider position inventory is stale or contains a mismatched position".into());
+    }
+    let matching: Vec<_> = positions.into_iter().filter(|position|
+        position.instrument_id == submission.order.instrument_id
+            && position.side == submission.order.side
+            && position.quantity > Decimal::ZERO
+    ).collect();
+    if matching.len() != 1 {
+        // Netting accounts, multiple same-instrument positions and absent positions
+        // are ambiguous; never infer a provider position ID from an order receipt.
+        return Ok(None);
+    }
+    let position = matching.into_iter().next().expect("one matching position");
+    let associations = state.database.collection::<Document>("live_position_timing_associations");
+    let identity = doc! {
+        "owner_uid": owner_uid,
+        "broker_id": receipt.broker_id.to_ascii_lowercase(),
+        "account_id": &receipt.account_id,
+        "provider_position_id": &position.position_id,
+    };
+    let index = IndexModel::builder()
+        .keys(doc! {
+            "owner_uid": 1, "broker_id": 1, "account_id": 1, "provider_position_id": 1
+        })
+        .options(IndexOptions::builder().unique(true)
+            .name("uq_live_timing_position_owner_broker_account_position".to_owned()).build())
+        .build();
+    associations.create_index(index, None).await
+        .map_err(|error| format!("live timing position identity index unavailable: {error}"))?;
+    let existing = associations.find_one(identity.clone(), None).await
+        .map_err(|error| format!("live timing association lookup failed: {error}"))?;
+    let is_new = existing.is_none();
+    if let Some(existing) = existing.as_ref() {
+        if existing.get_str("opening_edge_id").ok() != Some(edge_id)
+            || existing.get_str("opening_pattern_key").ok() != Some(pattern_key)
+            || existing.get_str("opening_model_version").ok() != Some(model_version)
+            || existing.get_str("instrument_id").ok() != Some(position.instrument_id.as_str())
+            || existing.get_str("client_order_id").ok() != Some(submission.order.client_order_id.as_str())
+        {
+            return Err("provider position already has a different immutable opening-edge association".into());
+        }
+    } else if position.quantity != lifecycle.filled_quantity {
+        // A pre-existing net position cannot be attributed to this order unless
+        // its full provider quantity exactly equals the authoritative fill quantity.
+        return Ok(None);
+    }
+    if position.stop_loss.is_none() {
+        return Err("provider position has no confirmed protective stop; timing association withheld".into());
+    }
+    let stop = position.stop_loss.expect("checked stop");
+    let stop_f64 = stop.to_f64().ok_or("provider protective stop cannot be represented for timing")?;
+    let position_doc = mongodb::bson::to_document(&position)
+        .map_err(|error| format!("provider position snapshot serialization failed: {error}"))?;
+    let update = doc! {
+        "$setOnInsert": {
+            "owner_uid": owner_uid,
+            "broker_id": receipt.broker_id.to_ascii_lowercase(),
+            "account_id": &receipt.account_id,
+            "provider_position_id": &position.position_id,
+            "instrument_id": &position.instrument_id,
+            "side": expected_direction,
+            "opening_pattern_key": pattern_key,
+            "opening_edge_id": edge_id,
+            "opening_model_version": model_version,
+            "client_order_id": &submission.order.client_order_id,
+            "broker_order_id": &receipt.broker_order_id,
+            "created_at_ms": now_ms,
+            "fencing_generation": 1_i64,
+        },
+        "$set": {
+            "confirmed_quantity": mongodb::bson::to_bson(&position.quantity).map_err(|error| error.to_string())?,
+            "confirmed_protective_stop": mongodb::bson::to_bson(&stop).map_err(|error| error.to_string())?,
+            "provider_observed_at_ms": position.observed_at_ms,
+            "provider_position_snapshot": position_doc,
+            "lifecycle_status": "active",
+            "last_confirmed_at_ms": now_ms,
+            "updated_at_ms": now_ms,
+        },
+        "$inc": { "association_revision": 1_i64 }
+    };
+    associations.update_one(
+        doc! {
+            "$and": [
+                identity.clone(),
+                { "$or": [
+                    { "opening_edge_id": edge_id },
+                    { "opening_edge_id": { "$exists": false } }
+                ] }
+            ]
+        },
+        update,
+        mongodb::options::UpdateOptions::builder().upsert(true).build(),
+    ).await.map_err(|error| format!("durable opening-edge position association failed: {error}"))?;
+    let key = crate::instrument_workers::InstrumentWorkerKey {
+        owner: owner_uid.to_owned(),
+        broker: receipt.broker_id.to_ascii_lowercase(),
+        account: receipt.account_id.clone(),
+        instrument: position.instrument_id.clone(),
+    };
+    state.instrument_workers.start_worker(key.clone(), None).await
+        .map_err(|error| format!("exact owning instrument worker could not be restored: {error}"))?;
+    state.instrument_workers.set_open_trade_timing(&key, crate::adaptive_timing::OpenTradeTiming {
+        trade_id: position.position_id.clone(),
+        opening_pattern_key: pattern_key.to_owned(),
+        opening_edge_id: edge_id.to_owned(),
+        opening_model_version: model_version.to_owned(),
+        direction: if direction == "buy" { 1 } else { -1 },
+        protective_stop_price: stop_f64,
+    }).await.map_err(|error| format!("confirmed opening-edge timing could not be installed: {error}"))?;
+    let _ = is_new;
+    associations.find_one(identity, None).await
+        .map_err(|error| format!("persisted timing association verification failed: {error}"))
+}
+
+/// Restore only associations which still exist in a fresh, owner-authorized provider
+/// inventory. A missing provider position is never recreated from MongoDB alone.
+pub(crate) async fn restore_active_live_position_timing_associations(state: &AppState) -> Result<usize, String> {
+    use futures_util::TryStreamExt;
+    let associations = state.database.collection::<Document>("live_position_timing_associations");
+    let index = IndexModel::builder()
+        .keys(doc! { "owner_uid": 1, "broker_id": 1, "account_id": 1, "provider_position_id": 1 })
+        .options(IndexOptions::builder().unique(true)
+            .name("uq_live_timing_position_owner_broker_account_position".to_owned()).build())
+        .build();
+    associations.create_index(index, None).await
+        .map_err(|error| format!("live timing association index recovery failed: {error}"))?;
+    let mut cursor = associations.find(doc! { "lifecycle_status": "active" }, None).await
+        .map_err(|error| format!("active live timing association query failed: {error}"))?;
+    let mut restored = 0usize;
+    while let Some(document) = cursor.try_next().await
+        .map_err(|error| format!("live timing association cursor failed: {error}"))? {
+        let owner = document.get_str("owner_uid").unwrap_or_default().to_owned();
+        let broker = document.get_str("broker_id").unwrap_or_default().to_ascii_lowercase();
+        let account = document.get_str("account_id").unwrap_or_default().to_owned();
+        let position_id = document.get_str("provider_position_id").unwrap_or_default().to_owned();
+        let instrument = document.get_str("instrument_id").unwrap_or_default().to_owned();
+        let pattern = document.get_str("opening_pattern_key").unwrap_or_default().to_owned();
+        let edge = document.get_str("opening_edge_id").unwrap_or_default().to_owned();
+        let model = document.get_str("opening_model_version").unwrap_or_default().to_owned();
+        let direction = document.get_str("side").unwrap_or_default().to_owned();
+        if owner.is_empty() || broker.is_empty() || account.is_empty() || position_id.is_empty()
+            || instrument.is_empty() || pattern.is_empty() || edge.is_empty()
+            || model != crate::adaptive_mechanics::ADAPTIVE_MECHANICS_MODEL_VERSION
+        { continue; }
+        let registered = match state.broker_registry.resolve(&broker) { Ok(value) => value, Err(_) => continue };
+        let adapter = match registered.account_scoped_adapter(&owner,&account,&state.database).await {
+            Ok(Some(value)) => value, Ok(None) => registered, Err(_) => continue,
+        };
+        if adapter.authorize_account(&owner,&account,&state.broker_environment,&state.database).await.is_err() { continue; }
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        let positions = match adapter.open_positions(&owner,&account).await { Ok(value) => value, Err(_) => continue };
+        let position = positions.into_iter().find(|position| position.position_id == position_id
+            && position.instrument_id == instrument
+            && position.validate(&broker,&account).is_ok()
+            && position.observed_at_ms <= now_ms
+            && now_ms.saturating_sub(position.observed_at_ms) <= 5_000
+            && position.stop_loss.is_some());
+        let Some(position) = position else {
+            let _ = associations.update_one(
+                doc! { "_id": document.get_object_id("_id").ok() },
+                doc! { "$set": { "lifecycle_status": "provider_position_unverified", "updated_at_ms": now_ms } },
+                None,
+            ).await;
+            continue;
+        };
+        if position.side != if direction == "buy" { broker_contract::OrderSide::Buy } else { broker_contract::OrderSide::Sell } {
+            continue;
+        }
+        let stop = position.stop_loss.and_then(|value| value.to_f64()).ok_or("confirmed stop conversion failed")?;
+        let key = crate::instrument_workers::InstrumentWorkerKey {
+            owner: owner.clone(), broker: broker.clone(), account: account.clone(), instrument: instrument.clone(),
+        };
+        state.instrument_workers.start_worker(key.clone(), None).await
+            .map_err(|error| format!("worker recovery failed for {owner}/{broker}/{account}/{instrument}: {error}"))?;
+        state.instrument_workers.set_open_trade_timing(&key, crate::adaptive_timing::OpenTradeTiming {
+            trade_id: position_id,
+            opening_pattern_key: pattern,
+            opening_edge_id: edge,
+            opening_model_version: model,
+            direction: if direction == "buy" { 1 } else { -1 },
+            protective_stop_price: stop,
+        }).await?;
+        let _ = associations.update_one(
+            doc! { "_id": document.get_object_id("_id").ok(), "lifecycle_status": "active" },
+            doc! { "$set": {
+                "confirmed_quantity": mongodb::bson::to_bson(&position.quantity).map_err(|error| error.to_string())?,
+                "confirmed_protective_stop": mongodb::bson::to_bson(&position.stop_loss).map_err(|error| error.to_string())?,
+                "provider_observed_at_ms": position.observed_at_ms,
+                "provider_position_snapshot": mongodb::bson::to_document(&position).map_err(|error| error.to_string())?,
+                "last_confirmed_at_ms": now_ms,
+                "updated_at_ms": now_ms,
+            }, "$inc": { "association_revision": 1_i64 } },
+            None,
+        ).await;
+        restored = restored.saturating_add(1);
+    }
+    Ok(restored)
+}
+
 async fn persist_broker_execution_reports(
     database: &mongodb::Database,
     owner_uid: &str,

@@ -2250,6 +2250,9 @@ pub(crate) async fn dispatch_state_paced_order(
         approval_document.insert("adaptive_edge_direction", edge.direction.clone());
         approval_document.insert("adaptive_edge_venue_id", edge.venue_id.clone());
         approval_document.insert("adaptive_edge_eligible_at_ms", edge.eligible_at_ms);
+        approval_document.insert("adaptive_pattern_key", edge.relationship_fingerprint.clone());
+        approval_document.insert("adaptive_model_version", edge.model_version.clone());
+        approval_document.insert("adaptive_instrument_id", submission.order.instrument_id.clone());
     }
     if let Err(error) = approval_collection.insert_one(approval_document, None).await {
         tracing::error!(error=%error, owner_uid=%owner_uid, client_order_id=%submission.order.client_order_id,
