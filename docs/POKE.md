@@ -49,3 +49,21 @@ The complete Poke acceptance path still requires:
 - verified React web, React Native, Tauri, Axum, Drogon and MongoDB integration runs.
 
 A Poke route, UI control or passing compile alone is not completion evidence. Record exact GitHub Actions run and job results in `HANDOFF.md`.
+
+
+## Instrument worker ownership and recovery
+
+Each configured Poke venue/instrument receives a dedicated instrument-worker actor keyed by
+authenticated owner, venue, a virtual `poke:<cycle-id>` account namespace, and instrument.
+This namespace cannot collide with a funded broker account. Starting or resuming Poke
+establishes the MongoDB worker lease; the actor renews its fenced lease heartbeat while the
+server is running, independently of browser/mobile connectivity. Startup recovery restores
+active Poke sessions and reacquires their worker leases before scanner ingestion begins.
+Pausing keeps the server-side lease alive while the Poke ledger stops accepting execution
+events; stopping archives the session and releases only that session's worker leases.
+
+Accepted provider events are also routed to the exact Poke worker. Only provider-native
+trade/tick events advance its tick-count timing stream; book quotes are not fabricated as
+trades. The worker checkpoint stores compact timing/learning state and event watermarks,
+not raw market ticks. Worker lease acquisition, renewal, checkpoint writes, and stop actions
+are owner/session/instrument scoped and protected by fencing generations.
