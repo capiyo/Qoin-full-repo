@@ -622,20 +622,34 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
                             .ok().map(|spec| (spec, spec_updated_at_ms))
                     });
                 let spec_future = async {
-                    if let Some(cached) = cached_spec { Ok(cached) }
-                    else {
-                        adapter.instrument_spec(&owner, &account, &symbol).await
-                            .map(|spec| (spec, observed_now))
+                    if let Some(cached) = cached_spec {
+                        Ok(cached)
+                    } else {
+                        let _permit = crate::scanner_catalogue::acquire_quote_permit(
+                            &state.database, &broker,
+                        ).await.map_err(crate::broker_contract::ContractError::Broker)?;
+                        let result = adapter.instrument_spec(&owner, &account, &symbol).await;
+                        crate::scanner_catalogue::finish_quote_permit(
+                            &state.database, &broker,
+                            result.as_ref().map(|_| ()).map_err(|error| error.to_string()),
+                        ).await;
+                        result.map(|spec| (spec, observed_now))
                     }
                 };
+                let quote_future = async {
+                    let _permit = crate::scanner_catalogue::acquire_quote_permit(
+                        &state.database, &broker,
+                    ).await.map_err(crate::broker_contract::ContractError::Broker)?;
+                    let result = adapter.latest_quote(&owner, &account, &symbol).await;
+                    crate::scanner_catalogue::finish_quote_permit(
+                        &state.database, &broker,
+                        result.as_ref().map(|_| ()).map_err(|error| error.to_string()),
+                    ).await;
+                    result
+                };
                 let provider_result = tokio::time::timeout(
-                    Duration::from_secs(8),
-                    async {
-                        tokio::join!(
-                            spec_future,
-                            adapter.latest_quote(&owner, &account, &symbol)
-                        )
-                    },
+                    Duration::from_secs(30),
+                    async { tokio::join!(spec_future, quote_future) },
                 ).await;
                 let Ok((Ok((spec, spec_updated_at_ms)), Ok(quote))) = provider_result else {
                     let _=crate::scanner_hierarchy::record_account_instrument_scan_result(
