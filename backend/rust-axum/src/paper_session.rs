@@ -444,12 +444,15 @@ mod tests {
         session.pause();
         assert!(session.is_paused());
         assert!(!session.is_active());
-        assert!(session.process_event(&event(1, Some(100.0), Some(100.1)), &decision("buy"), "v1").is_none());
-        assert_eq!(session.snapshot().accounts[0].events, before);
-        session.resume();
-        assert!(session.is_active());
-        assert!(!session.is_paused());
-        assert!(session.process_event(&event(2, Some(100.0), Some(100.1)), &decision("buy"), "v1").is_some());
+        let encoded = serde_json::to_vec(&session).unwrap();
+        let mut restored: PaperSession = serde_json::from_slice(&encoded).unwrap();
+        assert!(restored.is_paused());
+        assert!(restored.process_event(&event(1, Some(100.0), Some(100.1)), &decision("buy"), "v1").is_none());
+        assert_eq!(restored.snapshot().accounts[0].events, before);
+        restored.resume();
+        assert!(restored.is_active());
+        assert!(!restored.is_paused());
+        assert!(restored.process_event(&event(2, Some(100.0), Some(100.1)), &decision("buy"), "v1").is_some());
     }
 
     #[test]
