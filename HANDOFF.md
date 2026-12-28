@@ -572,3 +572,12 @@ and a persisted order-state ledger is superseded by the implementation below:
 - Volume mode requires an explicit finite positive `activity_threshold`; invalid/missing thresholds fail validation before session start. The exact unit and threshold are applied to the instrument actor and persisted in its worker checkpoint.
 - Worker configuration is reconciled even when the local actor already exists; healthy foreign lease owners are not waited on synchronously, and the background reconciler retries after lease expiry.
 - CI status remains pending/queued; no compile or integration pass is claimed from these source changes alone.
+
+
+### Cross-replica Poke recovery and lifecycle fencing
+
+- Background reconciliation now reloads authoritative `paper_sessions` and `operating_cycles` documents, not only local map entries. A replica that did not receive the original start request can discover active sessions and claim their instrument-worker leases after the prior lease expires.
+- Same-generation reconciliation compares monotonic paper event counts, latest accepted event timestamps, and learner checkpoint timestamps. It preserves a locally newer active learner but adopts a newer persisted checkpoint/ledger on failover.
+- Pause/stop lifecycle persistence writes the latest per-instrument learner checkpoints before worker fencing. Resume and pause transitions require the exact current cycle to remain active; a stale replica cannot resurrect a stopped or replaced cycle.
+- New-cycle replacement is now a distinct persistence operation that can replace only an inactive generation. Ordinary pause/resume/stop updates cannot replace a different generation.
+- The Mongo reconciler follows the lifecycle handlers' lock order to avoid applying a pre-transition query result after a concurrent start/pause/stop.
