@@ -4445,14 +4445,21 @@ pub(crate) async fn ingest(
     let mut adaptive_tick_evaluation: Option<serde_json::Value> = None;
     if config.window_ms == crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS {
         let cache_key = format!("{}:{}", event.venue, event.symbol);
-        let cached = s.adaptive_tick_cache.read().ok()
-            .and_then(|cache| cache.get(&cache_key).cloned())
-            .filter(|entry| {
-                event.ts_ms >= entry.cache_loaded_at_ms
-                    && event.ts_ms.saturating_sub(entry.cache_loaded_at_ms)
-                        < crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS
-            });
-        let entry = if let Some(entry) = cached {
+        let cached_entry = s.adaptive_tick_cache.read().ok()
+            .and_then(|cache| cache.get(&cache_key).cloned());
+        let skip_stale_tick = cached_entry.as_ref().is_some_and(|entry| {
+            event.ts_ms <= entry.checkpoint_updated_at_ms
+                || event.ts_ms <= entry.last_tick_event_time_ms
+                || event.ts_ms < entry.cache_loaded_at_ms
+        });
+        let cached = cached_entry.filter(|entry| {
+            event.ts_ms >= entry.cache_loaded_at_ms
+                && event.ts_ms.saturating_sub(entry.cache_loaded_at_ms)
+                    < crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS
+        });
+        let entry = if skip_stale_tick {
+            None
+        } else if let Some(entry) = cached {
             Some(entry)
         } else {
             'bootstrap: {
