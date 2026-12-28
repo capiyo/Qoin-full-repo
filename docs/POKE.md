@@ -146,3 +146,10 @@ Volume mode requires a finite positive `activity_threshold`, and configuration f
 closed without it. The selected unit and threshold are passed into the exact worker actor
 at lease acquisition and persisted in its checkpoint. Recovery must match the configured
 timing scope, avoiding a fixed timing assumption across all venues/instruments.
+
+
+Each persisted Poke decision is materialized from that account's own adaptive vector,
+feature values, schema fingerprint, and decision vector. It does not copy Live directional
+features or directional rejections. Only the shared hard spread-presence, spread-width,
+and spread-freshness gates are reused; missing or stale spread evidence still blocks a
+simulated order.
