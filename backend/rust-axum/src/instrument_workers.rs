@@ -709,7 +709,7 @@ impl InstrumentWorkerSupervisor {
         let Some(cycle_id) = key.account.strip_prefix("poke:") else { return Ok(false); };
         let session = database.collection::<Document>("paper_sessions").find_one(
             doc! {"owner_uid": &key.owner, "session_key": "active",
-                "cycle_id": cycle_id, "active": true, "paused": false},
+                "cycle_id": cycle_id, "active": true, "paused": {"$ne": true}},
             None,
         ).await.map_err(|error| format!("Poke session authority lookup failed: {error}"))?;
         Ok(session.is_some())
