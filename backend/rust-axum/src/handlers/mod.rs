@@ -14410,14 +14410,7 @@ pub(crate) async fn start_instrument_poke(
         ||venue.contains('.')||venue.contains('$') {
         return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"a valid exact symbol and canonical venue are required"})));
     }
-    if let Err(error) = s.paper_sessions.create_index(
-        mongodb::IndexModel::builder().keys(doc! {"owner_uid":1,"session_key":1})
-            .options(mongodb::options::IndexOptions::builder().unique(true)
-                .name(Some("uq_paper_session_owner_key".to_owned())).build()).build(), None,
-    ).await {
-        tracing::error!(%error,"instrument Poke uniqueness index unavailable");
-        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"instrument Poke lifecycle coordination unavailable"})));
-    }
+    // The startup paper_sessions owner/session_key unique index also fences card starts.
     let (key,session_key)=card_poke_identity(&owner,&venue,&symbol);
     let existing=match s.paper_sessions.find_one(doc!{"owner_uid":&owner,"session_key":&session_key},None).await {
         Ok(value)=>value,Err(error)=>{tracing::error!(%error,"instrument Poke generation lookup failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"instrument Poke state unavailable"})));}
