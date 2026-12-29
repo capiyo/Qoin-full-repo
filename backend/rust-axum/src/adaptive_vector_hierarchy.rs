@@ -420,6 +420,19 @@ mod tests {
         assert!(snap.all_layer_relationships.iter().all(|row| row.len() == 6));
         assert_eq!(snap.all_layer_relationships[0][0], 0.0);
     }
+    #[test] fn feeder_weights_train_only_from_matching_matured_edge() {
+        let schema=schema();
+        let mut learner=HierarchicalVectorLearner::new(&schema).unwrap();
+        let values=BTreeMap::from([("ewma".to_owned(),0.9),("atr".to_owned(),0.8)]);
+        learner.queue_edge_outcome("edge-1",100,values).unwrap();
+        assert!(learner.mature_edge_outcome(&schema,"edge-1",100,99,0.8).is_err());
+        assert_eq!(learner.feeder_outcome_counts.get("ewma").copied().unwrap_or(0),0);
+        assert!(!learner.mature_edge_outcome(&schema,"edge-other",100,200,0.8).unwrap());
+        assert!(learner.mature_edge_outcome(&schema,"edge-1",100,200,0.8).unwrap());
+        assert_eq!(learner.feeder_outcome_counts.get("ewma"),Some(&1));
+        assert_eq!(learner.feeder_outcome_counts.get("atr"),Some(&1));
+        assert!(learner.pending_outcomes.is_empty());
+    }
     #[test] fn checkpoints_preserve_hierarchical_learning() {
         let s=schema(); let l=HierarchicalVectorLearner::new(&s).unwrap();
         let bytes=l.checkpoint().unwrap(); let restored=HierarchicalVectorLearner::restore(&s,&bytes).unwrap();
