@@ -129,7 +129,8 @@ function validAccount(account: QoinPaperAccountConfig): boolean {
     && optionalStops.every(value => value == null || (Number.isFinite(value) && value > 0 && value <= 10_000))
     && (account.execution_latency_ms == null || (Number.isInteger(account.execution_latency_ms) && account.execution_latency_ms >= 0 && account.execution_latency_ms <= 60_000))
     && (account.max_order_age_ms == null || (Number.isInteger(account.max_order_age_ms) && account.max_order_age_ms >= 1_000 && account.max_order_age_ms <= 86_400_000))
-    && (account.activity_threshold == null || (Number.isFinite(account.activity_threshold) && account.activity_threshold > 0));
+    && (account.activity_threshold == null || (Number.isFinite(account.activity_threshold) && account.activity_threshold > 0))
+    && ((account.activity_unit ?? "ticks") !== "volume" || (account.activity_threshold != null && Number.isFinite(account.activity_threshold) && account.activity_threshold > 0));
 }
 
 export default function PokeScreen({ onAuthRequested, initialInstrument }: Props) {
