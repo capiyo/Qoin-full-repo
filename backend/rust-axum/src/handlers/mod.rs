@@ -14910,11 +14910,20 @@ pub(crate) async fn stop_instrument_poke(State(s):State<AppState>,headers:Header
         doc! {"session_key":{"$regex":"^scanner:"},"active":true,"owner_uid":{"$type":"string"}},
         None,
     ).await.map_err(|e| format!("scanner paper retirement query failed: {e}"))?;
+    let mut authoritative_cache_keys = std::collections::HashSet::new();
     while let Some(mut document) = active_cursor.try_next().await.map_err(|e| e.to_string())? {
         let owner = document.get_str("owner_uid").unwrap_or_default().to_owned();
         let session_key = document.get_str("session_key").unwrap_or_default().to_owned();
         let instrument = session_key.trim_start_matches("scanner:").to_owned();
-        if eligible_instruments.contains(&instrument) { continue; }
+        let suffix = session_key.trim_start_matches("scanner:");
+        let mut identity_parts = suffix.splitn(2, ':');
+        let venue = identity_parts.next().unwrap_or_default();
+        let symbol = identity_parts.next().unwrap_or_default();
+        let cache_key = format!("{owner}|{venue}|{symbol}");
+        if eligible_instruments.contains(&instrument) {
+            authoritative_cache_keys.insert(cache_key);
+            continue;
+        }
         document.remove("_id"); document.remove("owner_uid"); document.remove("session_key");
         let mut paper: PaperSession = mongodb::bson::from_document(document)
             .map_err(|e| format!("scanner paper retirement decode failed: {e}"))?;
@@ -14929,13 +14938,10 @@ pub(crate) async fn stop_instrument_poke(State(s):State<AppState>,headers:Header
         ).await.map_err(|e| format!("scanner paper retirement persistence failed: {e}"))?;
         if result.matched_count == 1 {
             stop_poke_worker_leases(s, &owner, cycle_id.as_deref()).await?;
-            let suffix = session_key.trim_start_matches("scanner:");
-            let mut parts = suffix.splitn(2, ':');
-            let venue = parts.next().unwrap_or_default();
-            let symbol = parts.next().unwrap_or_default();
-            s.scanner_paper_sessions.lock().await.remove(&format!("{owner}|{venue}|{symbol}"));
+            s.scanner_paper_sessions.lock().await.remove(&cache_key);
         }
     }
+    s.scanner_paper_sessions.lock().await.retain(|key, _| authoritative_cache_keys.contains(key));
     Ok(created)
 }
 
