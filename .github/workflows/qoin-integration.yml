@@ -227,6 +227,8 @@ jobs:
           poke_unauthenticated_status=$(curl -sS -o /tmp/poke-unauthorized.json -w '%{http_code}' http://127.0.0.1:8080/api/v1/poke)
           test "$poke_unauthenticated_status" = "401"
           curl -fsS -X PUT http://127.0.0.1:8080/api/v1/poke/config -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data "$POKE_CONFIG" >/tmp/poke-config-owner-a.json
+          curl -fsS http://127.0.0.1:8080/api/v1/poke/config -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-config-roundtrip.json
+          jq -e '.config.minimum_observations == 1 and .config.minimum_signal_evaluations == 1 and .config.session_minutes == 0 and .config.mode == "paper"' /tmp/poke-config-roundtrip.json
           curl -fsS -X PUT http://127.0.0.1:8080/api/v1/poke/config -H 'content-type: application/json' -H "authorization: Bearer $OTHER_BACKTEST_AUTH_TOKEN" --data "$POKE_CONFIG" >/tmp/poke-config-owner-b.json
           # An authenticated first-time owner must receive an idle session
           # snapshot rather than a 404, allowing both clients to hydrate config.
