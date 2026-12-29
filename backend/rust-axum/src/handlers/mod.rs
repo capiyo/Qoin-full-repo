@@ -9248,6 +9248,12 @@ pub(crate) async fn ingest(
                 }
             }
         }
+        if let Err(error) = process_card_poke_market_event(&s, &event, signal, &owned_worker_keys).await {
+            tracing::error!(error=%error, venue=%event.venue, symbol=%event.symbol, "instrument-card Poke event checkpoint failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"instrument-card Poke event checkpoint failed","retryable":true,"checkpoint_persisted":checkpoint_persisted
+            })));
+        }
     }
 
     // Publish staged Poke state only after MongoDB has accepted the event
@@ -14119,6 +14125,47 @@ fn card_poke_quote_currency(symbol: &str) -> String {
     }
     "USD".to_owned()
 }
+
+async fn process_card_poke_market_event(
+    s: &AppState, event: &MarketEvent, signal: &Signal,
+    owned_worker_keys: &HashSet<crate::instrument_workers::InstrumentWorkerKey>,
+) -> Result<(), String> {
+    let matching = {
+        let sessions = s.card_poke_sessions.lock().await;
+        sessions.iter().filter_map(|(key, paper)| {
+            if !paper.is_active() || paper.is_paused() { return None; }
+            let owner = key.split('|').next()?.to_owned();
+            let workers = paper.instrument_worker_keys(&owner);
+            workers.iter().any(|worker| worker.broker.eq_ignore_ascii_case(&event.venue)
+                && worker.instrument.eq_ignore_ascii_case(&event.symbol)
+                && owned_worker_keys.contains(worker))
+                .then(|| (key.clone(), owner, paper.clone()))
+        }).collect::<Vec<_>>()
+    };
+    for (key, owner, mut paper) in matching {
+        let Some((decision, trade)) = paper.process_event(
+            event, signal, &s.signal_strategy_version,
+        ) else { continue; };
+        persist_poke_decision_once(s, &owner, &decision).await?;
+        if let Some(trade) = trade.as_ref() {
+            persist_poke_trade_once(s, &owner, trade).await?;
+        }
+        let suffix = key.splitn(2, '|').nth(1).unwrap_or_default();
+        let mut parts = suffix.splitn(2, '|');
+        let venue = parts.next().unwrap_or_default();
+        let symbol = parts.next().unwrap_or_default();
+        let session_key = format!("card:{venue}:{symbol}");
+        persist_card_poke_session(s, &owner, &session_key, &paper).await?;
+        let mut sessions = s.card_poke_sessions.lock().await;
+        if let Some(current) = sessions.get(&key) {
+            if current.cycle_id_owned() != paper.cycle_id_owned()
+                || current.persisted_state_is_newer_than(&paper) { continue; }
+        }
+        sessions.insert(key, paper);
+    }
+    Ok(())
+}
+
 async fn persist_card_poke_session(
     s: &AppState, owner_uid: &str, session_key: &str, session: &PaperSession,
 ) -> Result<(), String> {
