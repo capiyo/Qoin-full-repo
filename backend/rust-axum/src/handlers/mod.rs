@@ -13362,6 +13362,50 @@ mod broker_execution_pnl_audit_tests {
     use super::*;
 
     #[test]
+    fn opening_fill_position_correlation_requires_one_explicit_native_id_on_every_fill() {
+        let report = |execution_id: &str, native_id: Option<&str>, cumulative: i64| {
+            broker_contract::BrokerExecutionReport {
+                broker_id: "alpaca".into(),
+                account_id: "account-1".into(),
+                broker_order_id: "order-1".into(),
+                execution_id: execution_id.into(),
+                cumulative_quantity: rust_decimal::Decimal::from(cumulative),
+                last_fill_quantity: rust_decimal::Decimal::ONE,
+                last_fill_price: rust_decimal::Decimal::from(100),
+                fee_amount: None,
+                fee_currency: None,
+                realized_pnl: None,
+                provider_position_id: native_id.map(str::to_owned),
+                event_time_ms: 1_700_000_000_000 + cumulative,
+            }
+        };
+
+        let linked = vec![
+            report("fill-1", Some("native-position-1"), 1),
+            report("fill-2", Some("native-position-1"), 2),
+        ];
+        assert_eq!(
+            exact_provider_position_id_for_reports(&linked),
+            Some("native-position-1"),
+        );
+
+        let mixed_native_ids = vec![
+            report("fill-1", Some("native-position-1"), 1),
+            report("fill-2", Some("native-position-2"), 2),
+        ];
+        assert_eq!(exact_provider_position_id_for_reports(&mixed_native_ids), None);
+
+        let partially_unlinked = vec![
+            report("fill-1", Some("native-position-1"), 1),
+            report("fill-2", None, 2),
+        ];
+        assert_eq!(exact_provider_position_id_for_reports(&partially_unlinked), None);
+
+        let blank_native_id = vec![report("fill-1", Some("  "), 1)];
+        assert_eq!(exact_provider_position_id_for_reports(&blank_native_id), None);
+    }
+
+    #[test]
     fn realized_pnl_is_part_of_durable_execution_event_identity() {
         let mut report = broker_contract::BrokerExecutionReport {
             broker_id: "binance_usdm".into(),
