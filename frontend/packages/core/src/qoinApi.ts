@@ -2009,6 +2009,23 @@ export function pauseQoinPoke(): Promise<QoinOperatingCycleSnapshot> {
 export function resumeQoinPoke(): Promise<QoinOperatingCycleSnapshot> {
   return authenticatedQoinRequest("/api/v1/poke/resume", { method: "POST", body: JSON.stringify({}) });
 }
+export type QoinInstrumentPokeSnapshot = { session_id: string; symbol: string; venue: string; active: boolean; paused: boolean; cycle_id: string | null; account: QoinPaperAccountSnapshot | null; note: string };
+export function getQoinInstrumentPoke(symbol: string, venue: string): Promise<QoinInstrumentPokeSnapshot> {
+  const query = new URLSearchParams({ symbol, venue });
+  return authenticatedQoinRequest("/api/v1/poke/instrument?" + query.toString());
+}
+export function startQoinInstrumentPoke(symbol: string, venue: string): Promise<QoinInstrumentPokeSnapshot> {
+  return authenticatedQoinRequest("/api/v1/poke/instrument/start", { method: "POST", body: JSON.stringify({ symbol, venue }) });
+}
+export function pauseQoinInstrumentPoke(symbol: string, venue: string): Promise<QoinInstrumentPokeSnapshot> {
+  return authenticatedQoinRequest("/api/v1/poke/instrument/pause", { method: "POST", body: JSON.stringify({ symbol, venue }) });
+}
+export function resumeQoinInstrumentPoke(symbol: string, venue: string): Promise<QoinInstrumentPokeSnapshot> {
+  return authenticatedQoinRequest("/api/v1/poke/instrument/resume", { method: "POST", body: JSON.stringify({ symbol, venue }) });
+}
+export function stopQoinInstrumentPoke(symbol: string, venue: string): Promise<QoinInstrumentPokeSnapshot> {
+  return authenticatedQoinRequest("/api/v1/poke/instrument/stop", { method: "POST", body: JSON.stringify({ symbol, venue }) });
+}
 export function stopQoinPoke(): Promise<QoinOperatingCycleSnapshot> {
   return authenticatedQoinRequest("/api/v1/poke/stop", { method: "POST", body: JSON.stringify({}) });
 }
