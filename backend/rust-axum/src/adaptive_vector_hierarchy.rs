@@ -17,7 +17,7 @@ pub struct Normalization {
 impl Normalization {
     pub fn apply(&self, raw: f64) -> Option<f64> {
         if !raw.is_finite() || !self.center.is_finite() || !self.scale.is_finite()
-            || self.scale <= 0.0 || !matches!(self.polarity, 1.0 | -1.0) { return None; }
+            || self.scale <= 0.0 || !(self.polarity == 1.0 || self.polarity == -1.0) { return None; }
         let z = ((raw - self.center) / self.scale).clamp(-20.0, 20.0) * self.polarity;
         Some((0.5 + 0.5 * (z.tanh())).clamp(0.0, 1.0))
     }
@@ -63,7 +63,7 @@ impl HierarchicalVectorSchema {
                     || !feeder_keys.insert(f.key.as_str()) || !f.prior_influence.is_finite()
                     || f.prior_influence < 0.0 || f.normalization.scale <= 0.0
                     || !f.normalization.center.is_finite() || !f.normalization.scale.is_finite()
-                    || !matches!(f.normalization.polarity, 1.0 | -1.0) {
+                    || !(f.normalization.polarity == 1.0 || f.normalization.polarity == -1.0) {
                     return Err(format!("invalid or duplicate feeder: {}", f.key));
                 }
             }
