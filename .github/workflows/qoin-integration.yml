@@ -257,6 +257,66 @@ jobs:
           jq -e '.a_stopped == true and .b_stopped == true and .a_lease_stopped == true and .b_lease_stopped == true' /tmp/poke-stop-isolation.json
           echo "Poke Mongo worker lease, owner isolation, provider event, pause/resume fencing and stop lifecycle passed."
 
+          # Exercise ten separately authenticated Poke owners against the same
+          # Axum/MongoDB deployment. Each owner receives a distinct Firebase-
+          # compatible test identity, session, virtual account and worker lease.
+          make_poke_token() {
+            EMAIL="$1" node <<'NODE'
+          const crypto = require("node:crypto");
+          const email = process.env.EMAIL;
+          const now = Math.floor(Date.now() / 1000);
+          const b64 = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+          const header = b64({ alg: "HS256", typ: "JWT" });
+          const payload = b64({
+            sub: "qoin_" + crypto.createHash("sha256").update(email).digest("hex"),
+            email, iat: now, exp: now + 3600
+          });
+          const signature = crypto.createHmac("sha256", process.env.QOIN_AUTH_SECRET)
+            .update(header + "." + payload).digest("base64url");
+          process.stdout.write(header + "." + payload + "." + signature);
+          NODE
+          }
+          POKE_TEN_OWNER_UIDS_JS="["
+          POKE_TEN_CYCLES_JS="["
+          for index in $(seq 1 10); do
+            email="qoin-ci-poke-owner-${index}@example.invalid"
+            token="$(make_poke_token "$email")"
+            echo "::add-mask::$token"
+            owner_uid="qoin_$(printf '%s' "$email" | sha256sum | cut -d' ' -f1)"
+            curl -fsS -X PUT http://127.0.0.1:8081/internal/poke/config \
+              -H 'content-type: application/json' -H "authorization: Bearer $token" \
+              --data "$POKE_CONFIG" >/tmp/poke-ten-config-${index}.json
+            curl -fsS -X POST http://127.0.0.1:8081/internal/poke/start \
+              -H "authorization: Bearer $token" >/tmp/poke-ten-start-${index}.json
+            curl -fsS http://127.0.0.1:8081/internal/poke \
+              -H "authorization: Bearer $token" >/tmp/poke-ten-session-${index}.json
+            cycle_id="$(jq -er '.cycle_id' /tmp/poke-ten-session-${index}.json)"
+            jq -e --arg cycle "$cycle_id" '.active == true and .paused == false and .live_execution_enabled == false and .cycle_id == $cycle and (.accounts | length) == 1' /tmp/poke-ten-session-${index}.json
+            POKE_TEN_OWNER_UIDS_JS+="'${owner_uid}',"
+            POKE_TEN_CYCLES_JS+="'${cycle_id}',"
+          done
+          POKE_TEN_OWNER_UIDS_JS="${POKE_TEN_OWNER_UIDS_JS%,}]"
+          POKE_TEN_CYCLES_JS="${POKE_TEN_CYCLES_JS%,}]"
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const owners=$POKE_TEN_OWNER_UIDS_JS; const cycles=$POKE_TEN_CYCLES_JS; const sessions=db.paper_sessions.find({owner_uid:{\$in:owners},session_key:'active',active:true}).toArray(); const leases=db.instrument_worker_leases.find({owner_uid:{\$in:owners},account_id:{\$in:cycles.map(id=>'poke:'+id)},broker_id:'ci-poke',instrument_id:'BTCUSDT',session_active:true,fencing_generation:{\$gt:0}}).toArray(); print(EJSON.stringify({owners:owners.length,activeSessions:sessions.length,activeLeases:leases.length,uniqueSessionOwners:new Set(sessions.map(item=>item.owner_uid)).size,uniqueLeaseOwners:new Set(leases.map(item=>item.owner_uid)).size}));" >/tmp/poke-ten-owner-isolation.json
+          jq -e '.owners == 10 and .activeSessions == 10 and .activeLeases == 10 and .uniqueSessionOwners == 10 and .uniqueLeaseOwners == 10' /tmp/poke-ten-owner-isolation.json
+          POKE_TEN_EVENT_TS=$(date +%s%3N)
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events \
+            -H 'content-type: application/json' \
+            -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' \
+            --data "{\\"event_id\\":\\"poke-ten-owner-$POKE_TEN_EVENT_TS\\",\\"venue\\":\\"ci-poke\\",\\"symbol\\":\\"BTCUSDT\\",\\"event_type\\":\\"book\\",\\"ts_ms\\":$POKE_TEN_EVENT_TS,\\"bid\\":100,\\"ask\\":100.01,\\"bid_size\\":10,\\"ask_size\\":10}" >/tmp/poke-ten-owner-event.json
+          jq -e '.status == "accepted" and .event_persisted == true' /tmp/poke-ten-owner-event.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const owners=$POKE_TEN_OWNER_UIDS_JS; const rows=db.paper_sessions.find({owner_uid:{\$in:owners},session_key:'active'}).toArray(); print(EJSON.stringify({owners:rows.length,processed:rows.filter(item=>(item.accounts?.['ci-poke::BTCUSDT']?.events??0)===1).length}));" >/tmp/poke-ten-owner-events.json
+          jq -e '.owners == 10 and .processed == 10' /tmp/poke-ten-owner-events.json
+          for index in $(seq 1 10); do
+            email="qoin-ci-poke-owner-${index}@example.invalid"
+            token="$(make_poke_token "$email")"
+            curl -fsS -X POST http://127.0.0.1:8081/internal/poke/stop \
+              -H "authorization: Bearer $token" >/tmp/poke-ten-stop-${index}.json
+          done
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const owners=$POKE_TEN_OWNER_UIDS_JS; const sessions=db.paper_sessions.find({owner_uid:{\$in:owners},session_key:'active',active:false}).toArray(); const leases=db.instrument_worker_leases.find({owner_uid:{\$in:owners},account_id:{\$in:$POKE_TEN_CYCLES_JS.map(id=>'poke:'+id)},broker_id:'ci-poke',instrument_id:'BTCUSDT',session_active:false}).toArray(); print(EJSON.stringify({stoppedSessions:sessions.length,stoppedLeases:leases.length}));" >/tmp/poke-ten-owner-stopped.json
+          jq -e '.stoppedSessions == 10 and .stoppedLeases == 10' /tmp/poke-ten-owner-stopped.json
+          echo "Poke ten-user authenticated session, worker-lease, event-isolation and stop lifecycle passed."
+
           # Leave one fresh Poke cycle active across the workflow's Axum restart.
           curl -fsS -X PUT http://127.0.0.1:8081/internal/poke/config -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data "$POKE_CONFIG" >/tmp/poke-failover-config.json
           curl -fsS -X POST http://127.0.0.1:8081/internal/poke/start -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-failover-start.json
