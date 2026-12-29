@@ -2967,7 +2967,14 @@ fn live_timing_absent_position_can_complete(operation: Option<&Document>) -> boo
 fn live_timing_residual_retry_is_safe(operation: Option<&Document>, position_still_open: bool) -> bool {
     position_still_open && live_timing_close_operation_is_settled(operation)
 }
-\nfn live_timing_close_operation_allows_fresh_retry(operation: Option<&Document>) -> bool {
+\nfn live_timing_prior_close_blocks_new_dispatch(operation: Option<&Document>) -> bool {
+    operation.is_some_and(|operation|
+        !live_timing_close_operation_is_settled(Some(operation))
+            && !live_timing_close_operation_allows_fresh_retry(Some(operation))
+    )
+}
+
+fn live_timing_close_operation_allows_fresh_retry(operation: Option<&Document>) -> bool {
     // No ledger row means the close handler failed before durable reservation,
     // so it could not have sent a provider request. A persisted operation is
     // retryable only for states that prove no close remains in flight.
@@ -3720,13 +3727,9 @@ pub(crate) async fn process_live_timing_exit_associations(
                 "owner_uid": &owner, "broker_id": &broker, "account_id": &account,
                 "position_id": &position_id, "operation": "position_close",
                 "idempotency_key": { "$ne": &idempotency_key },
-                // These statuses prove no provider close remains in flight:
-                // settled/rejected are terminal; accounting_snapshot_unavailable
-                // is persisted before provider dispatch and is safe to retry.
-                "status": { "$nin": ["settled", "rejected", "accounting_snapshot_unavailable"] },
             }, None).await
             .map_err(|error| format!("Live timing prior close-operation lookup failed: {error}"))?;
-        if unresolved_close.is_some() {
+        if live_timing_prior_close_blocks_new_dispatch(unresolved_close.as_ref()) {
             instructions.update_one(
                 instruction_filter.clone(),
                 doc! { "$set": {
@@ -13421,6 +13424,27 @@ mod confirmed_live_timing_association_tests {
             live_timing_close_http_outcome(StatusCode::FORBIDDEN),
             ("reconciliation_required", None),
         );
+    }
+
+    #[test]
+    fn prior_close_blocks_new_dispatch_until_settled_or_proven_not_sent() {
+        let pending = doc! { "status":"accepted" };
+        let unknown = doc! { "status":"unknown" };
+        let incomplete = doc! { "status":"incomplete", "accounting_status":"pending" };
+        let rejected = doc! { "status":"rejected" };
+        let pre_dispatch = doc! { "status":"accounting_snapshot_unavailable" };
+        let settled = doc! {
+            "status":"settled", "reconciliation_status":"settled",
+            "accounting_status":"settled",
+            "execution_reconciliation":{"accounting_status":"settled"}
+        };
+        assert!(!live_timing_prior_close_blocks_new_dispatch(None));
+        assert!(live_timing_prior_close_blocks_new_dispatch(Some(&pending)));
+        assert!(live_timing_prior_close_blocks_new_dispatch(Some(&unknown)));
+        assert!(live_timing_prior_close_blocks_new_dispatch(Some(&incomplete)));
+        assert!(!live_timing_prior_close_blocks_new_dispatch(Some(&rejected)));
+        assert!(!live_timing_prior_close_blocks_new_dispatch(Some(&pre_dispatch)));
+        assert!(!live_timing_prior_close_blocks_new_dispatch(Some(&settled)));
     }
 
     #[test]
