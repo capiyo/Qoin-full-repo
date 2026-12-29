@@ -668,8 +668,8 @@ function validPokeAccount(account: QoinPaperAccountConfig): boolean {
 }
 
 export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }: { authenticated: boolean; accountKey: string; onRequireAuth: () => void }) {
-  const [observation, setObservation] = useState("5");
-  const [evaluation, setEvaluation] = useState("15");
+  const [minimumObservations, setMinimumObservations] = useState("30");
+  const [minimumSignalEvaluations, setMinimumSignalEvaluations] = useState("8");
   const [session, setSession] = useState("0");
   const [accounts, setAccounts] = useState<QoinPaperAccountConfig[]>([createDefaultPokeAccount()]);
   const [selectedAccountIndex, setSelectedAccountIndex] = useState(0);
@@ -686,16 +686,16 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
   const locked = Boolean(cycle?.active || cycle?.paused);
   const form = accounts[selectedAccountIndex] ?? accounts[0] ?? createDefaultPokeAccount();
   const normalizedAccounts = useMemo(() => accounts.map(normalizePokeAccount), [accounts]);
-  const durations = [Number(observation), Number(evaluation), Number(session)];
-  const valid = durations.every(Number.isInteger) && durations[0] >= 1 && durations[0] <= 120
-    && durations[1] >= 1 && durations[1] <= 720 && durations[2] >= 0 && durations[2] <= 1440
+  const durations = [Number(minimumObservations), Number(minimumSignalEvaluations), Number(session)];
+  const valid = durations.every(Number.isInteger) && durations[0] >= 1 && durations[0] <= 1_000_000
+    && durations[1] >= 1 && durations[1] <= 1_000_000 && durations[2] >= 0 && durations[2] <= 1440
     && normalizedAccounts.length > 0
     && new Set(normalizedAccounts.map(item => `${item.venue}:${item.symbol}`)).size === normalizedAccounts.length
     && normalizedAccounts.every(validPokeAccount);
 
   const hydrate = useCallback((snapshot: QoinOperatingCycleSnapshot) => {
-    setObservation(String(snapshot.config.observation_minutes));
-    setEvaluation(String(snapshot.config.weight_evaluation_minutes));
+    setMinimumObservations(String(snapshot.config.minimum_observations));
+    setMinimumSignalEvaluations(String(snapshot.config.minimum_signal_evaluations));
     setSession(String(snapshot.config.session_minutes));
     const saved = snapshot.config.paper_accounts;
     setAccounts(saved.length ? saved.map(item => ({ ...createDefaultPokeAccount(), ...item })) : [createDefaultPokeAccount()]);
@@ -787,8 +787,8 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
     setBusy(true); setStatus("");
     try {
       const config: QoinOperatingCycleConfig = {
-        observation_minutes: Number(observation),
-        weight_evaluation_minutes: Number(evaluation),
+        minimum_observations: Number(minimumObservations),
+        minimum_signal_evaluations: Number(minimumSignalEvaluations),
         session_minutes: Number(session),
         mode: "paper",
         paper_accounts: normalizedAccounts,
@@ -814,8 +814,8 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
     <div className="coverage-heading"><div><p className="eyebrow">RESEARCH OPERATIONS</p><h3>Poke</h3><p>Live market observations and isolated simulated execution across configured instruments.</p></div><span className="coverage-status">{cycle?.phase?.replaceAll("_"," ").toUpperCase() || "NOT LOADED"}</span></div>
     {!authenticated ? <div className="empty-state"><p>Sign in to configure and monitor your private Poke session.</p><button className="primary-button" onClick={onRequireAuth}>Sign in</button></div> : <>
       <div className="poke-config-controls">
-        <label>Observation (minutes)<input type="number" min="1" max="120" value={observation} onChange={e=>setObservation(e.target.value)} disabled={locked} /></label>
-        <label>Weight evaluation (minutes)<input type="number" min="1" max="720" value={evaluation} onChange={e=>setEvaluation(e.target.value)} disabled={locked} /></label>
+        <label>Minimum market observations<input type="number" min="1" max="1000000" value={minimumObservations} onChange={e=>setMinimumObservations(e.target.value)} disabled={locked} /></label>
+        <label>Minimum signal evaluations<input type="number" min="1" max="1000000" value={minimumSignalEvaluations} onChange={e=>setMinimumSignalEvaluations(e.target.value)} disabled={locked} /></label>
         <label>Session cap (minutes; 0 = continuous)<input type="number" min="0" max="1440" value={session} onChange={e=>setSession(e.target.value)} disabled={locked} /></label>
       </div>
       <div className="poke-account-tabs" role="tablist" aria-label="Poke instruments">
