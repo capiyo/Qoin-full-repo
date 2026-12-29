@@ -1350,6 +1350,32 @@ mod tests {
         assert_eq!(restored.instrument_worker_keys("owner-a"), vec![first_key]);
     }
     #[test]
+    fn partial_order_remains_partial_when_later_market_data_is_missing() {
+        let mut account = PaperAccount::new(config());
+        account.record_order(PaperOrderLifecycle {
+            order_id: "poke-order-1".into(), side: "buy".into(),
+            status: "partially_filled".into(), created_at_ms: 1_000, updated_at_ms: 1_100,
+            requested_quantity: Some(10.0), filled_quantity: Some(4.0),
+            remaining_quantity: Some(6.0), average_fill_price: Some(100.0),
+            fees_paid: 0.4, reject_reason: None,
+        });
+        account.record_order(PaperOrderLifecycle {
+            order_id: "poke-order-1".into(), side: "buy".into(),
+            status: "pending_market_data".into(), created_at_ms: 1_000, updated_at_ms: 1_200,
+            requested_quantity: Some(6.0), filled_quantity: None,
+            remaining_quantity: Some(6.0), average_fill_price: None,
+            fees_paid: 0.0, reject_reason: None,
+        });
+        let order = account.latest_order.unwrap();
+        assert_eq!(order.status, "partially_filled");
+        assert_eq!(order.requested_quantity, Some(10.0));
+        assert_eq!(order.filled_quantity, Some(4.0));
+        assert_eq!(order.remaining_quantity, Some(6.0));
+        assert_eq!(order.average_fill_price, Some(100.0));
+        assert_eq!(order.fees_paid, 0.4);
+    }
+
+    #[test]
     fn exact_poke_adaptive_decision_survives_restore_for_event_retry() {
         let mut session = PaperSession::start("cycle-decision-retry".into(), &[config()]).unwrap();
         let expected = adaptive_decision("BTCUSDT", "venue-a", "buy");
