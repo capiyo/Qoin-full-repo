@@ -1071,6 +1071,33 @@ pub(crate) async fn global_scanner_status(
     let root=db.collection::<Document>("global_market_scanners")
         .find_one(doc!{"scanner_id":ROOT_ID},None).await.ok().flatten();
     let root_running=root.as_ref().and_then(|value|value.get_str("lifecycle").ok())==Some("RUNNING");
+    let scanner_paper_instances = scanner_count(&state.database,
+        doc! {"session_key":{"$regex":"^scanner:"},"active":true}).await;
+    let scanner_paper_paused = scanner_count(&state.database,
+        doc! {"session_key":{"$regex":"^scanner:"},"active":true,"paused":true}).await;
+    use futures_util::TryStreamExt;
+    let mut instance_cursor = state.paper_sessions.find(
+        doc! {"session_key":{"$regex":"^scanner:"},"active":true},
+        Some(mongodb::options::FindOptions::builder()
+            .projection(doc! {"session_key":1,"cycle_id":1,"active":1,"paused":1}).limit(100).build())
+    ).await.ok();
+    let mut paper_instances = Vec::new();
+    if let Some(ref mut cursor) = instance_cursor {
+        while let Ok(Some(document)) = cursor.try_next().await {
+            let session_key = document.get_str("session_key").unwrap_or_default();
+            let suffix = session_key.trim_start_matches("scanner:");
+            let mut parts = suffix.splitn(2, ':');
+            let venue = parts.next().unwrap_or_default();
+            let symbol = parts.next().unwrap_or_default();
+            paper_instances.push(serde_json::json!({
+                "venue":venue,"symbol":symbol,
+                "cycle_id":document.get_str("cycle_id").unwrap_or_default(),
+                "active":document.get_bool("active").unwrap_or(false),
+                "paused":document.get_bool("paused").unwrap_or(false),
+                "owner":"global_scanner"
+            }));
+        }
+    }
     axum::Json(serde_json::json!({
         "service":"qoin-global-market-scanner",
         "root_id":ROOT_ID,
@@ -1091,6 +1118,9 @@ pub(crate) async fn global_scanner_status(
         "market_event_freshness_limit_ms":max_market_event_age_ms(),
         "coverage_ratio":if total>0 {fresh as f64/total as f64} else {0.0},
         "account_coverage_ratio":if account_total>0 {account_fresh as f64/account_total as f64} else {0.0},
+        "scanner_paper_instances_active":scanner_paper_instances,
+        "scanner_paper_instances_paused":scanner_paper_paused,
+        "scanner_paper_instances":paper_instances,
         "observed_at_ms":chrono::Utc::now().timestamp_millis()
     }))
 }
