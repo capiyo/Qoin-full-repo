@@ -14268,16 +14268,11 @@ async fn persist_card_poke_session(
     document.insert("owner_uid", owner_uid);
     document.insert("session_key", session_key);
     let cycle_id = document.get("cycle_id").cloned().unwrap_or(mongodb::bson::Bson::Null);
-    let active = document.get_bool("active").unwrap_or(false);
-    let paused = document.get_bool("paused").unwrap_or(false);
     let result = s.paper_sessions.replace_one(
         doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id.clone(),"active":true,"paused":expected_paused},
         document,
         None,
     ).await.map_err(|e| format!("instrument Poke session persistence failed: {e}"))?;
-    if result.matched_count != 1 && !active && !paused {
-        return Ok(());
-    }
     if result.matched_count != 1 {
         return Err("instrument Poke session generation was fenced".to_owned());
     }
