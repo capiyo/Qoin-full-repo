@@ -13673,6 +13673,83 @@ mod confirmed_live_timing_association_tests {
             "status":"pending"
         }, None).await.is_err(),"duplicate timing exits must reuse the durable identity");
 
+        // The same immutable execution ID cannot be counted twice for one
+        // owner/provider/account, while a different account remains isolated.
+        let execution_events = database.collection::<Document>("broker_execution_events");
+        execution_events.create_index(
+            mongodb::IndexModel::builder()
+                .keys(doc!{"owner_uid":1,"broker_id":1,"account_id":1,"execution_id":1})
+                .options(IndexOptions::builder().unique(true)
+                    .name("uq_test_execution_owner_account_identity".to_owned()).build())
+                .build(),
+            None,
+        ).await.unwrap();
+        let execution_identity = doc!{
+            "owner_uid":"owner-a","broker_id":"exness","account_id":"account-a","execution_id":"deal-1"
+        };
+        execution_events.insert_one(execution_identity.clone(),None).await.unwrap();
+        assert!(execution_events.insert_one(execution_identity.clone(),None).await.is_err(),
+            "duplicate execution reports must not be counted twice");
+        execution_events.insert_one(doc!{
+            "owner_uid":"owner-a","broker_id":"exness","account_id":"account-b","execution_id":"deal-1"
+        },None).await.unwrap();
+
+        // Persisted close accounting remains ineligible for a residual retry
+        // while fills, position convergence or settlement are incomplete.
+        let close_operations = database.collection::<Document>("broker_position_operations");
+        let partial_close = doc!{
+            "owner_uid":"owner-a","broker_id":"exness","account_id":"account-a",
+            "position_id":"provider-position-1","operation":"position_close",
+            "idempotency_key":"qoin-close-partial","status":"incomplete",
+            "reconciliation_status":"partial_close_incomplete","accounting_status":"pending",
+            "execution_reconciliation":{
+                "fill_count":1_i64,"filled_quantity":"0.4","requested_quantity":"1.0",
+                "position_converged":true,"accounting_status":"pending"
+            }
+        };
+        close_operations.insert_one(partial_close.clone(),None).await.unwrap();
+        let partial_record = close_operations.find_one(
+            doc!{"idempotency_key":"qoin-close-partial"},None
+        ).await.unwrap().unwrap();
+        assert!(!live_timing_close_operation_is_settled(Some(&partial_record)));
+        assert!(!live_timing_residual_retry_is_safe(Some(&partial_record),true));
+
+        let settlement_failure = doc!{
+            "owner_uid":"owner-a","broker_id":"exness","account_id":"account-a",
+            "position_id":"provider-position-1","operation":"position_close",
+            "idempotency_key":"qoin-close-settlement-failure","status":"incomplete",
+            "reconciliation_status":"accounting_pending","accounting_status":"pending",
+            "execution_reconciliation":{
+                "fill_count":1_i64,"filled_quantity":"1.0","requested_quantity":"1.0",
+                "position_converged":true,"accounting_status":"pending"
+            }
+        };
+        close_operations.insert_one(settlement_failure.clone(),None).await.unwrap();
+        let settlement_failure_record = close_operations.find_one(
+            doc!{"idempotency_key":"qoin-close-settlement-failure"},None
+        ).await.unwrap().unwrap();
+        assert!(!live_timing_close_operation_is_settled(Some(&settlement_failure_record)));
+        assert!(live_timing_prior_close_blocks_new_dispatch(Some(&settlement_failure_record)));
+
+        let settled_residual = doc!{
+            "owner_uid":"owner-a","broker_id":"exness","account_id":"account-a",
+            "position_id":"provider-position-1","operation":"position_close",
+            "idempotency_key":"qoin-close-settled","status":"settled",
+            "reconciliation_status":"settled","accounting_status":"settled",
+            "execution_reconciliation":{
+                "fill_count":1_i64,"filled_quantity":"0.4","requested_quantity":"0.4",
+                "position_converged":true,"accounting_status":"settled",
+                "settlement":{"settlement_id":"durable-test-settlement"}
+            }
+        };
+        close_operations.insert_one(settled_residual.clone(),None).await.unwrap();
+        let settled_record = close_operations.find_one(
+            doc!{"idempotency_key":"qoin-close-settled"},None
+        ).await.unwrap().unwrap();
+        assert!(live_timing_close_operation_is_settled(Some(&settled_record)));
+        assert!(live_timing_residual_retry_is_safe(Some(&settled_record),true));
+        assert!(!live_timing_residual_retry_is_safe(Some(&settled_record),false));
+
         // Simulate a crashed replica: a successor can take over only after the
         // persisted lease expires, preserving the same idempotency key.
         let takeover_at = claim_at + 30_001;
