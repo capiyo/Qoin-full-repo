@@ -603,6 +603,19 @@ int main() {
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyPostJson(req, std::move(cb), "/internal/poke/stop");
     }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/poke/instrument", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        const auto symbol=req->getParameter("symbol"); const auto venue=req->getParameter("venue");
+        proxyGet(req,std::move(cb),"/internal/poke/instrument?symbol="+drogon::utils::urlEncode(symbol)+"&venue="+drogon::utils::urlEncode(venue));
+    }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/poke/instrument/start", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) { proxyPostJson(req,std::move(cb),"/internal/poke/instrument/start"); }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/poke/instrument/pause", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) { proxyPostJson(req,std::move(cb),"/internal/poke/instrument/pause"); }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/poke/instrument/resume", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) { proxyPostJson(req,std::move(cb),"/internal/poke/instrument/resume"); }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/poke/instrument/stop", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) { proxyPostJson(req,std::move(cb),"/internal/poke/instrument/stop"); }, {drogon::Post});
     drogon::app().registerHandler("/api/v1/poke/history", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         std::string path = "/internal/poke/history";
