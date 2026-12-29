@@ -426,6 +426,9 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
               <Metric label="Entries / exits" value={`${selectedAccount.entries} / ${selectedAccount.exits}`} />
               <Metric label="Wins / losses" value={`${selectedAccount.wins} / ${selectedAccount.losses}`} />
               <Metric label="Win rate" value={`${selectedAccount.win_rate_pct.toFixed(1)}%`} />
+              <Metric label="Adaptive edge" value={selectedAccount.adaptive_edge_status ?? "warming up"} />
+              <Metric label="Poke action" value={recordValue(selectedAccount.latest_adaptive_decision ?? {}, "action").toUpperCase()} />
+              <Metric label="Matured outcomes" value={recordValue(selectedAccount.latest_adaptive_decision ?? {}, "directional_outcomes_matured") === "—" ? "0" : recordValue(selectedAccount.latest_adaptive_decision ?? {}, "directional_outcomes_matured")} />
             </View>
             <Text style={styles.accountIdentity}>{selectedAccount.venue} · {selectedAccount.symbol} · {selectedAccount.quote_currency}</Text>
             {selectedAccount.open_position ? (
