@@ -3081,6 +3081,7 @@ pub(crate) async fn process_live_timing_exit_associations(
         let instrument = association.get_str("instrument_id").unwrap_or_default().to_owned();
         let edge_id = association.get_str("opening_edge_id").unwrap_or_default().to_owned();
         let pattern = association.get_str("opening_pattern_key").unwrap_or_default().to_owned();
+        let association_generation = association.get_i64("association_fencing_generation").unwrap_or(0);
         if owner.is_empty() || broker.is_empty() || account.is_empty()
             || position_id.is_empty() || instrument.is_empty()
             || edge_id.is_empty() || pattern.is_empty()
@@ -3175,9 +3176,10 @@ pub(crate) async fn process_live_timing_exit_associations(
                 }
             }
             let lifecycle = if closed_by_timing { "closed_by_timing" } else { "closed_external" };
-            associations.update_one(
+            let association_closed = associations.update_one(
                 doc! { "owner_uid": &owner, "broker_id": &broker, "account_id": &account,
                     "provider_position_id": &position_id, "opening_edge_id": &edge_id,
+                    "association_fencing_generation": association_generation,
                     "lifecycle_status": "active" },
                 doc! { "$set": {
                     "lifecycle_status": lifecycle,
@@ -3188,9 +3190,12 @@ pub(crate) async fn process_live_timing_exit_associations(
                         "provider_inventory_absent_external_or_rejected_close"
                     },
                     "updated_at_ms": inventory_checked_at_ms,
-                }},
+                }, "$inc": { "association_fencing_generation": 1_i64 }},
                 None,
             ).await.map_err(|error| format!("Live absent-position lifecycle persistence failed: {error}"))?;
+            if association_closed.matched_count != 1 {
+                continue;
+            }
             instructions.update_one(
                 instruction_filter.clone(),
                 doc! { "$set": { "status": "completed", "closed_at_ms": inventory_checked_at_ms,
@@ -3219,14 +3224,19 @@ pub(crate) async fn process_live_timing_exit_associations(
             }
         };
         if current_position.instrument_id != instrument || current_position.side != expected_side {
-            associations.update_one(
+            let mismatch_quarantined = associations.update_one(
                 doc! { "owner_uid": &owner, "broker_id": &broker, "account_id": &account,
                     "provider_position_id": &position_id, "opening_edge_id": &edge_id,
+                    "association_fencing_generation": association_generation,
                     "lifecycle_status": "active" },
                 doc! { "$set": { "lifecycle_status": "provider_position_identity_mismatch",
-                    "updated_at_ms": inventory_checked_at_ms } },
+                    "updated_at_ms": inventory_checked_at_ms },
+                    "$inc": { "association_fencing_generation": 1_i64 } },
                 None,
             ).await.map_err(|error| format!("Live position identity mismatch persistence failed: {error}"))?;
+            if mismatch_quarantined.matched_count == 1 {
+                processed = processed.saturating_add(1);
+            }
             continue;
         }
         let Some(stop) = current_position.stop_loss else {
@@ -3268,7 +3278,7 @@ pub(crate) async fn process_live_timing_exit_associations(
         if let Some(change) = quantity_change {
             refreshed_fields.insert("last_provider_quantity_change", change);
         }
-        let expected_fence = association.get_i64("association_fencing_generation").unwrap_or(0);
+        let expected_fence = association_generation;
         let refreshed = associations.update_one(
             doc! { "owner_uid": &owner, "broker_id": &broker, "account_id": &account,
                 "provider_position_id": &position_id, "opening_edge_id": &edge_id,
@@ -3280,6 +3290,7 @@ pub(crate) async fn process_live_timing_exit_associations(
         if refreshed.matched_count != 1 {
             continue;
         }
+        let refreshed_generation = expected_fence.saturating_add(1);
 
         let key = crate::instrument_workers::InstrumentWorkerKey {
             owner: owner.clone(), broker: broker.clone(), account: account.clone(),
@@ -3873,13 +3884,14 @@ pub(crate) async fn process_live_timing_exit_associations(
             associations.update_one(
                 doc! { "owner_uid": &owner, "broker_id": &broker, "account_id": &account,
                     "provider_position_id": &position_id, "opening_edge_id": &edge_id,
-                        "lifecycle_status": "active" },
+                    "association_fencing_generation": refreshed_generation,
+                    "lifecycle_status": "active" },
                 doc! { "$set": {
                     "lifecycle_status": lifecycle_status,
                     "closed_at_ms": attempted_at_ms,
                     "close_observation": "provider_position_absent_before_timing_dispatch",
                     "updated_at_ms": attempted_at_ms,
-                }},
+                }, "$inc": { "association_fencing_generation": 1_i64 }},
                 None,
             ).await.map_err(|error| format!("Live timing association close persistence failed: {error}"))?;
             if let Err(error) = state.instrument_workers.clear_open_trade_timing(&key).await {
