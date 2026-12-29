@@ -296,3 +296,10 @@ Evidence commit: `ea0aa4ba0c0f5d563e32381f7a409ca7c03eaa94`; native asset ID par
 
 
 Alpaca correlation tests assert that the provider order resource ID must exactly match the requested broker order ID before its explicit native `asset_id` is accepted, and that missing asset IDs fail closed (`58f0e4673d60b7d292076c49e0cfadd72b64e302`). The exact-fill native position identity tests also assert every fill must carry the same provider ID (`7947fa4ff9e6e5f34ca8fb3ab93e4f1e247eee79`). CI for the final repository head remains pending; no test pass is claimed.
+
+
+### cTrader native deal correlation — 2026-12-28
+
+The cTrader adapter now calls `ProtoOAOrderDetailsReq/Res` (payloads 2181/2182) for a specific numeric order ID and validates returned account and order identities. It normalizes only positive-volume FILLED/PARTIALLY_FILLED deals, preserving the provider's `dealId`, `orderId`, `positionId`, `filledVolume`, `executionTimestamp` and execution price. Position ID is copied directly from the native deal record. Volume is converted with the selected instrument's verified contract multiplier; cumulative quantities include earlier deals even when a later time window is requested. Missing/mismatched identity, account/order mismatch, invalid status, volume or price fails closed. Tests cover partial fills, cumulative quantity, time-window replay and mismatches.
+
+The cTrader API defines a deal as carrying its unique `dealId` and source `positionId`; order details returns all deals created by the specified order. See <Cite ref="turn362298search0"/> and <Cite ref="turn362298search1"/>. This does not enable cTrader Live entries: `submit_order` remains unsupported until attached protection, durable idempotency and full execution recovery are implemented. Code evidence: `8d1aa1cd0cff3dc0e035606d4795294b2370798d`, `20620cbeae83ed86ded07ddb336a72ac0dde8005`, and `34ddad8c9e7f158143f1d8edb70c4a096cff71ba`.
