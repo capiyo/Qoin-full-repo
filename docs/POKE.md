@@ -15,7 +15,7 @@ Poke controls are available in the web Archive workspace, desktop/Tauri shared w
 
 The public Drogon gateway exposes owner-authenticated endpoints:
 
-- `GET /api/v1/poke` — simulated session snapshot.
+- `GET /api/v1/poke` — simulated session snapshot. For an authenticated owner who has not started Poke yet, this returns a canonical inactive snapshot (HTTP 200, no cycle, no accounts) rather than a 404, so web and mobile can hydrate configuration before the first run.
 - `GET /api/v1/poke/config` and `PUT /api/v1/poke/config` — operating-cycle and simulated account configuration.
 - `POST /api/v1/poke/start`, `pause`, `resume`, `stop` — lifecycle controls.
 - `GET /api/v1/poke/history` — persisted decision and completed-trade history.
