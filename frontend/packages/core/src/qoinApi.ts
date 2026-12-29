@@ -1797,13 +1797,14 @@ export type QoinPaperAccountConfig = {
   activity_unit?: "ticks" | "volume"; activity_threshold?: number | null;
 };
 export type QoinOperatingCycleConfig = {
-  observation_minutes: number; weight_evaluation_minutes: number; session_minutes: number;
+  minimum_observations: number; minimum_signal_evaluations: number; session_minutes: number;
   mode: "research" | "paper"; paper_accounts: QoinPaperAccountConfig[];
 };
 export type QoinOperatingCycleSnapshot = {
   config: QoinOperatingCycleConfig;
   phase: string; active: boolean; paused: boolean; started_at_ms: number | null;
-  elapsed_seconds: number; phase_seconds_remaining: number; observations: number; signal_evaluations: number;
+  elapsed_seconds: number; observations_remaining: number; signal_evaluations_remaining: number;
+  phase_seconds_remaining: number; observations: number; signal_evaluations: number;
   mean_absolute_score: number | null; mean_alignment: number | null;
   mean_feature_values: Record<string, number>; mean_weight_contributions: Record<string, [number, number]>;
   mean_attention: number[][]; buy_signals: number; sell_signals: number; close_signals: number; wait_signals: number;
