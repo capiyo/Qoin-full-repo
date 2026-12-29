@@ -1498,8 +1498,13 @@ pub(crate) async fn get_position_operation(
             let mut reconciliation_status: Option<String>=None;
             let mut reconciliation_error: Option<String>=None;
             let mut execution_reconciliation: Option<Document>=None;
-            if matches!(current_status.as_str(),"dispatching"|"unknown"|"accepted")
-                && matches!(operation_kind.as_str(),"position_close"|"modify_position_protection")
+            if matches!(current_status.as_str(),
+                "dispatching"|"unknown"|"accepted"|"incomplete"|"reconciliation_required"
+                |"still_open"|"partial_close_requires_fill_reconciliation"|"partial_close_incomplete"
+                |"close_fill_exceeds_requested_volume"|"position_closed_but_fill_quantity_mismatch"
+                |"position_quantity_not_converged"|"accounting_pending"|"provider_pending"
+                |"provider_status_unavailable"
+            ) && matches!(operation_kind.as_str(),"position_close"|"modify_position_protection")
             {
                 let broker_id=operation.get_str("broker_id").unwrap_or("").to_owned();
                 let account_id=operation.get_str("account_id").unwrap_or("").to_owned();
