@@ -524,6 +524,18 @@ pub(crate) fn spawn_poke_worker_reconciler(s: AppState) {
                         "Poke worker lease reconciler will retry after the next heartbeat interval");
                 }
             }
+            let card_sessions = s.card_poke_sessions.lock().await.iter()
+                .map(|(key, paper)| (key.clone(), paper.clone())).collect::<Vec<_>>();
+            for (key, paper) in card_sessions {
+                let owner = key.split('|').next().unwrap_or_default();
+                if paper.is_active() && !paper.is_paused() {
+                    if let Err(error) = ensure_poke_worker_leases(&s, owner, &paper).await {
+                        tracing::warn!(error=%error, owner_uid=%owner, cycle_id=?paper.cycle_id_owned(), "instrument-card Poke worker lease reconciliation will retry");
+                    }
+                } else if let Err(error) = stop_poke_worker_leases(&s, owner, paper.cycle_id_owned().as_deref()).await {
+                    tracing::warn!(error=%error, owner_uid=%owner, "inactive instrument-card Poke lease fencing will retry");
+                }
+            }
         }
     });
 }
@@ -14297,7 +14309,7 @@ pub(crate) async fn start_instrument_poke(
         Ok(value)=>value,Err(error)=>return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":error.to_string()}))),
     };
     document.insert("owner_uid",&owner);document.insert("session_key",&session_key);
-    let result=match s.paper_sessions.replace_one(doc!{"owner_uid":&owner,"session_key":&session_key},document,None).await {
+    let result=match s.paper_sessions.replace_one(doc!{"owner_uid":&owner,"session_key":&session_key},document,Some(mongodb::options::ReplaceOptions::builder().upsert(true).build())).await {
         Ok(value)=>value,Err(error)=>{tracing::error!(%error,"instrument Poke start persistence failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"instrument Poke could not be persisted"})));}
     };
     if result.matched_count==0 && result.upserted_id.is_none() {
