@@ -111,6 +111,7 @@ mod routes;
 mod scanner_worker;
 mod instrument_workers;
 mod scanner_hierarchy;
+mod scanner_paper;
 mod scanner_catalogue;
 mod trading_sessions;
 mod instrument_pipeline;
