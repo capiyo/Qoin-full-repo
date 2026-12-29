@@ -292,6 +292,7 @@ struct PaperAccount {
     #[serde(default)]
     adaptive_edge_history: Vec<crate::edge_lifecycle::EdgeLifecycleState>,
     #[serde(default)] latest_adaptive_summary: Option<PokeAdaptiveDecisionSummary>,
+    #[serde(default)] latest_adaptive_decision: Option<crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
     #[serde(default)] latest_adaptive_decision_ts_ms: Option<i64>,
     #[serde(default)] last_adaptive_checkpoint_ts_ms: Option<i64>,
     #[serde(default)]
@@ -312,7 +313,7 @@ impl PaperAccount {
             last_event_ts_ms: None, last_event_id: None,
             adaptive_schema: None, adaptive_learner: None, adaptive_edge: None,
             adaptive_edge_history: Vec::new(), latest_adaptive_summary: None,
-            latest_adaptive_decision_ts_ms: None,
+            latest_adaptive_decision: None, latest_adaptive_decision_ts_ms: None,
             last_adaptive_checkpoint_ts_ms: None, last_adaptive_tick_event_time_ms: None,
             last_adaptive_price: None,
         }
@@ -458,6 +459,7 @@ impl PaperAccount {
         self.adaptive_edge = Some(edge.clone());
         self.adaptive_edge_history.push(edge.clone());
         if self.adaptive_edge_history.len() > 128 { self.adaptive_edge_history.remove(0); }
+        self.latest_adaptive_decision = Some(decision.clone());
         self.latest_adaptive_summary = Some(PokeAdaptiveDecisionSummary {
             instrument_id: decision.instrument_id.clone(), venue_id: decision.venue_id.clone(), schema_fingerprint: decision.schema_fingerprint.clone(),
             action: decision.action.clone(), score: decision.score, edge_id: Some(edge.edge_id.clone()), edge_status: Some(edge.lifecycle_status.clone()),
@@ -911,6 +913,22 @@ impl PaperSession {
     }
 
     pub fn cycle_id_owned(&self) -> Option<String> { self.cycle_id.clone() }
+
+    /// Reuse the exact Poke-owned adaptive decision when an event is retried
+    /// after the learner advanced but its simulated account checkpoint failed.
+    pub fn adaptive_decision_for_event(
+        &self,
+        event: &MarketEvent,
+    ) -> Option<crate::adaptive_mechanics::AdaptiveMechanicsDecision> {
+        let account = self.accounts.get(&format!("{}::{}", event.venue, event.symbol))?;
+        if account.last_adaptive_tick_event_time_ms != Some(event.ts_ms) {
+            return None;
+        }
+        account.latest_adaptive_decision.clone().filter(|decision| {
+            decision.instrument_id.eq_ignore_ascii_case(&event.symbol)
+                && decision.venue_id.eq_ignore_ascii_case(&event.venue)
+        })
+    }
 
     pub fn persisted_state_is_newer_than(&self, other: &Self) -> bool {
         let revision = |session: &Self| {
