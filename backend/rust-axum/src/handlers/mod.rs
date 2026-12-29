@@ -3698,11 +3698,13 @@ pub(crate) async fn process_live_timing_exit_associations(
             continue;
         }
         let idempotency_key = instruction.get_str("idempotency_key").unwrap_or_default().to_owned();
+        let dispatch_generation = instruction.get_i64("dispatch_generation").unwrap_or(0).saturating_add(1);
         // A timing supervisor can run in more than one backend replica. Claim
         // pending work once, and reclaim an interrupted dispatch only after its
         // bounded lease expires. The same durable idempotency key is retained
         // across lease recovery so a late provider response cannot duplicate a
-        // close. matched_count is mandatory: a losing replica must not dispatch.
+        // close. The monotonic generation fences every post-dispatch write from
+        // an older replica after a lease takeover.
         let dispatch_claim = instructions.update_one(
             doc! {
                 "_id": &instruction_id,
@@ -3717,12 +3719,15 @@ pub(crate) async fn process_live_timing_exit_associations(
                 "dispatch_lease_expires_at_ms": now_ms.saturating_add(30_000),
                 "dispatch_claimed_at_ms": now_ms,
                 "updated_at_ms": now_ms,
-            }, "$inc": { "attempts": 1_i64 } },
+            }, "$inc": { "attempts": 1_i64, "dispatch_generation": 1_i64 } },
             None,
         ).await.map_err(|error| format!("Live timing exit dispatch reservation failed: {error}"))?;
         if dispatch_claim.matched_count != 1 {
             continue;
         }
+        let dispatch_fence_filter = doc! {
+            "_id": &instruction_id, "dispatch_generation": dispatch_generation
+        };
         if idempotency_key.is_empty() {
             return Err("Live timing exit instruction has no durable idempotency key".into());
         }
@@ -3735,7 +3740,7 @@ pub(crate) async fn process_live_timing_exit_associations(
             .map_err(|error| format!("Live timing prior close-operation lookup failed: {error}"))?;
         if live_timing_prior_close_blocks_new_dispatch(unresolved_close.as_ref()) {
             instructions.update_one(
-                instruction_filter.clone(),
+                dispatch_fence_filter.clone(),
                 doc! { "$set": {
                     "status": "reconciliation_required",
                     "reconciliation": "prior_close_execution_or_accounting_unresolved",
@@ -3785,7 +3790,7 @@ pub(crate) async fn process_live_timing_exit_associations(
             // dispatched a close. Attribute it to an external close, never to
             // the timing engine; there is no timing-close settlement to claim.
             instructions.update_one(
-                instruction_filter.clone(),
+                dispatch_fence_filter.clone(),
                 doc! { "$set": {
                     "status": "completed",
                     "closed_at_ms": preflight_at_ms,
@@ -3817,7 +3822,7 @@ pub(crate) async fn process_live_timing_exit_associations(
         };
         if !position.instrument_id.eq_ignore_ascii_case(&instrument) {
             instructions.update_one(
-                instruction_filter.clone(),
+                dispatch_fence_filter.clone(),
                 doc! { "$set": {
                     "status": "reconciliation_required",
                     "updated_at_ms": preflight_at_ms,
@@ -3840,8 +3845,8 @@ pub(crate) async fn process_live_timing_exit_associations(
         let http_status = response.status();
         let attempted_at_ms = chrono::Utc::now().timestamp_millis();
         let (next_status, terminal_lifecycle) = live_timing_close_http_outcome(http_status);
-        instructions.update_one(
-            instruction_filter.clone(),
+        let dispatch_result = instructions.update_one(
+            dispatch_fence_filter.clone(),
             doc! { "$set": {
                 "status": next_status,
                 "http_status": i32::from(http_status.as_u16()),
@@ -3850,9 +3855,15 @@ pub(crate) async fn process_live_timing_exit_associations(
             }},
             None,
         ).await.map_err(|error| format!("Live timing exit result persistence failed: {error}"))?;
+        if dispatch_result.matched_count != 1 {
+            // A newer replica owns this instruction generation. Ignore this
+            // stale provider response; its durable idempotency key remains the
+            // common reconciliation identity.
+            continue;
+        }
         if let Some(lifecycle_status) = terminal_lifecycle {
             instructions.update_one(
-                instruction_filter.clone(),
+                dispatch_fence_filter.clone(),
                 doc! { "$set": {
                     "reconciliation": "provider_position_absent_before_close",
                     "close_observation": "provider_position_absent_before_timing_dispatch",
