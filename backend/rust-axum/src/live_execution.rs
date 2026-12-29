@@ -1466,6 +1466,16 @@ pub(crate) async fn get_order_operation(
     }
 }
 
+fn position_operation_requires_reconciliation(status: &str, operation: &str) -> bool {
+    matches!(status,
+        "dispatching"|"unknown"|"accepted"|"incomplete"|"reconciliation_required"
+        |"still_open"|"partial_close_requires_fill_reconciliation"|"partial_close_incomplete"
+        |"close_fill_exceeds_requested_volume"|"position_closed_but_fill_quantity_mismatch"
+        |"position_quantity_not_converged"|"accounting_pending"|"provider_pending"
+        |"provider_status_unavailable"
+    ) && matches!(operation, "position_close" | "modify_position_protection")
+}
+
 fn position_operation_status_after_reconciliation(result: &str) -> &'static str {
     match result {
         "provider_rejected" => "rejected",
@@ -1498,14 +1508,7 @@ pub(crate) async fn get_position_operation(
             let mut reconciliation_status: Option<String>=None;
             let mut reconciliation_error: Option<String>=None;
             let mut execution_reconciliation: Option<Document>=None;
-            if matches!(current_status.as_str(),
-                "dispatching"|"unknown"|"accepted"|"incomplete"|"reconciliation_required"
-                |"still_open"|"partial_close_requires_fill_reconciliation"|"partial_close_incomplete"
-                |"close_fill_exceeds_requested_volume"|"position_closed_but_fill_quantity_mismatch"
-                |"position_quantity_not_converged"|"accounting_pending"|"provider_pending"
-                |"provider_status_unavailable"
-            ) && matches!(operation_kind.as_str(),"position_close"|"modify_position_protection")
-            {
+            if position_operation_requires_reconciliation(&current_status, &operation_kind) {
                 let broker_id=operation.get_str("broker_id").unwrap_or("").to_owned();
                 let account_id=operation.get_str("account_id").unwrap_or("").to_owned();
                 let position_id=operation.get_str("position_id").unwrap_or("").to_owned();
@@ -2757,4 +2760,26 @@ mod tests {
     }
 
 
+}
+
+
+#[cfg(test)]
+mod position_operation_reconciliation_gate_tests {
+    use super::*;
+
+    #[test]
+    fn incomplete_close_accounting_states_are_revisited() {
+        for status in [
+            "dispatching", "unknown", "accepted", "incomplete", "reconciliation_required",
+            "still_open", "partial_close_requires_fill_reconciliation", "partial_close_incomplete",
+            "close_fill_exceeds_requested_volume", "position_closed_but_fill_quantity_mismatch",
+            "position_quantity_not_converged", "accounting_pending", "provider_pending",
+            "provider_status_unavailable",
+        ] {
+            assert!(position_operation_requires_reconciliation(status, "position_close"), "{status}");
+        }
+        assert!(!position_operation_requires_reconciliation("settled", "position_close"));
+        assert!(!position_operation_requires_reconciliation("rejected", "position_close"));
+        assert!(!position_operation_requires_reconciliation("incomplete", "new_entry"));
+    }
 }
