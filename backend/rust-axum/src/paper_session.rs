@@ -336,6 +336,13 @@ impl PaperAccount {
                 let current_notional = order.average_fill_price.unwrap_or(0.0) * current_filled;
                 order.average_fill_price = Some((previous_notional + current_notional) / total_filled);
                 order.filled_quantity = Some(total_filled);
+                // A later quote gap must not make a partially executed order
+                // appear unfilled/pending. Terminal cancellation/expiry/reject
+                // states remain terminal while retaining their cumulative fill.
+                if order.remaining_quantity.unwrap_or(0.0) > 0.0
+                    && matches!(order.status.as_str(), "pending_market_data" | "pending_latency" | "pending_liquidity") {
+                    order.status = "partially_filled".to_owned();
+                }
             } else {
                 order.filled_quantity = previous.filled_quantity;
                 order.average_fill_price = previous.average_fill_price;
