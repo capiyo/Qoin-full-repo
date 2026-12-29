@@ -16,7 +16,7 @@ import { createPortal } from "react-dom";
 import { clearQoinPrivateCache } from "@qoin/cache";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinBrokerAccountInstruments, getQoinBrokerAccountPurposeSelections, putQoinBrokerAccountPurposeSelection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinPokeConfig, saveQoinPokeConfig, startQoinPoke, pauseQoinPoke, resumeQoinPoke, stopQoinPoke, getQoinPokeSession, getQoinPokeSessionHistory, getQoinInstrumentPoke, startQoinInstrumentPoke, pauseQoinInstrumentPoke, resumeQoinInstrumentPoke, stopQoinInstrumentPoke, type QoinInstrumentPokeSnapshot, type QoinPokeSessionSnapshot, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, type QoinPaperAccountConfig, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences, type QoinBrokerAccountPurpose } from "@qoin/core";
+import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinBrokerAccountInstruments, getQoinBrokerAccountPurposeSelections, putQoinBrokerAccountPurposeSelection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinPokeConfig, saveQoinPokeConfig, startQoinPoke, pauseQoinPoke, resumeQoinPoke, stopQoinPoke, getQoinPokeSession, getQoinPokeSessionHistory, getQoinInstrumentPoke, startQoinInstrumentPoke, pauseQoinInstrumentPoke, resumeQoinInstrumentPoke, stopQoinInstrumentPoke, type QoinInstrumentPokeSnapshot, type QoinPokeSessionSnapshot, getQoinScannerState, getQoinGlobalScannerStatus, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinGlobalScannerStatus, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, type QoinPaperAccountConfig, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences, type QoinBrokerAccountPurpose } from "@qoin/core";
 
 function getModalOwnerStyle(zone: "archive" | "mechanics"): Record<string, string> {
   if (typeof window === "undefined" || window.innerWidth < 1100) return {};
@@ -1056,6 +1056,7 @@ export default function App() {
   const [showRawEvents, setShowRawEvents] = useState(true);
   const [liveBySymbol, setLiveBySymbol] = useState<Record<string, { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"]; updatedAtMs?: number }>>({});
   const [scannerSnapshot, setScannerSnapshot] = useState<QoinScannerSnapshot | null>(null);
+  const [globalScannerStatus, setGlobalScannerStatus] = useState<QoinGlobalScannerStatus | null>(null);
   const [validatedOpportunities, setValidatedOpportunities] = useState<QoinValidatedOpportunity[]>([]);
   const [scannerActionBusy, setScannerActionBusy] = useState(false);
   const [scannerActionError, setScannerActionError] = useState("");
@@ -1149,6 +1150,21 @@ export default function App() {
     };
     void refreshScanner();
     const poll = window.setInterval(() => { void refreshScanner(); }, 5_000);
+    return () => { active = false; window.clearInterval(poll); };
+  }, [qoinUser?.uid]);
+  useEffect(() => {
+    if (!qoinUser) { setGlobalScannerStatus(null); return; }
+    let active = true;
+    const refreshGlobalScanner = async () => {
+      try {
+        const snapshot = await getQoinGlobalScannerStatus();
+        if (active) setGlobalScannerStatus(snapshot);
+      } catch {
+        // Keep the last confirmed scanner-owned instance inventory visible during outages.
+      }
+    };
+    void refreshGlobalScanner();
+    const poll = window.setInterval(() => { void refreshGlobalScanner(); }, 5_000);
     return () => { active = false; window.clearInterval(poll); };
   }, [qoinUser?.uid]);
   useEffect(() => {
@@ -2019,6 +2035,10 @@ export default function App() {
             </div>
             {scannerActionError ? <p className="account-page-status" role="alert">{scannerActionError}</p> : null}
             <p className="disclaimer">Start requires saved scanner settings, selected instruments, phase durations and an eligible Market Data account selection. An optional Live Trading account selection enables owner-specific cost/risk validation and Archive promotion. Scanner Start never activates Live; broker orders require a separately authorized server-side Live session and final risk checks.</p>
+          </section>
+          <section className="account-page-card">
+            <div className="coverage-heading"><div><h2>Scanner-born paper instances</h2><p>Every eligible discovered instrument receives its own durable simulated account and worker. These instances never submit broker orders.</p></div><span className="coverage-status">{globalScannerStatus?.scanner_paper_instances_active ?? 0} active</span></div>
+            {globalScannerStatus?.scanner_paper_instances?.length ? <div className="account-notification-list">{globalScannerStatus.scanner_paper_instances.map(instance=><article className="account-notification-item" key={instance.venue+":"+instance.symbol+":"+instance.cycle_id}><div className="account-notification-meta"><span>SCANNER PAPER · {instance.venue}</span><time>{instance.paused ? "Paused" : instance.active ? "Running" : "Stopped"}</time></div><h3>{instance.symbol}</h3><small>Independent cycle {instance.cycle_id} · simulated only · no broker execution</small></article>)}</div> : <div className="empty-state"><strong>No eligible scanner paper instances yet.</strong><p>An instance is created only after discovery has fresh validated market data and a directional Mechanics signal.</p></div>}
           </section>
           <section className="account-page-card">
             <div className="coverage-heading"><div><h2>Validated opportunities</h2><p>Owner-scoped, fresh opportunities that passed validation, cost and risk gates.</p></div><span className="coverage-status">{validatedOpportunities.length} available</span></div>
