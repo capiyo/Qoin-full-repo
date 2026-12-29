@@ -224,6 +224,8 @@ jobs:
           BACKTEST_OWNER_UID="qoin_$(printf '%s' 'qoin-ci-backtest@example.invalid' | sha256sum | cut -d' ' -f1)"
           OTHER_OWNER_UID="qoin_$(printf '%s' 'qoin-ci-other-owner@example.invalid' | sha256sum | cut -d' ' -f1)"
           POKE_CONFIG='{"minimum_observations":1,"minimum_signal_evaluations":1,"session_minutes":0,"mode":"paper","paper_accounts":[{"symbol":"BTCUSDT","venue":"ci-poke","quote_currency":"USDT","initial_cash":20000,"notional_per_trade":2000,"contract_multiplier":1,"quantity_step":0.000001,"reinvest_profits":true,"fee_bps":10,"slippage_bps":5,"execution_latency_ms":0,"max_order_age_ms":60000}]}'
+          poke_unauthenticated_status=$(curl -sS -o /tmp/poke-unauthorized.json -w '%{http_code}' http://127.0.0.1:8080/api/v1/poke)
+          test "$poke_unauthenticated_status" = "401"
           curl -fsS -X PUT http://127.0.0.1:8080/api/v1/poke/config -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data "$POKE_CONFIG" >/tmp/poke-config-owner-a.json
           curl -fsS -X PUT http://127.0.0.1:8080/api/v1/poke/config -H 'content-type: application/json' -H "authorization: Bearer $OTHER_BACKTEST_AUTH_TOKEN" --data "$POKE_CONFIG" >/tmp/poke-config-owner-b.json
           curl -fsS -X POST http://127.0.0.1:8080/api/v1/poke/start -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-start-owner-a.json
@@ -231,6 +233,10 @@ jobs:
           curl -fsS http://127.0.0.1:8080/api/v1/poke -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-owner-a.json
           curl -fsS http://127.0.0.1:8080/api/v1/poke -H "authorization: Bearer $OTHER_BACKTEST_AUTH_TOKEN" >/tmp/poke-owner-b.json
           POKE_CYCLE_A=$(jq -er '.cycle_id' /tmp/poke-owner-a.json)
+          duplicate_poke_start_status=$(curl -sS -o /tmp/poke-duplicate-start.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/poke/start -H "authorization: Bearer $BACKTEST_AUTH_TOKEN")
+          test "$duplicate_poke_start_status" = "409"
+          curl -fsS http://127.0.0.1:8080/api/v1/poke -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-owner-a-after-duplicate-start.json
+          test "$(jq -er '.cycle_id' /tmp/poke-owner-a-after-duplicate-start.json)" = "$POKE_CYCLE_A"
           POKE_CYCLE_B=$(jq -er '.cycle_id' /tmp/poke-owner-b.json)
           test "$POKE_CYCLE_A" != "$POKE_CYCLE_B"
           jq -e '.active == true and .paused == false and .live_execution_enabled == false and (.accounts | length) == 1' /tmp/poke-owner-a.json
