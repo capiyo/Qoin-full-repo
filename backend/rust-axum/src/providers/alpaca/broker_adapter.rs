@@ -173,9 +173,14 @@ impl AlpacaBrokerAdapter {
         let mark_price = Self::decimal(value, &["current_price"])
             .filter(|number| *number > Decimal::ZERO)
             .ok_or_else(|| ContractError::Broker("Alpaca current price is missing".into()))?;
+        // Alpaca's position resource exposes asset_id as its native stable
+        // resource key. Do not use the ticker as the position identity.
+        let asset_id = Self::text(value, &["asset_id"])
+            .filter(|id| !id.trim().is_empty() && id.len() <= 128)
+            .ok_or_else(|| ContractError::Unsupported("Alpaca position omitted native asset_id; position cannot be correlated to fills".into()))?;
         let position = BrokerPositionSnapshot {
             broker_id:"alpaca".into(), account_id:account_id.into(),
-            position_id:symbol.clone(), instrument_id:symbol, side, quantity, entry_price, mark_price,
+            position_id:asset_id, instrument_id:symbol, side, quantity, entry_price, mark_price,
             unrealized_pnl:Self::decimal(value, &["unrealized_pl"])
                 .ok_or_else(|| ContractError::Broker("Alpaca position omitted unrealized PnL".into()))?,
             stop_loss, take_profit:None, observed_at_ms:chrono::Utc::now().timestamp_millis(),
@@ -660,6 +665,19 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
             Self::text(activity,&["order_id"]).as_deref()==Some(broker_order_id)
         ).collect();
         matching.sort_by_key(|activity|Self::time_ms(activity,&["transaction_time"]).unwrap_or(0));
+        // Resolve the provider's order resource to its native asset UUID. Alpaca
+        // fill activities carry order_id but not asset_id; the order resource
+        // and position resource both carry asset_id. Only this explicit native
+        // resource identity is used for the fill-to-position association.
+        let order = self.request(
+            &session, Method::GET, &format!("/v2/orders/{broker_order_id}"), &[], None, false,
+        ).await?;
+        if Self::text(&order, &["id"]).as_deref() != Some(broker_order_id) {
+            return Err(ContractError::Broker("Alpaca order lookup identity did not match requested execution order".into()));
+        }
+        let provider_position_id = Self::text(&order, &["asset_id"])
+            .filter(|id| !id.trim().is_empty() && id.len() <= 128)
+            .ok_or_else(|| ContractError::Unsupported("Alpaca order resource omitted native asset_id; fill-to-position correlation unavailable".into()))?;
         let mut cumulative=Decimal::ZERO;
         let mut reports=Vec::with_capacity(matching.len());
         for activity in matching{
@@ -682,7 +700,7 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
                 broker_id:"alpaca".into(),account_id:account_id.into(),broker_order_id:broker_order_id.into(),
                 execution_id,cumulative_quantity:cumulative,last_fill_quantity:quantity,last_fill_price:price,
                 fee_amount,fee_currency,realized_pnl,
-                provider_position_id: None, // Alpaca fill activities do not carry a position ID.
+                provider_position_id: Some(provider_position_id.clone()), // Native asset_id shared by the Alpaca order and position resources.
                 event_time_ms:Self::time_ms(&activity,&["transaction_time"])
                     .ok_or_else(||ContractError::Broker("Alpaca fill activity omitted transaction time".into()))?,
             });
@@ -733,8 +751,14 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
         if take_profit.is_some(){return Err(ContractError::Unsupported("Alpaca OTO protection amendment supports stop-loss only".into()));}
         let stop=stop_loss.ok_or_else(||ContractError::InvalidOrder("Alpaca stop-loss amendment is missing".into()))?;
         let session=self.session(owner_uid,account_id).await?;
+        let positions=self.positions(&session).await?;
+        let position=positions.iter().find(|position|
+            Self::text(position,&["asset_id"]).as_deref()==Some(position_id)
+        ).ok_or_else(||ContractError::InvalidOrder("Alpaca native position asset ID is no longer open".into()))?;
+        let symbol=Self::text(position,&["symbol"])
+            .ok_or_else(||ContractError::Broker("Alpaca native position omitted symbol".into()))?;
         let orders=self.open_orders(&session).await?;
-        let child=Self::find_stop_order(&orders,position_id)
+        let child=Self::find_stop_order(&orders,&symbol)
             .ok_or_else(||ContractError::Unsupported("Alpaca has no open protective stop order to amend for this position".into()))?;
         let order_id=Self::text(child,&["id"]).ok_or_else(||ContractError::Broker("Alpaca protective order omitted ID".into()))?;
         self.reserve_operation(owner_uid,account_id,idempotency_key,"position_protection_amend").await?;
@@ -749,15 +773,17 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
         idempotency_key:&str)->Result<BrokerOrderReceipt,ContractError>{
         let session=self.session(owner_uid,account_id).await?;
         let positions=self.positions(&session).await?;
-        let position=positions.iter().find(|position|Self::text(position,&["symbol"]).as_deref()==Some(position_id))
-            .ok_or_else(||ContractError::InvalidOrder("Alpaca position no longer exists".into()))?;
+        let position=positions.iter().find(|position|Self::text(position,&["asset_id"]).as_deref()==Some(position_id))
+            .ok_or_else(||ContractError::InvalidOrder("Alpaca native position asset ID no longer exists".into()))?;
+        let symbol=Self::text(position,&["symbol"])
+            .ok_or_else(||ContractError::Broker("Alpaca position omitted symbol".into()))?;
         if Self::text(position,&["side"]).as_deref()!=Some("long") {
             return Err(ContractError::Unsupported("Alpaca adapter currently closes long equity positions only".into()));
         }
         let available=Self::decimal(position,&["qty"]).ok_or_else(||ContractError::Broker("Alpaca position quantity missing".into()))?;
         if let Some(volume)=volume{
             if volume<=Decimal::ZERO||volume>available{return Err(ContractError::InvalidOrder("Alpaca close quantity exceeds the open position".into()));}
-            let spec=self.instrument_spec(owner_uid,account_id,position_id).await?;
+            let spec=self.instrument_spec(owner_uid,account_id,&symbol).await?;
             if volume<spec.minimum_quantity || (volume/spec.quantity_step).floor()*spec.quantity_step!=volume {
                 return Err(ContractError::InvalidOrder("Alpaca close quantity violates the asset's minimum or fractional step".into()));
             }
@@ -767,11 +793,11 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
         self.reserve_operation(owner_uid,account_id,idempotency_key,"position_close").await?;
         self.database.collection::<Document>("broker_operations").update_one(
             doc!{"owner_uid":owner_uid,"broker_id":"alpaca","account_id":account_id,"idempotency_key":idempotency_key},
-            doc!{"$set":{"position_entry_price":entry_price.normalize().to_string(),"position_side":"long","symbol":position_id}},
+            doc!{"$set":{"position_entry_price":entry_price.normalize().to_string(),"position_side":"long","symbol":&symbol}},
             None,
         ).await.map_err(|_|ContractError::Broker("Alpaca close cost basis could not be journaled".into()))?;
         let query=volume.map(|value|vec![("qty",value.normalize().to_string())]).unwrap_or_default();
-        let response=self.request(&session,Method::DELETE,&format!("/v2/positions/{position_id}"),&query,None,false).await;
+        let response=self.request(&session,Method::DELETE,&format!("/v2/positions/{symbol}"),&query,None,false).await;
         let value=match response{
             Ok(value)=>value,
             Err(error)=>return Err(ContractError::ExistingOrder(format!("Alpaca close outcome is unknown for {idempotency_key}; do not resubmit: {error}"))),
