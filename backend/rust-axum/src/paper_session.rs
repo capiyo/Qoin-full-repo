@@ -412,7 +412,7 @@ impl PaperAccount {
         if let Some((previous_at, previous_price)) = self.last_adaptive_price {
             if let Some((label_price, label_available_at_ms)) =
                 crate::adaptive_mechanics::causal_forward_price_observation(
-                    event.price, event.ts_ms, Some(previous_price), Some(previous_at), 30_000,
+                    price, event.ts_ms, Some(previous_price), Some(previous_at), 30_000,
                 )
             {
                 learner.mature_directional_outcomes(schema, label_available_at_ms, label_price)
@@ -1632,6 +1632,78 @@ mod tests {
         let (cancelled, _) = session.process_event(&event(20, None, None), &decision("sell"), "v1").unwrap();
         assert_eq!(cancelled.execution, "cancelled_pending_buy");
         assert_eq!(cancelled.order.as_ref().unwrap().status, "cancelled");
+    }
+
+    #[test]
+    fn poke_matures_directional_outcomes_from_the_newest_book_midpoint() {
+        let mut session = PaperSession::start("cycle-poke-book-outcome".into(), &[config()]).unwrap();
+        let schema = crate::adaptive_mechanics::AdaptiveVariableSchema {
+            instrument_id: "BTCUSDT".into(),
+            venue_id: "venue-a".into(),
+            market_type: "crypto".into(),
+            variables: vec![crate::adaptive_mechanics::AdaptiveVariableDefinition {
+                key: "momentum".into(),
+                label: "Momentum".into(),
+                source: "provider".into(),
+                prior_directional_weight: 0.5,
+            }],
+            schema_fingerprint: "poke-book-outcome-schema".into(),
+        };
+        let mut learner = crate::adaptive_mechanics::AdaptiveRelationshipState::new(&schema).unwrap();
+        learner.pending_directional_outcomes.push(
+            crate::adaptive_mechanics::PendingDirectionalOutcome {
+                decision_id: "poke-book-outcome-decision".into(),
+                edge_id: Some("poke-book-outcome-edge".into()),
+                decision_action: "buy".into(),
+                decision_ts_ms: 300_000,
+                label_due_at_ms: 330_000,
+                reference_price: 100.0,
+                round_trip_cost_bps: 2.0,
+                feature_values: vec![Some(0.8)],
+                feature_qualities: vec![1.0],
+            },
+        );
+        let account = session.accounts.get_mut("venue-a::BTCUSDT").unwrap();
+        account.adaptive_schema = Some(schema.clone());
+        account.adaptive_learner = Some(learner);
+        // The last trade-price event is older than the current book quote.
+        // Book-only provider events must label with their current midpoint,
+        // not silently reuse the older cached trade price.
+        account.last_adaptive_price = Some((570_000, 100.0));
+
+        let mut book = event(600_000, Some(101.0), Some(101.1));
+        book.price = None;
+        let tick = crate::adaptive_mechanics::AdaptiveTickSnapshot {
+            instrument_id: "BTCUSDT".into(),
+            venue_id: "venue-a".into(),
+            event_time_ms: book.ts_ms,
+            variables: vec![crate::adaptive_mechanics::AdaptiveVariableObservation {
+                key: "momentum".into(),
+                value: Some(0.8),
+                quality: 1.0,
+                source: "provider".into(),
+                event_time_ms: book.ts_ms,
+                available_at_ms: book.ts_ms,
+            }],
+            spread_bps: Some(9.9),
+            spread_age_ms: Some(0),
+        };
+
+        let _ = session.observe_adaptive_tick(
+            &book,
+            &schema,
+            &tick,
+            &crate::adaptive_mechanics::AdaptiveMechanicsConfig::default(),
+        );
+        let learner = session.accounts["venue-a::BTCUSDT"].adaptive_learner.as_ref().unwrap();
+        assert_eq!(learner.directional_outcomes_matured, 1);
+        assert!(learner.pending_directional_outcomes.is_empty());
+        let evidence = learner.directional_outcome_evidence.iter()
+            .find(|sample| sample.decision_id == "poke-book-outcome-decision")
+            .expect("book quote must mature the pending directional outcome");
+        assert_eq!(evidence.available_at_ms, book.ts_ms);
+        assert!(evidence.gross_directional_move_bps > 100.0);
+        assert_eq!(learner.directional_weight_observations, vec![1]);
     }
 
     #[test]
