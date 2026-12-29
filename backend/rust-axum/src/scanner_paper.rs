@@ -40,7 +40,8 @@ async fn restore_active(s: &AppState) -> Result<usize, String> {
         let mut parts = suffix.splitn(2, ':');
         let venue = parts.next().unwrap_or_default();
         let symbol = parts.next().unwrap_or_default();
-        restored.push((owner, instance_key(&owner, venue, symbol), paper));
+        let cache_key = instance_key(&owner, venue, symbol);
+        restored.push((owner, cache_key, paper));
     }
     let count = restored.len();
     for (owner, key, paper) in restored {
