@@ -601,6 +601,7 @@ mod tests {
             cumulative_quantity: d(cumulative), last_fill_quantity: d(quantity),
             last_fill_price: d(price), fee_amount: fee, fee_currency: currency.map(str::to_owned),
             realized_pnl: None,
+            provider_position_id: None,
             event_time_ms: 1_100,
         }
     }
