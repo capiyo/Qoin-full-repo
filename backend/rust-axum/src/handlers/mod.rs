@@ -7013,6 +7013,22 @@ pub(crate) async fn ingest(
                         // not advanced past an event that has not been committed.
                         poke_staged_sessions.insert(owner_uid.clone(), checkpoint);
                     }
+                    // Publish the owner-scoped learner decision to the in-memory
+                    // session after its optional learner checkpoint is durable.
+                    // A failed paper-account write can then retry this exact
+                    // decision without advancing the learner a second time.
+                    if !poke_staged_sessions.is_empty() {
+                        let mut sessions = s.active_paper_sessions.lock().await;
+                        for (owner_uid, staged) in &poke_staged_sessions {
+                            if let Some(current) = sessions.get(owner_uid) {
+                                if current.cycle_id_owned() != staged.cycle_id_owned()
+                                    || current.persisted_state_is_newer_than(staged) {
+                                    continue;
+                                }
+                            }
+                            sessions.insert(owner_uid.clone(), staged.clone());
+                        }
+                    }
                     if let Ok(decision) = crate::adaptive_mechanics::evaluate_adaptive_tick_snapshot(
                         &entry.schema, &entry.learner, &tick,
                         &crate::adaptive_mechanics::AdaptiveMechanicsConfig {
@@ -9044,7 +9060,9 @@ pub(crate) async fn ingest(
                 // validated edge/calibration and attached only to the exact
                 // provider activity bar closed by this event. Never borrow the
                 // funded-account Mechanics timing outbox or its learner.
-                let poke_timing_draft = poke_adaptive_decisions.get(owner_uid)
+                let adaptive_decision = poke_adaptive_decisions.get(owner_uid).cloned()
+                    .or_else(|| paper.adaptive_decision_for_event(&event));
+                let poke_timing_draft = adaptive_decision.as_ref()
                     .and_then(|adaptive| worker_keys.into_iter().find_map(|worker_key| {
                         let completed_bar = completed_worker_keys.iter()
                             .find(|(completed_key, result)| completed_key == &worker_key
@@ -9059,7 +9077,7 @@ pub(crate) async fn ingest(
                     &event,
                     signal,
                     &s.signal_strategy_version,
-                    poke_adaptive_decisions.get(owner_uid),
+                    adaptive_decision.as_ref(),
                 ).map(|(decision, trade)| (
                     owner_uid.clone(), paper, decision, trade, poke_timing_draft,
                 ))
