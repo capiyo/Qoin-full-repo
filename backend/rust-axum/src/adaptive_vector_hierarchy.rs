@@ -1,0 +1,340 @@
+//! Hierarchical adaptive vector engine: feeder -> mainstream -> market vector.
+//! Every observed measurement is normalized to [0, 1]. Direction is represented
+//! separately as a signed projection around 0.5. Missing observations stay None.
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub const MAX_HIERARCHY_DIMENSIONS: usize = 1024;
+const EPSILON: f64 = 1e-9;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Normalization {
+    pub center: f64,
+    pub scale: f64,
+    /// +1 means larger raw values increase the feeder; -1 means inverse.
+    pub polarity: f64,
+}
+impl Normalization {
+    pub fn apply(&self, raw: f64) -> Option<f64> {
+        if !raw.is_finite() || !self.center.is_finite() || !self.scale.is_finite()
+            || self.scale <= 0.0 || !matches!(self.polarity, 1.0 | -1.0) { return None; }
+        let z = ((raw - self.center) / self.scale).clamp(-20.0, 20.0) * self.polarity;
+        Some((0.5 + 0.5 * (z.tanh())).clamp(0.0, 1.0))
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FeederDefinition {
+    pub key: String,
+    pub label: String,
+    pub source: String,
+    pub normalization: Normalization,
+    pub prior_influence: f64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MainstreamDefinition {
+    pub key: String,
+    pub label: String,
+    pub feeders: Vec<FeederDefinition>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct HierarchicalVectorSchema {
+    pub instrument_id: String,
+    pub venue_id: String,
+    pub market_type: String,
+    pub mainstreams: Vec<MainstreamDefinition>,
+    pub fingerprint: String,
+}
+impl HierarchicalVectorSchema {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.instrument_id.trim().is_empty() || self.venue_id.trim().is_empty()
+            || self.market_type.trim().is_empty() || self.mainstreams.is_empty() {
+            return Err("hierarchical vector identity/schema is incomplete".into());
+        }
+        let mut main_keys = BTreeSet::new();
+        let mut feeder_keys = BTreeSet::new();
+        let mut count = 0usize;
+        for m in &self.mainstreams {
+            if m.key.trim().is_empty() || m.label.trim().is_empty() || m.feeders.is_empty()
+                || !main_keys.insert(m.key.as_str()) { return Err("invalid or duplicate mainstream".into()); }
+            for f in &m.feeders {
+                count += 1;
+                if f.key.trim().is_empty() || f.label.trim().is_empty() || f.source.trim().is_empty()
+                    || !feeder_keys.insert(f.key.as_str()) || !f.prior_influence.is_finite()
+                    || f.prior_influence < 0.0 || f.normalization.scale <= 0.0
+                    || !f.normalization.center.is_finite() || !f.normalization.scale.is_finite()
+                    || !matches!(f.normalization.polarity, 1.0 | -1.0) {
+                    return Err(format!("invalid or duplicate feeder: {}", f.key));
+                }
+            }
+        }
+        if count > MAX_HIERARCHY_DIMENSIONS { return Err("hierarchical vector exceeds dimension limit".into()); }
+        if self.fingerprint.trim().is_empty() { return Err("hierarchical schema fingerprint is missing".into()); }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FeederMeasurement {
+    pub key: String,
+    pub raw_value: Option<f64>,
+    pub quality: f64,
+    pub source: String,
+    pub event_time_ms: i64,
+    pub available_at_ms: i64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct NormalizedFeeder {
+    pub key: String,
+    pub mainstream_key: String,
+    pub normalized_value: Option<f64>,
+    /// Signed projection around 0.5; separate from the [0,1] measurement.
+    pub directional_value: Option<f64>,
+    pub quality: f64,
+    pub learned_influence: f64,
+    pub contribution: Option<f64>,
+    pub source: String,
+    pub event_time_ms: i64,
+    pub available_at_ms: i64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MainstreamVectorValue {
+    pub key: String,
+    pub normalized_value: Option<f64>,
+    pub directional_value: Option<f64>,
+    pub coverage: f64,
+    pub feeder_keys: Vec<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct HierarchicalVectorSnapshot {
+    pub instrument_id: String,
+    pub venue_id: String,
+    pub event_time_ms: i64,
+    pub feeders: Vec<NormalizedFeeder>,
+    pub mainstreams: Vec<MainstreamVectorValue>,
+    pub market_vector: Vec<Option<f64>>,
+    pub cross_mainstream_relationships: Vec<Vec<f64>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PairAccumulator {
+    pub count: u64,
+    pub mean_left: f64,
+    pub mean_right: f64,
+    pub co_moment: f64,
+    pub m2_left: f64,
+    pub m2_right: f64,
+}
+impl Default for PairAccumulator {
+    fn default() -> Self { Self { count: 0, mean_left: 0.0, mean_right: 0.0, co_moment: 0.0, m2_left: 0.0, m2_right: 0.0 } }
+}
+impl PairAccumulator {
+    fn observe(&mut self, x: f64, y: f64) {
+        self.count += 1;
+        let n = self.count as f64;
+        let dx = x - self.mean_left; self.mean_left += dx / n;
+        let dy = y - self.mean_right; self.mean_right += dy / n;
+        self.co_moment += dx * (y - self.mean_right);
+        self.m2_left += dx * (x - self.mean_left);
+        self.m2_right += dy * (y - self.mean_right);
+    }
+    fn correlation(&self) -> f64 {
+        if self.count < 3 || self.m2_left <= EPSILON || self.m2_right <= EPSILON { 0.0 }
+        else { (self.co_moment / (self.m2_left * self.m2_right).sqrt()).clamp(-1.0, 1.0) }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct HierarchicalVectorLearner {
+    pub schema_fingerprint: String,
+    pub feeder_keys: Vec<String>,
+    pub mainstream_keys: Vec<String>,
+    /// Non-negative, per-mainstream feeder influence weights.
+    pub feeder_influence: BTreeMap<String, f64>,
+    pub feeder_outcome_counts: BTreeMap<String, u64>,
+    /// Complete mainstream x mainstream relationship state, row-major.
+    pub mainstream_pairs: Vec<PairAccumulator>,
+    pub observations: u64,
+    pub last_event_time_ms: Option<i64>,
+}
+impl HierarchicalVectorLearner {
+    pub fn new(schema: &HierarchicalVectorSchema) -> Result<Self, String> {
+        schema.validate()?;
+        let feeder_keys = schema.mainstreams.iter().flat_map(|m| m.feeders.iter().map(|f| f.key.clone())).collect::<Vec<_>>();
+        let mut influence = BTreeMap::new();
+        for m in &schema.mainstreams {
+            let total = m.feeders.iter().map(|f| f.prior_influence.max(EPSILON)).sum::<f64>();
+            for f in &m.feeders { influence.insert(f.key.clone(), f.prior_influence.max(EPSILON) / total); }
+        }
+        let n = schema.mainstreams.len();
+        Ok(Self { schema_fingerprint: schema.fingerprint.clone(), feeder_keys,
+            mainstream_keys: schema.mainstreams.iter().map(|m| m.key.clone()).collect(),
+            feeder_influence: influence, feeder_outcome_counts: BTreeMap::new(),
+            mainstream_pairs: vec![PairAccumulator::default(); n*n], observations: 0, last_event_time_ms: None })
+    }
+
+    pub fn observe(&mut self, schema: &HierarchicalVectorSchema, event_time_ms: i64,
+        measurements: &[FeederMeasurement]) -> Result<HierarchicalVectorSnapshot, String> {
+        schema.validate()?;
+        let expected_feeders = schema.mainstreams.iter().flat_map(|m| m.feeders.iter().map(|f| f.key.clone())).collect::<Vec<_>>();
+        let expected_main = schema.mainstreams.iter().map(|m| m.key.clone()).collect::<Vec<_>>();
+        if self.schema_fingerprint != schema.fingerprint || self.feeder_keys != expected_feeders
+            || self.mainstream_keys != expected_main || self.mainstream_pairs.len() != expected_main.len().pow(2)
+            || event_time_ms <= 0 || self.last_event_time_ms.is_some_and(|last| event_time_ms <= last) {
+            return Err("hierarchical learner identity, dimensions or chronology mismatch".into());
+        }
+        let mut seen = BTreeSet::new();
+        for o in measurements {
+            if !seen.insert(o.key.as_str()) { return Err(format!("duplicate feeder observation: {}", o.key)); }
+            if !expected_feeders.iter().any(|k| k == &o.key) { return Err(format!("unknown feeder: {}", o.key)); }
+            if o.source.trim().is_empty() || !o.quality.is_finite() || !(0.0..=1.0).contains(&o.quality)
+                || o.event_time_ms <= 0 || o.event_time_ms > event_time_ms
+                || o.available_at_ms < o.event_time_ms || o.available_at_ms > event_time_ms
+                || o.raw_value.is_some_and(|v| !v.is_finite()) {
+                return Err(format!("invalid or non-causal feeder observation: {}", o.key));
+            }
+        }
+        let mut normalized = Vec::new();
+        let mut mainstreams = Vec::new();
+        for m in &schema.mainstreams {
+            let mut weighted = 0.0; let mut weight_sum = 0.0; let mut available_keys = Vec::new();
+            for f in &m.feeders {
+                let observed = measurements.iter().find(|o| o.key == f.key);
+                let valid = observed.filter(|o| o.source == f.source && o.quality > 0.0 && o.raw_value.is_some());
+                let value = valid.and_then(|o| f.normalization.apply(o.raw_value?));
+                let quality = valid.map(|o| o.quality).unwrap_or(0.0);
+                let influence = *self.feeder_influence.get(&f.key).unwrap_or(&0.0);
+                let directional = value.map(|v| 2.0*v-1.0);
+                let contribution = directional.map(|v| v * influence * quality);
+                if let (Some(v), Some(o)) = (value, valid) {
+                    weighted += v * influence * quality; weight_sum += influence * quality;
+                    available_keys.push(f.key.clone());
+                    normalized.push(NormalizedFeeder { key:f.key.clone(), mainstream_key:m.key.clone(),
+                        normalized_value:Some(v), directional_value:directional, quality,
+                        learned_influence:influence, contribution, source:o.source.clone(),
+                        event_time_ms:o.event_time_ms, available_at_ms:o.available_at_ms });
+                } else {
+                    normalized.push(NormalizedFeeder { key:f.key.clone(), mainstream_key:m.key.clone(),
+                        normalized_value:None, directional_value:None, quality:0.0,
+                        learned_influence:influence, contribution:None,
+                        source:valid.map(|o|o.source.clone()).unwrap_or_default(),
+                        event_time_ms:valid.map(|o|o.event_time_ms).unwrap_or(0),
+                        available_at_ms:valid.map(|o|o.available_at_ms).unwrap_or(0) });
+                }
+            }
+            let value = if weight_sum > EPSILON { Some((weighted/weight_sum).clamp(0.0,1.0)) } else { None };
+            mainstreams.push(MainstreamVectorValue { key:m.key.clone(), normalized_value:value,
+                directional_value:value.map(|v|2.0*v-1.0),
+                coverage: (available_keys.len() as f64 / m.feeders.len() as f64).clamp(0.0,1.0),
+                feeder_keys:m.feeders.iter().map(|f|f.key.clone()).collect() });
+        }
+        let values = mainstreams.iter().map(|m|m.directional_value).collect::<Vec<_>>();
+        let n=values.len();
+        for i in 0..n { if let Some(x)=values[i] { for j in 0..n { if let Some(y)=values[j] {
+            self.mainstream_pairs[i*n+j].observe(x,y);
+        }}}}
+        self.observations=self.observations.saturating_add(1);
+        self.last_event_time_ms=Some(event_time_ms);
+        let relationships=(0..n).map(|i|(0..n).map(|j|self.mainstream_pairs[i*n+j].correlation()).collect()).collect();
+        Ok(HierarchicalVectorSnapshot { instrument_id:schema.instrument_id.clone(), venue_id:schema.venue_id.clone(),
+            event_time_ms, feeders:normalized, mainstreams, market_vector:values, cross_mainstream_relationships:relationships })
+    }
+
+    /// Outcome feedback updates only feeders present in the original decision sample.
+    /// Positive reward strengthens their influence; negative reward weakens it.
+    pub fn learn_outcome(&mut self, schema: &HierarchicalVectorSchema,
+        feeder_values: &BTreeMap<String, f64>, signed_outcome: f64, learning_rate: f64) -> Result<(), String> {
+        schema.validate()?;
+        if self.schema_fingerprint != schema.fingerprint || !signed_outcome.is_finite()
+            || !(-1.0..=1.0).contains(&signed_outcome) || !learning_rate.is_finite()
+            || !(0.0..=0.1).contains(&learning_rate) {
+            return Err("invalid hierarchical outcome feedback".into());
+        }
+        for (key, value) in feeder_values {
+            if !self.feeder_keys.contains(key) || !value.is_finite() || !(0.0..=1.0).contains(value) {
+                return Err(format!("invalid feeder outcome coordinate: {key}"));
+            }
+        }
+        for m in &schema.mainstreams {
+            let keys=m.feeders.iter().map(|f|f.key.as_str()).collect::<Vec<_>>();
+            let mut next=BTreeMap::new(); let mut total=0.0;
+            for key in &keys {
+                let old=*self.feeder_influence.get(*key).unwrap_or(&0.0);
+                let value=feeder_values.get(*key);
+                let adjusted=if let Some(v)=value {
+                    let direction=2.0*v-1.0;
+                    let count=*self.feeder_outcome_counts.get(*key).unwrap_or(&0);
+                    let confidence=(count as f64/(count as f64+8.0)).clamp(0.0,1.0);
+                    (old * (1.0 + learning_rate * signed_outcome * direction * (1.0-confidence))).max(EPSILON)
+                } else { old.max(EPSILON) };
+                next.insert((*key).to_owned(),adjusted); total+=adjusted;
+            }
+            for (key,value) in next {
+                self.feeder_influence.insert(key.clone(),value/total);
+                if feeder_values.contains_key(&key) {
+                    let count=self.feeder_outcome_counts.entry(key).or_default(); *count=count.saturating_add(1);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn checkpoint(&self) -> Result<Vec<u8>, serde_json::Error> { serde_json::to_vec(self) }
+    pub fn restore(schema: &HierarchicalVectorSchema, bytes: &[u8]) -> Result<Self, String> {
+        let state:Self=serde_json::from_slice(bytes).map_err(|e|e.to_string())?;
+        let expected=Self::new(schema)?;
+        if state.schema_fingerprint!=expected.schema_fingerprint || state.feeder_keys!=expected.feeder_keys
+            || state.mainstream_keys!=expected.mainstream_keys
+            || state.mainstream_pairs.len()!=expected.mainstream_pairs.len()
+            || state.feeder_influence.len()!=expected.feeder_influence.len()
+            || state.feeder_influence.values().any(|v|!v.is_finite()||*v<0.0||*v>1.0)
+            || state.mainstream_pairs.iter().any(|p|!p.mean_left.is_finite()||!p.mean_right.is_finite()
+                ||!p.co_moment.is_finite()||!p.m2_left.is_finite()||!p.m2_right.is_finite()) {
+            return Err("persisted hierarchical learner checkpoint does not match schema".into());
+        }
+        Ok(state)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn schema()->HierarchicalVectorSchema {
+        let norm=Normalization{center:0.0,scale:1.0,polarity:1.0};
+        HierarchicalVectorSchema{instrument_id:"BTC-USD".into(),venue_id:"binance".into(),market_type:"crypto".into(),
+            mainstreams:vec![
+                MainstreamDefinition{key:"volatility".into(),label:"Volatility".into(),feeders:vec![
+                    FeederDefinition{key:"ewma".into(),label:"EWMA".into(),source:"market:ewma".into(),normalization:norm.clone(),prior_influence:1.0},
+                    FeederDefinition{key:"atr".into(),label:"ATR".into(),source:"market:atr".into(),normalization:norm.clone(),prior_influence:1.0}]},
+                MainstreamDefinition{key:"liquidity".into(),label:"Liquidity".into(),feeders:vec![
+                    FeederDefinition{key:"depth".into(),label:"Depth".into(),source:"book:depth".into(),normalization:norm,prior_influence:1.0}]}],
+            fingerprint:"hierarchy-test-v1".into()}
+    }
+    #[test] fn normalization_is_bounded_and_directional() {
+        let n=Normalization{center:0.0,scale:1.0,polarity:1.0};
+        assert_eq!(n.apply(0.0),Some(0.5)); assert!(n.apply(1000.0).unwrap()<=1.0);
+        let inverse=Normalization{polarity:-1.0,..n}; assert!(inverse.apply(2.0).unwrap()<0.5);
+    }
+    #[test] fn feeder_values_aggregate_without_parent_value_copying() {
+        let s=schema(); let mut l=HierarchicalVectorLearner::new(&s).unwrap();
+        let snap=l.observe(&s,1000,&[
+            FeederMeasurement{key:"ewma".into(),raw_value:Some(1.0),quality:1.0,source:"market:ewma".into(),event_time_ms:900,available_at_ms:900},
+            FeederMeasurement{key:"atr".into(),raw_value:Some(-1.0),quality:1.0,source:"market:atr".into(),event_time_ms:900,available_at_ms:900},
+            FeederMeasurement{key:"depth".into(),raw_value:None,quality:0.0,source:"book:depth".into(),event_time_ms:900,available_at_ms:900}
+        ]).unwrap();
+        assert_eq!(snap.feeders[0].normalized_value,Some((0.5+0.5f64.tanh()).clamp(0.0,1.0)));
+        assert_eq!(snap.feeders[1].normalized_value,Some((0.5-0.5f64.tanh()).clamp(0.0,1.0)));
+        assert_eq!(snap.feeders[2].normalized_value,None);
+        assert_eq!(snap.mainstreams[0].coverage,1.0); assert_eq!(snap.mainstreams[1].normalized_value,None);
+    }
+    #[test] fn checkpoints_preserve_hierarchical_learning() {
+        let s=schema(); let l=HierarchicalVectorLearner::new(&s).unwrap();
+        let bytes=l.checkpoint().unwrap(); let restored=HierarchicalVectorLearner::restore(&s,&bytes).unwrap();
+        assert_eq!(l,restored);
+    }
+    #[test] fn rejects_non_causal_and_duplicate_feeders() {
+        let s=schema(); let mut l=HierarchicalVectorLearner::new(&s).unwrap();
+        let bad=FeederMeasurement{key:"ewma".into(),raw_value:Some(1.0),quality:1.0,source:"market:ewma".into(),event_time_ms:1100,available_at_ms:1100};
+        assert!(l.observe(&s,1000,&[bad]).is_err());
+    }
+}

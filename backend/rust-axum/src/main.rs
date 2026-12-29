@@ -24,6 +24,7 @@ mod asset_universe;
 mod adaptive_learning;
 mod edge_lifecycle;
 pub mod adaptive_mechanics;
+pub mod adaptive_vector_hierarchy;
 pub mod adaptive_timing;
 mod adaptive_mechanics_api;
 pub mod state_paced;
