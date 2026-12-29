@@ -80,6 +80,9 @@ type Instrument = {
   validationEvidenceObservedAtMs?: number;
   validationEvidenceExpiresAtMs?: number;
   portfolioRiskSnapshotId?: string;
+  liveTimingEligible?: boolean;
+  entryTimingState?: string;
+  exitTimingState?: string;
 };
 
 
@@ -530,6 +533,8 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
           <div>
             <span className="market-card-data-label">{showValidatedOpportunity ? "Validated action" : "Engine assessment"}</span>
             <strong className={action || item.validatedDecision ? "market-card-action-value" : "market-card-muted"}>{actionLabel}</strong>
+            {showValidatedOpportunity && item.validatedDecision ? <small className="market-card-data-label" style={{display:"block",marginTop:5,color:item.liveTimingEligible ? "#0ECB81" : "#F0B90B"}}>{item.liveTimingEligible ? "LIVE TIMING ELIGIBLE" : "EDGE VALIDATED · TIMING PENDING"}</small> : null}
+            {showValidatedOpportunity && item.validatedDecision && !item.liveTimingEligible ? <small className="market-card-data-label" style={{display:"block",marginTop:3}}>Entry: {item.entryTimingState || "pending"} · Exit: {item.exitTimingState || "pending"}</small> : null}
           </div>
           <div>
             <span className="market-card-data-label">Spread</span>
@@ -1648,6 +1653,9 @@ export default function App() {
         validationEvidenceObservedAtMs: opportunity.validation_evidence_observed_at_ms,
         validationEvidenceExpiresAtMs: opportunity.validation_evidence_expires_at_ms,
         portfolioRiskSnapshotId: opportunity.portfolio_risk_snapshot_id,
+        liveTimingEligible: opportunity.live_timing_eligible === true,
+        entryTimingState: opportunity.entry_timing_state,
+        exitTimingState: opportunity.exit_timing_state,
       };
       return {
         symbol: opportunity.native_symbol,
@@ -1670,6 +1678,9 @@ export default function App() {
         validationEvidenceObservedAtMs: opportunity.validation_evidence_observed_at_ms,
         validationEvidenceExpiresAtMs: opportunity.validation_evidence_expires_at_ms,
         portfolioRiskSnapshotId: opportunity.portfolio_risk_snapshot_id,
+        liveTimingEligible: opportunity.live_timing_eligible === true,
+        entryTimingState: opportunity.entry_timing_state,
+        exitTimingState: opportunity.exit_timing_state,
       } satisfies Instrument;
     });
     // The guest Archive is the public instrument catalogue, never a fabricated
@@ -2057,7 +2068,7 @@ export default function App() {
           <div className="qoin-home-carousel" ref={homeCarouselRef} onScroll={syncHomeSlide}>
             <section className="qoin-home-slide qoin-list-view" aria-label="Archive" onScroll={(event) => { if (event.target === event.currentTarget) reportHomeScroll(event.currentTarget); }}>
               <OperatingCyclePanel authenticated={Boolean(qoinUser)} accountKey={qoinUser?.uid || "anonymous"} onRequireAuth={() => requireAuthentication("Sign in to configure and start Poke.")} />
-              {filteredArchived.length ? <div className="instrument-list">{filteredArchived.map((item) => { const id = "archive:" + item.engineVenue + ":" + item.symbol.toUpperCase(); return <InstrumentCard key={item.engineVenue + ":" + item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} social={exploreSocial[id]} onLike={() => toggleExploreLike(id)} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures />; })}</div> : <div className="empty-state" role="status"><strong>{registryLoading ? "Loading live instruments…" : "No live instruments are currently available."}</strong><p>{registryLoading ? "Qoin is retrieving the public market catalogue." : registryError || "The public instrument catalogue is temporarily unavailable. No sample instruments are shown."}</p></div>}
+              {filteredArchived.length ? <div className="instrument-list">{filteredArchived.map((item) => { const id = "archive:" + item.engineVenue + ":" + item.symbol.toUpperCase(); return <InstrumentCard key={item.engineVenue + ":" + item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} social={exploreSocial[id]} onLike={() => toggleExploreLike(id)} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures showValidatedOpportunity />; })}</div> : <div className="empty-state" role="status"><strong>{registryLoading ? "Loading live instruments…" : "No live instruments are currently available."}</strong><p>{registryLoading ? "Qoin is retrieving the public market catalogue." : registryError || "The public instrument catalogue is temporarily unavailable. No sample instruments are shown."}</p></div>}
 
             </section>
             <section className="qoin-home-slide qoin-explore-slide" aria-label={mobileMarketTab + " instruments"} onScroll={(event) => { if (event.target === event.currentTarget) reportHomeScroll(event.currentTarget); }}>
