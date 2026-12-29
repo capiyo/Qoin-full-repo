@@ -3041,24 +3041,68 @@ pub(crate) async fn process_live_timing_exit_associations(
         }
         let current_position = positions.iter().find(|position| position.position_id == position_id);
         let Some(current_position) = current_position else {
-            // A fresh, complete provider inventory is authoritative evidence
-            // that the position has closed outside this supervisor.
+            // Position absence is not financial settlement. If this supervisor
+            // already submitted a close, keep the association recoverable until
+            // the exact close operation has a durable settled accounting result.
+            let existing_instruction = instructions.find_one(instruction_filter.clone(), None).await
+                .map_err(|error| format!("Live timing absent-position instruction lookup failed: {error}"))?;
+            let mut closed_by_timing = false;
+            if let Some(instruction) = existing_instruction.as_ref() {
+                let close_key = instruction.get_str("idempotency_key").unwrap_or_default();
+                if !close_key.is_empty() {
+                    let close_operation = state.database.collection::<Document>("broker_position_operations")
+                        .find_one(doc! {
+                            "owner_uid": &owner, "idempotency_key": close_key,
+                            "operation": "position_close", "broker_id": &broker,
+                            "account_id": &account, "position_id": &position_id,
+                        }, None).await
+                        .map_err(|error| format!("Live timing absent-position settlement lookup failed: {error}"))?;
+                    if let Some(operation) = close_operation.as_ref() {
+                        if live_timing_close_operation_is_settled(Some(operation)) {
+                            closed_by_timing = true;
+                        } else if operation.get_str("status").ok() != Some("rejected") {
+                            instructions.update_one(
+                                instruction_filter,
+                                doc! { "$set": {
+                                    "status": "reconciliation_required",
+                                    "position_absent_pending_settlement": true,
+                                    "last_provider_absent_at_ms": inventory_checked_at_ms,
+                                    "reconciliation": "provider_position_absent_accounting_not_settled",
+                                    "updated_at_ms": inventory_checked_at_ms,
+                                }},
+                                None,
+                            ).await.map_err(|error| format!("Live timing absent-position pending settlement persistence failed: {error}"))?;
+                            continue;
+                        }
+                    }
+                }
+            }
+            let lifecycle = if closed_by_timing { "closed_by_timing" } else { "closed_external" };
             associations.update_one(
                 doc! { "owner_uid": &owner, "broker_id": &broker, "account_id": &account,
                     "provider_position_id": &position_id, "opening_edge_id": &edge_id,
                     "lifecycle_status": "active" },
                 doc! { "$set": {
-                    "lifecycle_status": "closed_external",
+                    "lifecycle_status": lifecycle,
                     "closed_at_ms": inventory_checked_at_ms,
-                    "close_observation": "provider_inventory_absent",
+                    "close_observation": if closed_by_timing {
+                        "provider_inventory_absent_and_close_settled"
+                    } else {
+                        "provider_inventory_absent_external_or_rejected_close"
+                    },
                     "updated_at_ms": inventory_checked_at_ms,
                 }},
                 None,
-            ).await.map_err(|error| format!("external Live position close persistence failed: {error}"))?;
+            ).await.map_err(|error| format!("Live absent-position lifecycle persistence failed: {error}"))?;
             let _ = instructions.update_one(
                 instruction_filter.clone(),
                 doc! { "$set": { "status": "completed", "closed_at_ms": inventory_checked_at_ms,
-                    "reconciliation": "provider_position_absent", "updated_at_ms": inventory_checked_at_ms } },
+                    "reconciliation": if closed_by_timing {
+                        "provider_position_absent_and_close_settled"
+                    } else {
+                        "provider_position_absent_external_or_rejected_close"
+                    },
+                    "updated_at_ms": inventory_checked_at_ms } },
                 None,
             ).await;
             let key = crate::instrument_workers::InstrumentWorkerKey {
