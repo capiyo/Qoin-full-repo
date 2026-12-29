@@ -2243,6 +2243,7 @@ pub(crate) async fn run(){
         operating_cycles, paper_sessions, paper_session_runs, paper_session_decisions, paper_session_trades, investment_plans,
         active_cycles: Arc::new(Mutex::new(HashMap::new())),
         active_paper_sessions: Arc::new(Mutex::new(HashMap::new())),
+        card_poke_sessions: Arc::new(Mutex::new(HashMap::new())),
         instrument_workers: crate::instrument_workers::InstrumentWorkerSupervisor::new_with_database(db.clone()),
     };
     state.instrument_workers.set_runtime_state(state.clone()).await;
@@ -2420,6 +2421,11 @@ pub(crate) async fn run(){
         .route("/internal/poke/stop",post(stop_operating_cycle))
         .route("/internal/poke/history",get(get_paper_session_history))
         .route("/internal/poke/runs",get(get_paper_session_runs))
+        .route("/internal/poke/instrument",get(get_instrument_poke))
+        .route("/internal/poke/instrument/start",post(start_instrument_poke))
+        .route("/internal/poke/instrument/pause",post(pause_instrument_poke))
+        .route("/internal/poke/instrument/resume",post(resume_instrument_poke))
+        .route("/internal/poke/instrument/stop",post(stop_instrument_poke))
         .route("/internal/investment-plan",get(get_investment_plan).put(put_investment_plan))
         .route("/internal/market-horizons",get(get_market_horizons))
         .route("/internal/multi-horizon",post(evaluate_multi_horizon_inputs))
