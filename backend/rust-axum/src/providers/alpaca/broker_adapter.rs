@@ -950,6 +950,14 @@ mod tests {
             "current_price":"101","unrealized_pl":"2"
         });
         assert!(AlpacaBrokerAdapter::position(account_id,&no_native_identity,None).is_err());
+        let order = serde_json::json!({"id":"order-1","asset_id":"asset-uuid-123"});
+        assert_eq!(
+            AlpacaBrokerAdapter::native_position_asset_id_for_order(&order,"order-1").unwrap(),
+            "asset-uuid-123",
+        );
+        assert!(AlpacaBrokerAdapter::native_position_asset_id_for_order(&order,"different-order").is_err());
+        let no_asset_id = serde_json::json!({"id":"order-1","symbol":"AAPL"});
+        assert!(AlpacaBrokerAdapter::native_position_asset_id_for_order(&no_asset_id,"order-1").is_err());
         let unknown_side = serde_json::json!({
             "symbol":"AAPL","side":"flat","qty":"2","avg_entry_price":"100",
             "current_price":"101","unrealized_pl":"2"
