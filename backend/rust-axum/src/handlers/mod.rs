@@ -992,8 +992,8 @@ pub(crate) async fn persist_paper_account_checkpoint(
         filter,
         doc! {"$set": fields},
         None,
-    ).await.map_err(|error| format!("Poke instrument checkpoint persistence failed: {error}"))?;
-    if result.matched_count == 1 {
+    ).await;
+    if matches!(&result, Ok(write) if write.matched_count == 1) {
         return Ok(());
     }
 
@@ -1012,7 +1012,12 @@ pub(crate) async fn persist_paper_account_checkpoint(
                 && account.get_str("last_event_id").ok() == Some(event.event_id.as_str())
         });
     if already_applied { return Ok(()); }
-    Err("Poke account checkpoint was fenced by a newer event or revoked session authority".to_owned())
+    match result {
+        Err(write_error) => Err(format!(
+            "Poke instrument checkpoint write is ambiguous ({write_error}); exact event was not confirmed"
+        )),
+        Ok(_) => Err("Poke account checkpoint was fenced by a newer event or revoked session authority".to_owned()),
+    }
 }
 pub(crate) async fn persist_poke_adaptive_checkpoint(
     s: &AppState,
@@ -1055,8 +1060,8 @@ pub(crate) async fn persist_poke_adaptive_checkpoint(
         filter,
         doc! {"$set": fields},
         None,
-    ).await.map_err(|error| format!("Poke adaptive checkpoint persistence failed: {error}"))?;
-    if result.matched_count == 1 {
+    ).await;
+    if matches!(&result, Ok(write) if write.matched_count == 1) {
         return Ok(());
     }
     // Reconcile an ambiguous retry by exact source identity. A later learner
@@ -1073,7 +1078,12 @@ pub(crate) async fn persist_poke_adaptive_checkpoint(
                 && account.get_str("latest_adaptive_decision_event_id").ok() == Some(event.event_id.as_str())
         });
     if already_applied { return Ok(()); }
-    Err("Poke adaptive checkpoint was fenced by a newer tick or revoked session authority".to_owned())
+    match result {
+        Err(write_error) => Err(format!(
+            "Poke adaptive checkpoint write is ambiguous ({write_error}); exact tick was not confirmed"
+        )),
+        Ok(_) => Err("Poke adaptive checkpoint was fenced by a newer tick or revoked session authority".to_owned()),
+    }
 }
 
 pub(crate) async fn archive_paper_session(
