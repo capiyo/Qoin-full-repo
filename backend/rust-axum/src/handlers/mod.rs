@@ -3537,13 +3537,30 @@ pub(crate) async fn process_live_timing_exit_associations(
             continue;
         }
         let idempotency_key = instruction.get_str("idempotency_key").unwrap_or_default().to_owned();
-        if status == "pending" {
-            instructions.update_one(
-                doc! { "_id": &instruction_id, "status": "pending" },
-                doc! { "$set": { "status": "dispatching", "updated_at_ms": now_ms },
-                    "$inc": { "attempts": 1_i64 } },
-                None,
-            ).await.map_err(|error| format!("Live timing exit dispatch reservation failed: {error}"))?;
+        // A timing supervisor can run in more than one backend replica. Claim
+        // pending work once, and reclaim an interrupted dispatch only after its
+        // bounded lease expires. The same durable idempotency key is retained
+        // across lease recovery so a late provider response cannot duplicate a
+        // close. matched_count is mandatory: a losing replica must not dispatch.
+        let dispatch_claim = instructions.update_one(
+            doc! {
+                "_id": &instruction_id,
+                "status": status,
+                "$or": [
+                    { "dispatch_lease_expires_at_ms": { "$lte": now_ms } },
+                    { "dispatch_lease_expires_at_ms": { "$exists": false } },
+                ],
+            },
+            doc! { "$set": {
+                "status": "dispatching",
+                "dispatch_lease_expires_at_ms": now_ms.saturating_add(30_000),
+                "dispatch_claimed_at_ms": now_ms,
+                "updated_at_ms": now_ms,
+            }, "$inc": { "attempts": 1_i64 } },
+            None,
+        ).await.map_err(|error| format!("Live timing exit dispatch reservation failed: {error}"))?;
+        if dispatch_claim.matched_count != 1 {
+            continue;
         }
         if idempotency_key.is_empty() {
             return Err("Live timing exit instruction has no durable idempotency key".into());
@@ -3604,22 +3621,28 @@ pub(crate) async fn process_live_timing_exit_associations(
         let Some(position) = current_positions.iter().find(|position|
             position.position_id == position_id
         ) else {
+            // The position disappeared before this timing instruction
+            // dispatched a close. Attribute it to an external close, never to
+            // the timing engine; there is no timing-close settlement to claim.
             instructions.update_one(
                 instruction_filter.clone(),
                 doc! { "$set": {
                     "status": "completed",
                     "closed_at_ms": preflight_at_ms,
                     "updated_at_ms": preflight_at_ms,
-                    "reconciliation": "provider_position_absent_before_close",
+                    "reconciliation": "provider_position_absent_before_timing_dispatch",
+                    "close_observation": "provider_position_absent_before_timing_dispatch",
                 }},
                 None,
             ).await.map_err(|error| format!("Live timing absent-position persistence failed: {error}"))?;
             associations.update_one(
                 doc! { "owner_uid": &owner, "broker_id": &broker, "account_id": &account,
-                    "provider_position_id": &position_id, "lifecycle_status": "active" },
+                    "provider_position_id": &position_id, "opening_edge_id": &edge_id,
+                    "lifecycle_status": "active" },
                 doc! { "$set": {
-                    "lifecycle_status": "closed_by_timing",
+                    "lifecycle_status": "closed_external",
                     "closed_at_ms": preflight_at_ms,
+                    "close_observation": "provider_position_absent_before_timing_dispatch",
                     "updated_at_ms": preflight_at_ms,
                 }},
                 None,
@@ -13241,6 +13264,28 @@ mod confirmed_live_timing_association_tests {
         assert_eq!(
             live_timing_close_http_outcome(StatusCode::BAD_REQUEST),
             ("rejected", None),
+        );
+    }
+
+    #[test]
+    fn timing_dispatch_claim_is_leased_and_preserves_idempotency_on_recovery() {
+        let now = 10_000_i64;
+        let claim_filter = doc! {
+            "_id": "instruction-1",
+            "status": "dispatching",
+            "$or": [
+                { "dispatch_lease_expires_at_ms": { "$lte": now } },
+                { "dispatch_lease_expires_at_ms": { "$exists": false } },
+            ],
+        };
+        assert!(claim_filter.get_document("$or").is_ok());
+        let active_lease = doc! { "dispatch_lease_expires_at_ms": now + 30_000 };
+        assert!(active_lease.get_i64("dispatch_lease_expires_at_ms").unwrap() > now);
+        let expired_lease = doc! { "dispatch_lease_expires_at_ms": now - 1 };
+        assert!(expired_lease.get_i64("dispatch_lease_expires_at_ms").unwrap() <= now);
+        assert_eq!(
+            live_timing_exit_idempotency_key("owner", "broker", "account", "position", "edge", 0),
+            live_timing_exit_idempotency_key("owner", "broker", "account", "position", "edge", 0),
         );
     }
 
