@@ -578,7 +578,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
         </div>
       </footer>
       {instrumentPokeError ? <p className="market-card-poke-error" role="alert">{instrumentPokeError}</p> : null}
-      {instrumentPoke?.active ? <p className="market-card-poke-status" aria-live="polite">Independent simulated Poke · {instrumentPoke.paused ? "Paused" : "Running"} · {instrumentPoke.account?.events ?? 0} events</p> : null}
+      {instrumentPoke?.cycle_id ? <p className="market-card-poke-status" aria-live="polite">Independent simulated Poke · {instrumentPoke.active ? (instrumentPoke.paused ? "Paused" : "Running") : "Stopped"} · {instrumentPoke.account?.events ?? 0} events · Equity {instrumentPoke.account?.equity == null ? "—" : instrumentPoke.account.equity.toLocaleString(undefined,{maximumFractionDigits:2})}</p> : null}
     </article>
     {chartOpen ? createPortal(<div className="qoin-chart-sheet-backdrop" data-modal-zone={archiveFeatures ? "archive" : "market"} style={archiveFeatures ? getModalOwnerStyle("archive") as CSSProperties : undefined} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setChartOpen(false); }}>
       <section className="qoin-chart-sheet" role="dialog" aria-modal="true" aria-label={item.name + " price chart"}>
