@@ -1348,6 +1348,8 @@ mod tests {
         let expected = adaptive_decision("BTCUSDT", "venue-a", "buy");
         let account = session.accounts.get_mut("venue-a::BTCUSDT").unwrap();
         account.latest_adaptive_decision = Some(PokeAdaptiveDecisionReplay::from(&expected));
+        account.latest_adaptive_decision_ts_ms = Some(1_000);
+        account.latest_adaptive_decision_event_id = Some("e1000".into());
         account.last_adaptive_tick_event_time_ms = Some(1_000);
 
         let restored: PaperSession =
@@ -1364,6 +1366,9 @@ mod tests {
         assert!(restored.adaptive_decision_for_event(
             &event(2_000, Some(99.9), Some(100.1))
         ).is_none());
+        let mut sibling = event(1_000, Some(99.9), Some(100.1));
+        sibling.event_id = "different-event-at-same-time".into();
+        assert!(restored.adaptive_decision_for_event(&sibling).is_none());
     }
 
     #[test]
