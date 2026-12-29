@@ -151,6 +151,13 @@ impl PairAccumulator {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PendingFeederOutcome {
+    pub edge_id: String,
+    pub decision_ts_ms: i64,
+    pub feeder_values: BTreeMap<String, f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct HierarchicalVectorLearner {
     pub schema_fingerprint: String,
     pub feeder_keys: Vec<String>,
@@ -158,6 +165,8 @@ pub struct HierarchicalVectorLearner {
     /// Non-negative, per-mainstream feeder influence weights.
     pub feeder_influence: BTreeMap<String, f64>,
     pub feeder_outcome_counts: BTreeMap<String, u64>,
+    #[serde(default)]
+    pub pending_outcomes: Vec<PendingFeederOutcome>,
     /// Complete mainstream x mainstream relationship state, row-major.
     pub mainstream_pairs: Vec<PairAccumulator>,
     /// Complete feeder + mainstream + market aggregate relationship state, row-major.
@@ -185,7 +194,7 @@ impl HierarchicalVectorLearner {
         let n = mainstream_keys.len();
         let layer_n = layer_keys.len();
         Ok(Self { schema_fingerprint: schema.fingerprint.clone(), feeder_keys,
-            mainstream_keys, feeder_influence: influence, feeder_outcome_counts: BTreeMap::new(),
+            mainstream_keys, feeder_influence: influence, feeder_outcome_counts: BTreeMap::new(), pending_outcomes: Vec::new(),
             mainstream_pairs: vec![PairAccumulator::default(); n*n], layer_keys,
             layer_pairs: vec![PairAccumulator::default(); layer_n*layer_n],
             observations: 0, last_event_time_ms: None })
@@ -317,6 +326,39 @@ impl HierarchicalVectorLearner {
         Ok(())
     }
 
+    /// Keep the exact feeder vector that contributed to an eligible edge decision.
+    /// It is paired only with that edge's later, forward-matured outcome.
+    pub fn queue_edge_outcome(&mut self, edge_id: &str, decision_ts_ms: i64,
+        feeder_values: BTreeMap<String, f64>) -> Result<(), String> {
+        if edge_id.trim().is_empty() || decision_ts_ms <= 0 || feeder_values.is_empty()
+            || self.pending_outcomes.len() >= 512
+            || feeder_values.iter().any(|(key, value)| !self.feeder_keys.contains(key)
+                || !value.is_finite() || !(0.0..=1.0).contains(value))
+            || self.pending_outcomes.iter().any(|sample|
+                sample.edge_id == edge_id && sample.decision_ts_ms == decision_ts_ms) {
+            return Err("invalid or duplicate pending feeder outcome".into());
+        }
+        self.pending_outcomes.push(PendingFeederOutcome { edge_id: edge_id.to_owned(),
+            decision_ts_ms, feeder_values });
+        Ok(())
+    }
+
+    /// Train the feeder influence weights from the matching matured edge label only.
+    pub fn mature_edge_outcome(&mut self, schema: &HierarchicalVectorSchema, edge_id: &str,
+        decision_ts_ms: i64, available_at_ms: i64, signed_outcome: f64) -> Result<bool, String> {
+        if available_at_ms <= decision_ts_ms || !signed_outcome.is_finite()
+            || !(-1.0..=1.0).contains(&signed_outcome) {
+            return Err("non-causal or invalid matured feeder outcome".into());
+        }
+        let Some(index) = self.pending_outcomes.iter().position(|sample|
+            sample.edge_id == edge_id && sample.decision_ts_ms == decision_ts_ms) else {
+            return Ok(false);
+        };
+        let sample = self.pending_outcomes.remove(index);
+        self.learn_outcome(schema, &sample.feeder_values, signed_outcome, 0.01)?;
+        Ok(true)
+    }
+
     pub fn checkpoint(&self) -> Result<Vec<u8>, serde_json::Error> { serde_json::to_vec(self) }
     pub fn restore(schema: &HierarchicalVectorSchema, bytes: &[u8]) -> Result<Self, String> {
         let state:Self=serde_json::from_slice(bytes).map_err(|e|e.to_string())?;
@@ -327,6 +369,11 @@ impl HierarchicalVectorLearner {
             || state.layer_keys!=expected.layer_keys
             || state.layer_pairs.len()!=expected.layer_pairs.len()
             || state.feeder_influence.len()!=expected.feeder_influence.len()
+            || state.pending_outcomes.len() > 512
+            || state.pending_outcomes.iter().any(|sample| sample.edge_id.trim().is_empty()
+                || sample.decision_ts_ms <= 0 || sample.feeder_values.is_empty()
+                || sample.feeder_values.iter().any(|(key,value)| !expected.feeder_keys.contains(key)
+                    || !value.is_finite() || !(0.0..=1.0).contains(value)))
             || state.feeder_influence.values().any(|v|!v.is_finite()||*v<0.0||*v>1.0)
             || state.mainstream_pairs.iter().chain(&state.layer_pairs).any(|p|p.count>state.observations
                 ||!p.mean_left.is_finite()||!p.mean_right.is_finite()
