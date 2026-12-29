@@ -324,6 +324,8 @@ impl HierarchicalVectorLearner {
         if state.schema_fingerprint!=expected.schema_fingerprint || state.feeder_keys!=expected.feeder_keys
             || state.mainstream_keys!=expected.mainstream_keys
             || state.mainstream_pairs.len()!=expected.mainstream_pairs.len()
+            || state.layer_keys!=expected.layer_keys
+            || state.layer_pairs.len()!=expected.layer_pairs.len()
             || state.feeder_influence.len()!=expected.feeder_influence.len()
             || state.feeder_influence.values().any(|v|!v.is_finite()||*v<0.0||*v>1.0)
             || state.mainstream_pairs.iter().chain(&state.layer_pairs).any(|p|p.count>state.observations
