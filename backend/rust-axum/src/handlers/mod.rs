@@ -6782,6 +6782,9 @@ pub(crate) async fn ingest(
     let mut adaptive_tick_evaluation: Option<serde_json::Value> = None;
     let mut poke_adaptive_decisions: BTreeMap<String, crate::adaptive_mechanics::AdaptiveMechanicsDecision> = BTreeMap::new();
     let mut poke_adaptive_checkpoints: Vec<(String, PaperSession)> = Vec::new();
+    // Stage Poke learner mutations off-cache until the corresponding account
+    // event and its idempotent history records are durable in MongoDB.
+    let mut poke_staged_sessions: BTreeMap<String, PaperSession> = BTreeMap::new();
     if config.window_ms == crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS {
         let cache_key = format!("{}:{}", event.venue, event.symbol);
         let cached_entry = s.adaptive_tick_cache.read().ok()
@@ -6954,14 +6957,15 @@ pub(crate) async fn ingest(
                     // matured outcome queue, edge lifecycle and timing calibration.
                     // This is deliberately separate from the shared Live learner.
                     {
-                        let mut sessions = s.active_paper_sessions.lock().await;
-                        for (owner_uid, paper) in sessions.iter_mut() {
-                            let owns_instrument_worker = paper.instrument_worker_keys(owner_uid).iter()
+                        let sessions = s.active_paper_sessions.lock().await;
+                        for (owner_uid, current_paper) in sessions.iter() {
+                            let owns_instrument_worker = current_paper.instrument_worker_keys(owner_uid).iter()
                                 .any(|key| key.broker.eq_ignore_ascii_case(&event.venue)
                                     && key.instrument.eq_ignore_ascii_case(&event.symbol)
                                     && owned_worker_keys.contains(key));
                             if !owns_instrument_worker { continue; }
-                            match paper.observe_adaptive_tick(
+                            let mut staged_paper = current_paper.clone();
+                            match staged_paper.observe_adaptive_tick(
                                 &event,
                                 &entry.schema,
                                 &tick,
@@ -6969,11 +6973,12 @@ pub(crate) async fn ingest(
                             ) {
                                 Ok(Some(decision)) => {
                                     poke_adaptive_decisions.insert(owner_uid.clone(), decision);
-                                    if paper.adaptive_checkpoint_due(&event) {
-                                        let mut checkpoint = paper.clone();
+                                    if staged_paper.adaptive_checkpoint_due(&event) {
+                                        let mut checkpoint = staged_paper.clone();
                                         checkpoint.mark_adaptive_checkpointed(&event);
                                         poke_adaptive_checkpoints.push((owner_uid.clone(), checkpoint));
                                     }
+                                    poke_staged_sessions.insert(owner_uid.clone(), staged_paper);
                                 }
                                 Ok(None) => {}
                                 Err(error) => tracing::warn!(
@@ -6992,12 +6997,9 @@ pub(crate) async fn ingest(
                                 "retryable":true
                             })));
                         }
-                        let mut sessions = s.active_paper_sessions.lock().await;
-                        if let Some(paper) = sessions.get_mut(&owner_uid) {
-                            if paper.cycle_id_owned() == checkpoint.cycle_id_owned() {
-                                paper.mark_adaptive_checkpointed(&event);
-                            }
-                        }
+                        // Keep the checkpointed learner staged. If later event
+                        // history/account persistence fails, the active cache is
+                        // not advanced past an event that has not been committed.
                     }
                     if let Ok(decision) = crate::adaptive_mechanics::evaluate_adaptive_tick_snapshot(
                         &entry.schema, &entry.learner, &tick,
@@ -9015,8 +9017,10 @@ pub(crate) async fn ingest(
         }
 
         let paper_updates = {
-            let mut sessions = s.active_paper_sessions.lock().await;
-            sessions.iter_mut().filter_map(|(owner_uid, paper)| {
+            let sessions = s.active_paper_sessions.lock().await;
+            sessions.iter().filter_map(|(owner_uid, current_paper)| {
+                let mut paper = poke_staged_sessions.get(owner_uid).cloned()
+                    .unwrap_or_else(|| current_paper.clone());
                 let worker_keys = paper.instrument_worker_keys(owner_uid);
                 let owns_instrument_worker = worker_keys.iter()
                     .any(|key| key.broker.eq_ignore_ascii_case(&event.venue)
@@ -9045,7 +9049,7 @@ pub(crate) async fn ingest(
                     &s.signal_strategy_version,
                     poke_adaptive_decisions.get(owner_uid),
                 ).map(|(decision, trade)| (
-                    owner_uid.clone(), paper.clone(), decision, trade, poke_timing_draft,
+                    owner_uid.clone(), paper, decision, trade, poke_timing_draft,
                 ))
             }).collect::<Vec<_>>()
         };
@@ -9075,6 +9079,7 @@ pub(crate) async fn ingest(
                     "error":"Poke simulated account state persistence failed","checkpoint_persisted":checkpoint_persisted
                 })));
             }
+            poke_staged_sessions.insert(owner_uid.clone(), paper);
             if let Some((worker_key, draft)) = poke_timing_draft {
                 match s.instrument_workers.record_mechanics_timing_draft(&worker_key, draft).await {
                     Ok(true) => {}
@@ -9090,6 +9095,22 @@ pub(crate) async fn ingest(
                     ),
                 }
             }
+        }
+    }
+
+    // Publish staged Poke state only after MongoDB has accepted the event
+    // decision, optional trade, account checkpoint, and adaptive checkpoint.
+    // A failed write leaves the prior in-memory state retryable.
+    if !poke_staged_sessions.is_empty() {
+        let mut sessions = s.active_paper_sessions.lock().await;
+        for (owner_uid, staged) in poke_staged_sessions {
+            if let Some(current) = sessions.get(&owner_uid) {
+                if current.cycle_id_owned() != staged.cycle_id_owned()
+                    || current.persisted_state_is_newer_than(&staged) {
+                    continue;
+                }
+            }
+            sessions.insert(owner_uid, staged);
         }
     }
 
