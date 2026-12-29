@@ -2975,13 +2975,16 @@ pub(crate) async fn process_live_timing_exit_associations(
     // The previous index omitted edge identity and blocked a later, distinct
     // opening of the same provider position. The deterministic _id now scopes
     // owner + broker + account + position + opening edge.
-    let _ = instructions.drop_index("uq_live_timing_exit_instruction_position", None).await;
     let index = mongodb::IndexModel::builder()
         .keys(doc! { "owner_uid": 1, "broker_id": 1, "account_id": 1, "provider_position_id": 1, "opening_edge_id": 1 })
         .options(IndexOptions::builder().unique(true)
             .name("uq_live_timing_exit_instruction_position_edge".to_owned()).build())
         .build();
     LIVE_TIMING_EXIT_INSTRUCTION_INDEX.get_or_try_init(|| async {
+        // Migrate the legacy key once per process, not once per five-second
+        // supervisor pass. Repeated DDL on every pass adds database load and
+        // lets separate replicas race the same obsolete-index drop.
+        let _ = instructions.drop_index("uq_live_timing_exit_instruction_position", None).await;
         instructions.create_index(index, None).await
             .map(|_| ())
             .map_err(|error| format!("Live timing exit instruction index unavailable: {error}"))
