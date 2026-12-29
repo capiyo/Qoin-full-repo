@@ -3115,7 +3115,7 @@ pub(crate) async fn process_live_timing_exit_associations(
                 }},
                 None,
             ).await.map_err(|error| format!("Live absent-position lifecycle persistence failed: {error}"))?;
-            let _ = instructions.update_one(
+            instructions.update_one(
                 instruction_filter.clone(),
                 doc! { "$set": { "status": "completed", "closed_at_ms": inventory_checked_at_ms,
                     "reconciliation": if closed_by_timing {
@@ -3125,7 +3125,7 @@ pub(crate) async fn process_live_timing_exit_associations(
                     },
                     "updated_at_ms": inventory_checked_at_ms } },
                 None,
-            ).await;
+            ).await.map_err(|error| format!("Live absent-position instruction completion persistence failed: {error}"))?;
             let key = crate::instrument_workers::InstrumentWorkerKey {
                 owner: owner.clone(), broker: broker.clone(), account: account.clone(), instrument: instrument.clone(),
             };
@@ -3383,7 +3383,8 @@ pub(crate) async fn process_live_timing_exit_associations(
                 ).await.map_err(|error| format!("Live timing exit completion persistence failed: {error}"))?;
                 associations.update_one(
                     doc! { "owner_uid": &owner, "broker_id": &broker, "account_id": &account,
-                        "provider_position_id": &position_id, "lifecycle_status": "active" },
+                        "provider_position_id": &position_id, "opening_edge_id": &edge_id,
+                        "lifecycle_status": "active" },
                     doc! { "$set": {
                         "lifecycle_status": lifecycle_status,
                         "closed_at_ms": checked_at_ms,
@@ -3701,7 +3702,8 @@ pub(crate) async fn process_live_timing_exit_associations(
             ).await.map_err(|error| format!("Live timing absent-before-dispatch classification persistence failed: {error}"))?;
             associations.update_one(
                 doc! { "owner_uid": &owner, "broker_id": &broker, "account_id": &account,
-                    "provider_position_id": &position_id, "lifecycle_status": "active" },
+                    "provider_position_id": &position_id, "opening_edge_id": &edge_id,
+                        "lifecycle_status": "active" },
                 doc! { "$set": {
                     "lifecycle_status": lifecycle_status,
                     "closed_at_ms": attempted_at_ms,
