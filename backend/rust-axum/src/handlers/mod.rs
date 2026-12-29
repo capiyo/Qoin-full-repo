@@ -13693,7 +13693,7 @@ mod confirmed_live_timing_association_tests {
                         "dispatch_lease_owner":format!("replica-{replica}"),
                         "dispatch_claimed_at_ms":claim_at,
                         "dispatch_lease_expires_at_ms":claim_at + 30_000
-                    }, "$inc":{"attempts":1_i64} },
+                    }, "$inc":{"attempts":1_i64,"dispatch_generation":1_i64} },
                     None,
                 ).await.unwrap().matched_count
             })
@@ -13796,16 +13796,27 @@ mod confirmed_live_timing_association_tests {
                 "dispatch_lease_owner":"replica-recovery",
                 "dispatch_claimed_at_ms":takeover_at,
                 "dispatch_lease_expires_at_ms":takeover_at + 30_000
-            }},
+            }, "$inc":{"dispatch_generation":1_i64}},
             None,
         ).await.unwrap();
         assert_eq!(takeover.matched_count,1);
+        let stale_replica_write = instructions.update_one(
+            doc! {
+                "_id":"owner-a|exness|account-a|provider-position-1|edge-a",
+                "dispatch_generation":1_i64
+            },
+            doc! { "$set":{"status":"completed","stale_replica_write":true}},
+            None,
+        ).await.unwrap();
+        assert_eq!(stale_replica_write.matched_count,0,
+            "a stale replica must not overwrite the successor's dispatch state");
         let after_restart = restarted_client.database(&database_name)
             .collection::<Document>("live_timing_exit_instructions")
             .find_one(doc!{"_id":"owner-a|exness|account-a|provider-position-1|edge-a"},None)
             .await.unwrap().unwrap();
         assert_eq!(after_restart.get_str("idempotency_key").unwrap(),"qoin-timing-exit-stable");
         assert_eq!(after_restart.get_str("dispatch_lease_owner").unwrap(),"replica-recovery");
+        assert_eq!(after_restart.get_i64("dispatch_generation").unwrap(),2);
 
         // The checkpoint fallback is callable with no worker actor/lease and
         // no scanner state. Missing timing state fails closed for risk reduction.
