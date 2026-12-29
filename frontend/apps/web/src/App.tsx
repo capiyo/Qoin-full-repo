@@ -16,7 +16,7 @@ import { createPortal } from "react-dom";
 import { clearQoinPrivateCache } from "@qoin/cache";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinBrokerAccountInstruments, getQoinBrokerAccountPurposeSelections, putQoinBrokerAccountPurposeSelection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinPokeConfig, saveQoinPokeConfig, startQoinPoke, pauseQoinPoke, resumeQoinPoke, stopQoinPoke, getQoinPokeSession, getQoinPokeSessionHistory, type QoinPokeSessionSnapshot, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, type QoinPaperAccountConfig, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences, type QoinBrokerAccountPurpose } from "@qoin/core";
+import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinBrokerAccountInstruments, getQoinBrokerAccountPurposeSelections, putQoinBrokerAccountPurposeSelection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinPokeConfig, saveQoinPokeConfig, startQoinPoke, pauseQoinPoke, resumeQoinPoke, stopQoinPoke, getQoinPokeSession, getQoinPokeSessionHistory, getQoinInstrumentPoke, startQoinInstrumentPoke, pauseQoinInstrumentPoke, resumeQoinInstrumentPoke, stopQoinInstrumentPoke, type QoinInstrumentPokeSnapshot, type QoinPokeSessionSnapshot, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, type QoinPaperAccountConfig, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences, type QoinBrokerAccountPurpose } from "@qoin/core";
 
 function getModalOwnerStyle(zone: "archive" | "mechanics"): Record<string, string> {
   if (typeof window === "undefined" || window.innerWidth < 1100) return {};
@@ -404,6 +404,29 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
   const comments = social?.comments || [];
   const latestComment = comments[comments.length - 1];
   const [chartOpen, setChartOpen] = useState(false);
+  const [instrumentPoke, setInstrumentPoke] = useState<QoinInstrumentPokeSnapshot | null>(null);
+  const [instrumentPokeBusy, setInstrumentPokeBusy] = useState(false);
+  const [instrumentPokeError, setInstrumentPokeError] = useState("");
+  const pokeSymbol = item.engineSymbol || item.symbol;
+  const pokeVenue = item.engineVenue || item.venue || "";
+  useEffect(() => {
+    if (item.demo || !pokeSymbol || !pokeVenue) return;
+    let active = true;
+    void getQoinInstrumentPoke(pokeSymbol, pokeVenue).then((snapshot) => { if (active) setInstrumentPoke(snapshot); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [item.demo, pokeSymbol, pokeVenue]);
+  const runInstrumentPoke = async (action: "start" | "pause" | "resume" | "stop") => {
+    if (instrumentPokeBusy || !pokeSymbol || !pokeVenue || item.demo) return;
+    setInstrumentPokeBusy(true); setInstrumentPokeError("");
+    try {
+      const snapshot = action === "start" ? await startQoinInstrumentPoke(pokeSymbol, pokeVenue)
+        : action === "pause" ? await pauseQoinInstrumentPoke(pokeSymbol, pokeVenue)
+        : action === "resume" ? await resumeQoinInstrumentPoke(pokeSymbol, pokeVenue)
+        : await stopQoinInstrumentPoke(pokeSymbol, pokeVenue);
+      setInstrumentPoke(snapshot);
+    } catch (error) { setInstrumentPokeError(error instanceof Error ? error.message : "Instrument Poke action failed."); }
+    finally { setInstrumentPokeBusy(false); }
+  };
 
   useEffect(() => {
     if (!chartOpen) return;
@@ -529,9 +552,10 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
           <button type="button" className="market-card-action" onClick={(event) => { event.stopPropagation(); onOpen(); }}>
             <span aria-hidden="true">↗</span><small>Open Mechanics</small>
           </button>
-          <button type="button" className="market-card-action" aria-label={"Open Poke controls for " + item.name} onClick={(event) => { event.stopPropagation(); document.getElementById("qoin-poke-control-center")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>
-            <span aria-hidden="true">◉</span><small>Poke</small>
+          <button type="button" className="market-card-action" aria-label={(instrumentPoke?.active ? (instrumentPoke.paused ? "Resume" : "Pause") : "Start") + " independent Poke for " + item.name} disabled={item.demo || instrumentPokeBusy || !pokeVenue} onClick={(event) => { event.stopPropagation(); void runInstrumentPoke(!instrumentPoke?.active ? "start" : instrumentPoke.paused ? "resume" : "pause"); }}>
+            <span aria-hidden="true">◉</span><small>{instrumentPokeBusy ? "Poke…" : instrumentPoke?.active ? (instrumentPoke.paused ? "Resume Poke" : "Pause Poke") : "Start Poke"}</small>
           </button>
+          {instrumentPoke?.active ? <button type="button" className="market-card-action" disabled={instrumentPokeBusy} onClick={(event) => { event.stopPropagation(); void runInstrumentPoke("stop"); }}><span aria-hidden="true">■</span><small>Stop Poke</small></button> : null}
           <button type="button" className="market-card-action" onClick={(event) => { event.stopPropagation(); setChartOpen(true); }} title="Open market chart" aria-label={"Open chart for " + item.name}>
             <span aria-hidden="true">▥</span><small>Chart</small>
           </button>
@@ -543,6 +567,8 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
           </button>
         </div>
       </footer>
+      {instrumentPokeError ? <p className="market-card-poke-error" role="alert">{instrumentPokeError}</p> : null}
+      {instrumentPoke?.active ? <p className="market-card-poke-status" aria-live="polite">Independent simulated Poke · {instrumentPoke.paused ? "Paused" : "Running"} · {instrumentPoke.account?.events ?? 0} events</p> : null}
     </article>
     {chartOpen ? createPortal(<div className="qoin-chart-sheet-backdrop" data-modal-zone={archiveFeatures ? "archive" : "market"} style={archiveFeatures ? getModalOwnerStyle("archive") as CSSProperties : undefined} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setChartOpen(false); }}>
       <section className="qoin-chart-sheet" role="dialog" aria-modal="true" aria-label={item.name + " price chart"}>
