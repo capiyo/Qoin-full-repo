@@ -198,19 +198,19 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
     let active = true;
     const load = async (hydrateForm: boolean) => {
       try {
-        await refresh(hydrateForm);
-        if (active) {
+        const applied = await refresh(hydrateForm);
+        if (active && applied) {
           authRequested.current = false;
           setStatus("");
+          setLoading(false);
         }
       } catch (error) {
         if (active) {
           const message = error instanceof Error ? error.message : "Poke status is unavailable.";
           setStatus(message);
           if (/unauthori[sz]ed|sign.?in|session expired/i.test(message)) requestAuth();
+          setLoading(false);
         }
-      } finally {
-        if (active) setLoading(false);
       }
     };
     void load(true);
