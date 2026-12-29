@@ -805,25 +805,7 @@ impl InstrumentWorkerSupervisor {
     /// namespace is virtual and cannot alias a funded broker account.
     async fn poke_session_is_active(&self, key: &InstrumentWorkerKey) -> Result<bool, String> {
         let Some(database) = self.database.as_ref() else { return Ok(true); };
-        let Some(cycle_id) = key.account.strip_prefix("poke:") else { return Ok(false); };
-        let session = database.collection::<Document>("paper_sessions").find_one(
-            doc! {"owner_uid": &key.owner, "session_key": "active",
-                "cycle_id": cycle_id, "active": true, "paused": {"$ne": true}},
-            None,
-        ).await.map_err(|error| format!("Poke session authority lookup failed: {error}"))?;
-        if session.is_none() {
-            return Ok(false);
-        }
-        // The operating-cycle document is an independent durable lifecycle
-        // fence. A pause can be committed there before the simulated ledger
-        // write finishes; checking both prevents another replica from feeding
-        // Poke events in that partial-commit window.
-        let cycle = database.collection::<Document>("operating_cycles").find_one(
-            doc! {"owner_uid": &key.owner, "cycle_id": "active",
-                "active": true, "paused": {"$ne": true}},
-            None,
-        ).await.map_err(|error| format!("Poke operating-cycle authority lookup failed: {error}"))?;
-        Ok(cycle.is_some())
+        poke_session_authority_is_active(database, key).await
     }
 
     pub async fn ensure_poke_worker(
@@ -1396,12 +1378,39 @@ async fn acquire_cpu(cpu: Arc<Semaphore>) -> Option<OwnedSemaphorePermit> {
     cpu.acquire_owned().await.ok()
 }
 
+async fn poke_session_authority_is_active(
+    database: &Database,
+    key: &InstrumentWorkerKey,
+) -> Result<bool, String> {
+    let Some(cycle_id) = key.account.strip_prefix("poke:") else { return Ok(false); };
+    let session = database.collection::<Document>("paper_sessions").find_one(
+        doc! {"owner_uid": &key.owner, "session_key": "active",
+            "cycle_id": cycle_id, "active": true, "paused": {"$ne": true}},
+        None,
+    ).await.map_err(|error| format!("Poke session authority lookup failed: {error}"))?;
+    if session.is_none() { return Ok(false); }
+    // Check the independently persisted operating cycle at the actor boundary,
+    // not only at the HTTP/provider-event boundary. This closes the pause race
+    // where a pause is durable but lease cleanup has not reached this replica.
+    let cycle = database.collection::<Document>("operating_cycles").find_one(
+        doc! {"owner_uid": &key.owner, "cycle_id": "active",
+            "active": true, "paused": {"$ne": true}},
+        None,
+    ).await.map_err(|error| format!("Poke operating-cycle authority lookup failed: {error}"))?;
+    Ok(cycle.is_some())
+}
+
 async fn worker_lease_is_current(
     runtime: &crate::AppState,
     key: &InstrumentWorkerKey,
     lease_owner: &str,
     fencing_generation: i64,
 ) -> bool {
+    if key.account.starts_with("poke:")
+        && !poke_session_authority_is_active(&runtime.database, key).await.unwrap_or(false)
+    {
+        return false;
+    }
     let now_ms = chrono::Utc::now().timestamp_millis();
     runtime.database.collection::<Document>("instrument_worker_leases").find_one(
         doc! {"owner_uid": &key.owner, "broker_id": &key.broker,
