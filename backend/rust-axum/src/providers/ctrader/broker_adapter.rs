@@ -270,8 +270,8 @@ impl CTraderBrokerAdapter {
     async fn symbol_metadata(
         &self, owner_uid:&str, account_id:&str, symbol_id:i64,
     )->Result<(serde_json::Value,serde_json::Value,serde_json::Value,serde_json::Value),ContractError>{
-        let account_numeric=account_id.parse::<u64>()
-            .map_err(|_|ContractError::InvalidAccount("cTrader account ID must be numeric".into()))?;
+        let account_numeric=account_id.parse::<i64>().ok().filter(|value|*value>0)
+            .ok_or_else(||ContractError::InvalidAccount("cTrader account ID must be a positive integer".into()))?;
         let _guard=self.metadata_lock.lock().await;
         let responses=crate::broker_oauth::ctrader_market_data_batch(
             &self.database,&self.http_client,owner_uid,account_id,
@@ -735,7 +735,7 @@ impl BrokerAdapter for CTraderBrokerAdapter {
             serde_json::json!({"ctidTraderAccountId":account_numeric,"orderId":order_numeric}),
             2182,None,
         ).await?;
-        if CTraderBrokerAdapter::integer(payload.get("ctidTraderAccountId"))!=Some(account_numeric as i64) {
+        if CTraderBrokerAdapter::integer(payload.get("ctidTraderAccountId"))!=Some(account_numeric) {
             return Err(ContractError::InvalidAccount("cTrader order details response account does not match selected account".into()));
         }
         let order=payload.get("order")
@@ -1047,5 +1047,69 @@ mod account_stream_tests {
         assert!(!ctrader_stream_tasks_live(true, false));
         assert!(!ctrader_stream_tasks_live(false, true));
         assert!(!ctrader_stream_tasks_live(true, true));
+    }
+}
+
+
+#[cfg(test)]
+mod ctrader_native_execution_report_tests {
+    use super::*;
+
+    fn details(position_id: i64) -> serde_json::Value {
+        serde_json::json!({
+            "ctidTraderAccountId":1234,
+            "order":{"orderId":456,"tradeData":{"symbolId":5}},
+            "deal":[
+                {"dealId":11,"orderId":456,"positionId":position_id,"symbolId":5,
+                 "dealStatus":2,"filledVolume":5000000,"executionTimestamp":1000,"executionPrice":1.08},
+                {"dealId":12,"orderId":456,"positionId":position_id,"symbolId":5,
+                 "dealStatus":3,"filledVolume":5000000,"executionTimestamp":1500,"executionPrice":1.081}
+            ]
+        })
+    }
+
+    #[test]
+    fn cTrader_deal_records_supply_exact_native_position_and_partial_fill_history() {
+        let payload=details(789);
+        let reports=ctrader_reports_from_order_details(
+            "1234",456,&payload,Decimal::from(10_000_000_i64),900,1_600,
+        ).unwrap();
+        assert_eq!(reports.len(),2);
+        assert_eq!(reports[0].execution_id,"11");
+        assert_eq!(reports[1].execution_id,"12");
+        assert_eq!(reports[0].provider_position_id.as_deref(),Some("789"));
+        assert_eq!(reports[1].provider_position_id.as_deref(),Some("789"));
+        assert_eq!(reports[0].last_fill_quantity,Decimal::new(5,1));
+        assert_eq!(reports[1].cumulative_quantity,Decimal::ONE);
+
+        // Order details contain the complete deal history: a time-window read
+        // returns the in-window fill with its true order cumulative quantity.
+        let later=ctrader_reports_from_order_details(
+            "1234",456,&payload,Decimal::from(10_000_000_i64),1_400,1_600,
+        ).unwrap();
+        assert_eq!(later.len(),1);
+        assert_eq!(later[0].cumulative_quantity,Decimal::ONE);
+    }
+
+    #[test]
+    fn cTrader_execution_reports_reject_account_order_and_missing_position_mismatches() {
+        let payload=details(789);
+        assert!(ctrader_reports_from_order_details(
+            "9999",456,&payload,Decimal::from(10_000_000_i64),0,2_000,
+        ).is_err());
+        assert!(ctrader_reports_from_order_details(
+            "1234",457,&payload,Decimal::from(10_000_000_i64),0,2_000,
+        ).is_err());
+        let mut missing=details(789);
+        missing["deal"][0].as_object_mut().unwrap().remove("positionId");
+        assert!(ctrader_reports_from_order_details(
+            "1234",456,&missing,Decimal::from(10_000_000_i64),0,2_000,
+        ).is_err());
+        let mut mixed=details(789);
+        mixed["deal"][1]["positionId"]=serde_json::json!(790);
+        let reports=ctrader_reports_from_order_details(
+            "1234",456,&mixed,Decimal::from(10_000_000_i64),0,2_000,
+        ).unwrap();
+        assert_ne!(reports[0].provider_position_id,reports[1].provider_position_id);
     }
 }
