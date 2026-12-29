@@ -14167,7 +14167,7 @@ async fn process_card_poke_market_event(
         let venue = parts.next().unwrap_or_default();
         let symbol = parts.next().unwrap_or_default();
         let session_key = format!("card:{venue}:{symbol}");
-        persist_card_poke_session(s, &owner, &session_key, &paper).await?;
+        persist_card_poke_event_session(s, &owner, &session_key, &paper).await?;
         let mut sessions = s.card_poke_sessions.lock().await;
         if let Some(current) = sessions.get(&key) {
             if current.cycle_id_owned() != paper.cycle_id_owned()
@@ -14179,7 +14179,7 @@ async fn process_card_poke_market_event(
 }
 
 async fn persist_card_poke_session(
-    s: &AppState, owner_uid: &str, session_key: &str, session: &PaperSession,
+    s: &AppState, owner_uid: &str, session_key: &str, session: &PaperSession, expected_paused: bool,
 ) -> Result<(), String> {
     let mut document = mongodb::bson::to_document(session).map_err(|e| e.to_string())?;
     document.insert("owner_uid", owner_uid);
@@ -14188,7 +14188,7 @@ async fn persist_card_poke_session(
     let active = document.get_bool("active").unwrap_or(false);
     let paused = document.get_bool("paused").unwrap_or(false);
     let result = s.paper_sessions.replace_one(
-        doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id.clone()},
+        doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id.clone(),"active":true,"paused":expected_paused},
         document,
         None,
     ).await.map_err(|e| format!("instrument Poke session persistence failed: {e}"))?;
@@ -14200,6 +14200,22 @@ async fn persist_card_poke_session(
     }
     Ok(())
 }
+
+async fn persist_card_poke_event_session(
+    s: &AppState, owner_uid: &str, session_key: &str, session: &PaperSession,
+) -> Result<(), String> {
+    let mut document = mongodb::bson::to_document(session).map_err(|e| e.to_string())?;
+    document.insert("owner_uid", owner_uid);
+    document.insert("session_key", session_key);
+    let cycle_id = document.get("cycle_id").cloned().unwrap_or(mongodb::bson::Bson::Null);
+    let result = s.paper_sessions.replace_one(
+        doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id,"active":true,"paused":false},
+        document, None,
+    ).await.map_err(|e| format!("instrument Poke event checkpoint failed: {e}"))?;
+    if result.matched_count != 1 { return Err("instrument Poke event was fenced by pause, stop, or generation change".to_owned()); }
+    Ok(())
+}
+
 pub(crate) async fn restore_active_card_poke_sessions(s: &AppState) -> Result<usize, String> {
     let mut cursor = s.paper_sessions.find(
         doc! {"session_key":{"$regex":"^card:"},"owner_uid":{"$type":"string"}},
@@ -14326,7 +14342,7 @@ pub(crate) async fn start_instrument_poke(
     s.card_poke_sessions.lock().await.insert(key.clone(),paper.clone());
     if let Err(error)=ensure_poke_worker_leases(&s,&owner,&paper).await {
         let mut stopped=paper.clone();stopped.stop();
-        let _=persist_card_poke_session(&s,&owner,&session_key,&stopped).await;
+        let _=persist_card_poke_session(&s,&owner,&session_key,&stopped,false).await;
         s.card_poke_sessions.lock().await.insert(key.clone(),stopped);
         tracing::error!(%error,"instrument Poke worker leases unavailable");
         return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"instrument Poke workers could not be leased"})));
@@ -14347,13 +14363,14 @@ async fn control_instrument_poke(
         Ok(None)=>return (StatusCode::NOT_FOUND,Json(serde_json::json!({"error":"this instrument has no Poke session"}))),
         Err(e)=>return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":e.to_string()}))),
     };
+    let expected_paused = paper.is_paused();
     match action {
         "pause" if paper.is_active()=>paper.pause(),
         "resume" if paper.is_paused()=>paper.resume(),
         "stop" if paper.is_active()||paper.is_paused()=>paper.stop(),
         _=>return (StatusCode::CONFLICT,Json(serde_json::json!({"error":format!("instrument Poke cannot {action} from its current state")}))),
     }
-    if let Err(error)=persist_card_poke_session(s,&owner,&session_key,&paper).await {
+    if let Err(error)=persist_card_poke_session(s,&owner,&session_key,&paper,expected_paused).await {
         tracing::error!(%error,"instrument Poke lifecycle persistence failed");
         return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"instrument Poke lifecycle could not be persisted"})));
     }
