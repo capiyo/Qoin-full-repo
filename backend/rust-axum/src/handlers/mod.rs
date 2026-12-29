@@ -3346,6 +3346,44 @@ pub(crate) async fn process_live_timing_exit_associations(
                 if let Ok(Some(operation)) = operations.find_one(doc! {
                     "owner_uid": &owner, "idempotency_key": idempotency_key,
                 }, None).await {
+                    // A residual-position close is permitted only after the prior
+                    // close has reached the existing ledger's fully settled state
+                    // and fresh provider inventory still shows this exact position.
+                    if live_timing_close_operation_is_settled(Some(&operation)) {
+                        let attempts = instruction.get_i64("attempts").unwrap_or(1);
+                        if attempts < 3 {
+                            let next_key = live_timing_exit_idempotency_key(
+                                &owner, &broker, &account, &position_id, &edge_id,
+                                (attempts + 1) as u64,
+                            );
+                            instructions.update_one(
+                                instruction_filter,
+                                doc! { "$set": {
+                                    "status": "pending",
+                                    "idempotency_key": next_key,
+                                    "last_terminal_order_status": "settled",
+                                    "last_settled_position_quantity": position_with_id
+                                        .map(|position| position.quantity.normalize().to_string())
+                                        .unwrap_or_default(),
+                                    "updated_at_ms": checked_at_ms,
+                                    "next_attempt_after_ms": checked_at_ms.saturating_add(5_000),
+                                    "reconciliation": "prior_close_settled_residual_position_confirmed",
+                                }},
+                                None,
+                            ).await.map_err(|error| format!("Live timing residual close reservation failed: {error}"))?;
+                        } else {
+                            instructions.update_one(
+                                instruction_filter,
+                                doc! { "$set": {
+                                    "status": "reconciliation_required",
+                                    "reconciliation": "maximum_settled_residual_close_attempts_reached",
+                                    "updated_at_ms": checked_at_ms,
+                                }},
+                                None,
+                            ).await.map_err(|error| format!("Live timing residual close limit persistence failed: {error}"))?;
+                        }
+                        continue;
+                    }
                     if let Ok(receipt) = operation.get_document("receipt") {
                         if let Ok(broker_order_id) = receipt.get_str("broker_order_id") {
                             match adapter.order_status(&owner, &account, broker_order_id).await {
