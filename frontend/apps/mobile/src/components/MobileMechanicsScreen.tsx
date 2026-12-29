@@ -61,7 +61,7 @@ function VectorCanvas({frame,selectedId,onSelect,height,width,replayPositions,ou
       // Engine measurements move each variable away from its neutral anchor.
       // No synthetic variable values are introduced: absent measurements stay
       // at the neutral anchor until the next real decision frame arrives.
-      const normalized=Number.isFinite(vector.normalizedValue)?Math.max(-1,Math.min(1,vector.normalizedValue)):0;
+      const normalized=typeof vector.normalizedValue === "number" && Number.isFinite(vector.normalizedValue)?Math.max(-1,Math.min(1,vector.normalizedValue)):0;
       const directionX=vector.end.x-vector.origin.x;
       const directionY=vector.end.y-vector.origin.y;
       const directionLength=Math.hypot(directionX,directionY)||1;
@@ -414,7 +414,7 @@ function FeederCanvas({vector,feeders,width}:{vector:MechanicsVector;feeders:str
       });
       return {key:"guide-"+plane,d:pts.map((p,k)=>(k?"L":"M")+p.x.toFixed(2)+" "+p.y.toFixed(2)).join(" ")};
     });
-    const flowPhase=((clock*.00018)%1);
+    const flowPhase=((clock()*.00018)%1);
     return {nodes,center,edges,spokes,guides,flowPhase};
   },[feeders,width,camera,normalized]);
   const panResponder=useMemo(()=>PanResponder.create({
@@ -516,7 +516,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
 
   const mechanicsProfile=instrumentProfile??(mode==="Forex"?"forex":mode==="Stocks"?"stocks":mode==="Derivatives"?"derivatives":undefined);
   const frame=useMemo(()=>{
-    if(isAdaptiveReplayDecision(visibleDecision)&&!visibleDecision.feature_names?.length)return {vectors:[],wires:[]};
+    if(visibleDecision && isAdaptiveReplayDecision(visibleDecision)&&!visibleDecision.feature_names?.length)return {vectors:[],wires:[]};
     const base=buildMechanicsFrame(visibleDecision,mechanicsProfile);
     const adaptive=visibleDecision as AdaptiveReplayDecision|null;
     const positions=adaptive?.variable_positions??adaptive?.adaptive_v2?.variable_positions;
