@@ -330,6 +330,16 @@ jobs:
           POKE_FAILOVER_CYCLE=$(jq -er '.cycle_id' /tmp/poke-failover-session.json)
           docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const lease=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_FAILOVER_CYCLE',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); print(EJSON.stringify({owner:lease?.lease_owner??null,generation:lease?.fencing_generation??0,active:lease?.session_active===true}));" >/tmp/poke-failover-initial-lease.json
           jq -e '.owner != null and .generation >= 1 and .active == true' /tmp/poke-failover-initial-lease.json
+          POKE_FAILOVER_INITIAL_OWNER=$(jq -er '.owner' /tmp/poke-failover-initial-lease.json)
+          POKE_FAILOVER_INITIAL_GENERATION=$(jq -er '.generation' /tmp/poke-failover-initial-lease.json)
+          POKE_FAILOVER_EVENT_TS=$(date +%s%3N)
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events \
+            -H 'content-type: application/json' \
+            -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' \
+            --data "{\"event_id\":\"poke-failover-before-restart-$POKE_FAILOVER_EVENT_TS\",\"venue\":\"ci-poke\",\"symbol\":\"BTCUSDT\",\"event_type\":\"book\",\"ts_ms\":$POKE_FAILOVER_EVENT_TS,\"bid\":100,\"ask\":100.01,\"bid_size\":10,\"ask_size\":10}" >/tmp/poke-failover-before-restart.json
+          jq -e '.status == "accepted" and .event_persisted == true' /tmp/poke-failover-before-restart.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const s=db.paper_sessions.findOne({owner_uid:'$BACKTEST_OWNER_UID',session_key:'active'}); print(EJSON.stringify({active:s?.active===true,events:s?.accounts?.['ci-poke::BTCUSDT']?.events??0}));" >/tmp/poke-failover-before-restart-state.json
+          jq -e '.active == true and .events == 1' /tmp/poke-failover-before-restart-state.json
 
           curl -fsS -X POST http://127.0.0.1:8080/v1/signal -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"observation":{"ofi":2.0,"liquidity":1.0,"volatility":0.2,"funding":-0.5,"open_interest_change":1.0,"liquidation_pressure":0.5,"basis":0.0,"spread_bps":2.0,"spread_age_ms":100},"has_open_position":false}' >/tmp/signal.json
           jq -e '.decision == "BUY" and .strategy_version == "baseline-v2" and .score > 0 and .diagnostics.spread_present == true and .diagnostics.spread_within_limit == true and .diagnostics.spread_fresh == true and .mode == "research_only" and .research_only == true and .live_decision_authority == false and .execution_authorized == false and .orders_authorized == false' /tmp/signal.json
@@ -379,6 +389,30 @@ jobs:
             exit 1
           fi
           jq -e '.version == "edge-map-ci-smoke-v2"' /tmp/strategy-reloaded.json
+
+          # Poke must recover its durable session and reacquire the fenced worker
+          # after Axum restarts; frontend connectivity is not part of execution.
+          for attempt in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:8080/api/v1/poke -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-failover-restored-session.json; then
+              docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const lease=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_FAILOVER_CYCLE',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); print(EJSON.stringify({owner:lease?.lease_owner??null,generation:lease?.fencing_generation??0,active:lease?.session_active===true}));" >/tmp/poke-failover-restored-lease.json
+              if jq -e --arg old_owner "$POKE_FAILOVER_INITIAL_OWNER" --argjson old_generation "$POKE_FAILOVER_INITIAL_GENERATION" '.owner != null and .owner != $old_owner and .generation > $old_generation and .active == true' /tmp/poke-failover-restored-lease.json >/dev/null; then
+                break
+              fi
+            fi
+            sleep 1
+          done
+          jq -e --arg cycle "$POKE_FAILOVER_CYCLE" '.active == true and .paused == false and .cycle_id == $cycle and .live_execution_enabled == false' /tmp/poke-failover-restored-session.json
+          jq -e --arg old_owner "$POKE_FAILOVER_INITIAL_OWNER" --argjson old_generation "$POKE_FAILOVER_INITIAL_GENERATION" '.owner != null and .owner != $old_owner and .generation > $old_generation and .active == true' /tmp/poke-failover-restored-lease.json
+          POKE_FAILOVER_RESTART_EVENT_TS=$(date +%s%3N)
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events \
+            -H 'content-type: application/json' \
+            -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' \
+            --data "{\"event_id\":\"poke-failover-after-restart-$POKE_FAILOVER_RESTART_EVENT_TS\",\"venue\":\"ci-poke\",\"symbol\":\"BTCUSDT\",\"event_type\":\"book\",\"ts_ms\":$POKE_FAILOVER_RESTART_EVENT_TS,\"bid\":100.02,\"ask\":100.03,\"bid_size\":10,\"ask_size\":10}" >/tmp/poke-failover-after-restart.json
+          jq -e '.status == "accepted" and .event_persisted == true' /tmp/poke-failover-after-restart.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const s=db.paper_sessions.findOne({owner_uid:'$BACKTEST_OWNER_UID',session_key:'active'}); print(EJSON.stringify({active:s?.active===true,cycle:s?.cycle_id??null,events:s?.accounts?.['ci-poke::BTCUSDT']?.events??0}));" >/tmp/poke-failover-after-restart-state.json
+          jq -e --arg cycle "$POKE_FAILOVER_CYCLE" '.active == true and .cycle == $cycle and .events == 2' /tmp/poke-failover-after-restart-state.json
+          echo "Poke session, fenced worker lease and provider-event processing recovered after Axum restart."
+
           # Public event history/ingestion proxy is retired; ingestion is internal-only.
           public_event_write_status=$(curl -sS -o /tmp/public-event-write.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"public-forbidden","venue":"ci","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000200,"price":100.03,"size":1,"side":"buy"}')
           test "$public_event_write_status" = "404"
