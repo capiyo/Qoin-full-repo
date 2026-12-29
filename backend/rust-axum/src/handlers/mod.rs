@@ -6909,6 +6909,9 @@ pub(crate) async fn ingest(
     let mut adaptive_tick_evaluation: Option<serde_json::Value> = None;
     let mut poke_adaptive_decisions: BTreeMap<String, crate::adaptive_mechanics::AdaptiveMechanicsDecision> = BTreeMap::new();
     let mut poke_adaptive_checkpoints: Vec<(String, PaperSession)> = Vec::new();
+    let mut card_poke_adaptive_decisions: BTreeMap<String, crate::adaptive_mechanics::AdaptiveMechanicsDecision> = BTreeMap::new();
+    let mut card_poke_adaptive_checkpoints: Vec<(String, String, PaperSession)> = Vec::new();
+    let mut card_poke_staged_sessions: BTreeMap<String, PaperSession> = BTreeMap::new();
     // Stage Poke learner mutations off-cache until the corresponding account
     // event and its idempotent history records are durable in MongoDB.
     let mut poke_staged_sessions: BTreeMap<String, PaperSession> = BTreeMap::new();
@@ -6919,7 +6922,7 @@ pub(crate) async fn ingest(
         // The shared cache may already have claimed this event even though a
         // previous request failed before Poke could durably stage its decision.
         // Replay only that exact event for Poke owners whose session lacks it.
-        let poke_needs_adaptive_replay = {
+        let owner_poke_needs_replay = {
             let sessions = s.active_paper_sessions.lock().await;
             sessions.iter().any(|(owner_uid, paper)| {
                 paper.instrument_worker_keys(owner_uid).iter().any(|key| {
@@ -6929,6 +6932,18 @@ pub(crate) async fn ingest(
                 }) && paper.adaptive_decision_for_event(&event).is_none()
             })
         };
+        let card_poke_needs_replay = {
+            let sessions = s.card_poke_sessions.lock().await;
+            sessions.iter().any(|(session_key, paper)| {
+                let owner = session_key.split('|').next().unwrap_or_default();
+                paper.instrument_worker_keys(owner).iter().any(|key| {
+                    key.broker.eq_ignore_ascii_case(&event.venue)
+                        && key.instrument.eq_ignore_ascii_case(&event.symbol)
+                        && owned_worker_keys.contains(key)
+                }) && paper.adaptive_decision_for_event(&event).is_none()
+            })
+        };
+        let poke_needs_adaptive_replay = owner_poke_needs_replay || card_poke_needs_replay;
         let skip_stale_tick = cached_entry.as_ref().is_some_and(|entry| {
             (event.ts_ms <= entry.checkpoint_updated_at_ms
                 || event.ts_ms <= entry.last_tick_event_time_ms
@@ -7131,6 +7146,65 @@ pub(crate) async fn ingest(
                                     "Poke-owned adaptive tick rejected; this event remains fail-closed"
                                 ),
                             }
+                        }
+                    }
+                    // Instrument-card Poke owns a separate adaptive learner and
+                    // checkpoint for each card session; it never borrows the
+                    // owner-wide AppHeader learner or its paper account.
+                    {
+                        let sessions = s.card_poke_sessions.lock().await;
+                        for (session_key, current_paper) in sessions.iter() {
+                            let owner = session_key.split('|').next().unwrap_or_default();
+                            let owns_instrument_worker = current_paper.instrument_worker_keys(owner).iter()
+                                .any(|key| key.broker.eq_ignore_ascii_case(&event.venue)
+                                    && key.instrument.eq_ignore_ascii_case(&event.symbol)
+                                    && owned_worker_keys.contains(key));
+                            if !owns_instrument_worker || !current_paper.is_active() || current_paper.is_paused() { continue; }
+                            let mut staged_paper = current_paper.clone();
+                            match staged_paper.observe_adaptive_tick(
+                                &event, &entry.schema, &tick,
+                                &crate::adaptive_mechanics::AdaptiveMechanicsConfig::default(),
+                            ) {
+                                Ok(Some(decision)) => {
+                                    card_poke_adaptive_decisions.insert(session_key.clone(), decision);
+                                    if staged_paper.adaptive_checkpoint_due(&event) {
+                                        let mut checkpoint = staged_paper.clone();
+                                        checkpoint.mark_adaptive_checkpointed(&event);
+                                        card_poke_adaptive_checkpoints.push((session_key.clone(), owner.to_owned(), checkpoint));
+                                    }
+                                    card_poke_staged_sessions.insert(session_key.clone(), staged_paper);
+                                }
+                                Ok(None) => {}
+                                Err(error) => tracing::warn!(
+                                    error=%error, session_key=%session_key, symbol=%event.symbol,
+                                    "instrument-card Poke adaptive tick rejected; this event remains fail-closed"
+                                ),
+                            }
+                        }
+                    }
+                    for (session_key, owner, checkpoint) in card_poke_adaptive_checkpoints.drain(..) {
+                        let suffix = session_key.splitn(2, '|').nth(1).unwrap_or_default();
+                        let mut parts = suffix.splitn(2, '|');
+                        let venue = parts.next().unwrap_or_default();
+                        let symbol = parts.next().unwrap_or_default();
+                        let durable_key = format!("card:{venue}:{symbol}");
+                        if let Err(error) = persist_card_poke_session(&s, &owner, &durable_key, &checkpoint, false).await {
+                            tracing::error!(error=%error, owner_uid=%owner, session_key=%session_key,
+                                "instrument-card Poke adaptive checkpoint persistence failed");
+                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                "error":"instrument-card Poke adaptive checkpoint persistence failed","retryable":true
+                            })));
+                        }
+                        card_poke_staged_sessions.insert(session_key, checkpoint);
+                    }
+                    if !card_poke_staged_sessions.is_empty() {
+                        let mut sessions = s.card_poke_sessions.lock().await;
+                        for (session_key, staged) in &card_poke_staged_sessions {
+                            if let Some(current) = sessions.get(session_key) {
+                                if current.cycle_id_owned() != staged.cycle_id_owned()
+                                    || current.persisted_state_is_newer_than(staged) { continue; }
+                            }
+                            sessions.insert(session_key.clone(), staged.clone());
                         }
                     }
                     for (owner_uid, checkpoint) in poke_adaptive_checkpoints.drain(..) {
@@ -9260,7 +9334,7 @@ pub(crate) async fn ingest(
                 }
             }
         }
-        if let Err(error) = process_card_poke_market_event(&s, &event, signal, &owned_worker_keys).await {
+        if let Err(error) = process_card_poke_market_event(&s, &event, signal, &owned_worker_keys, &card_poke_adaptive_decisions).await {
             tracing::error!(error=%error, venue=%event.venue, symbol=%event.symbol, "instrument-card Poke event checkpoint failed");
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
                 "error":"instrument-card Poke event checkpoint failed","retryable":true,"checkpoint_persisted":checkpoint_persisted
@@ -14141,6 +14215,7 @@ fn card_poke_quote_currency(symbol: &str) -> String {
 async fn process_card_poke_market_event(
     s: &AppState, event: &MarketEvent, signal: &Signal,
     owned_worker_keys: &[crate::instrument_workers::InstrumentWorkerKey],
+    adaptive_decisions: &BTreeMap<String, crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
 ) -> Result<(), String> {
     let matching = {
         let sessions = s.card_poke_sessions.lock().await;
@@ -14155,8 +14230,10 @@ async fn process_card_poke_market_event(
         }).collect::<Vec<_>>()
     };
     for (key, owner, mut paper) in matching {
-        let Some((decision, trade)) = paper.process_event(
-            event, signal, &s.signal_strategy_version,
+        let adaptive_decision = adaptive_decisions.get(&key).cloned()
+            .or_else(|| paper.adaptive_decision_for_event(event));
+        let Some((decision, trade)) = paper.process_event_with_adaptive_decision(
+            event, signal, &s.signal_strategy_version, adaptive_decision.as_ref(),
         ) else { continue; };
         persist_poke_decision_once(s, &owner, &decision).await?;
         if let Some(trade) = trade.as_ref() {
