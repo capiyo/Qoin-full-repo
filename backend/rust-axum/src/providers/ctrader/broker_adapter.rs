@@ -81,6 +81,93 @@ fn ctrader_order_receipt(
     })
 }
 
+fn ctrader_reports_from_order_details(
+    account_id: &str,
+    requested_order_id: i64,
+    payload: &serde_json::Value,
+    lot_size: Decimal,
+    from_ms: i64,
+    to_ms: i64,
+) -> Result<Vec<crate::broker_contract::BrokerExecutionReport>, ContractError> {
+    if from_ms < 0 || to_ms < from_ms || lot_size <= Decimal::ZERO {
+        return Err(ContractError::InvalidOrder("cTrader execution report window or lot size is invalid".into()));
+    }
+    let expected_account = account_id.parse::<u64>()
+        .map_err(|_| ContractError::InvalidAccount("cTrader account ID must be numeric".into()))?;
+    if CTraderBrokerAdapter::unsigned(payload.get("ctidTraderAccountId")) != Some(expected_account) {
+        return Err(ContractError::InvalidAccount("cTrader order details account does not match selected account".into()));
+    }
+    let order = payload.get("order")
+        .ok_or_else(|| ContractError::Broker("cTrader order details omitted the order record".into()))?;
+    if CTraderBrokerAdapter::integer(order.get("orderId")) != Some(requested_order_id) {
+        return Err(ContractError::InvalidOrder("cTrader order details returned a different order ID".into()));
+    }
+    let deals = payload.get("deal").and_then(serde_json::Value::as_array)
+        .ok_or_else(|| ContractError::Broker("cTrader order details omitted its deal list".into()))?;
+    let mut deals = deals.iter().collect::<Vec<_>>();
+    deals.sort_by_key(|deal| (
+        CTraderBrokerAdapter::integer(deal.get("executionTimestamp")).unwrap_or(i64::MAX),
+        CTraderBrokerAdapter::integer(deal.get("dealId")).unwrap_or(i64::MAX),
+    ));
+    let mut cumulative = Decimal::ZERO;
+    let mut reports = Vec::with_capacity(deals.len());
+    for deal in deals {
+        if CTraderBrokerAdapter::integer(deal.get("orderId")) != Some(requested_order_id) {
+            return Err(ContractError::Broker("cTrader order details contained a deal for another order".into()));
+        }
+        let status = CTraderBrokerAdapter::integer(deal.get("dealStatus"))
+            .ok_or_else(|| ContractError::Broker("cTrader deal omitted its execution status".into()))?;
+        let raw_filled = CTraderBrokerAdapter::integer(deal.get("filledVolume"))
+            .ok_or_else(|| ContractError::Broker("cTrader deal omitted filled volume".into()))?;
+        if raw_filled <= 0 {
+            if matches!(status, 2 | 3) {
+                continue;
+            }
+            continue;
+        }
+        if !matches!(status, 2 | 3) {
+            return Err(ContractError::Broker("cTrader deal has positive filled volume but is not confirmed filled/partially-filled".into()));
+        }
+        let deal_id = CTraderBrokerAdapter::integer(deal.get("dealId"))
+            .filter(|value| *value > 0)
+            .ok_or_else(|| ContractError::Broker("cTrader execution deal omitted its native deal ID".into()))?;
+        let position_id = CTraderBrokerAdapter::integer(deal.get("positionId"))
+            .filter(|value| *value > 0)
+            .ok_or_else(|| ContractError::Unsupported("cTrader execution deal omitted its native position ID; association remains pending".into()))?;
+        let event_time_ms = CTraderBrokerAdapter::integer(deal.get("executionTimestamp"))
+            .filter(|value| *value > 0)
+            .ok_or_else(|| ContractError::Broker("cTrader execution deal omitted its execution timestamp".into()))?;
+        let raw_price = deal.get("executionPrice").and_then(serde_json::Value::as_f64)
+            .ok_or_else(|| ContractError::Broker("cTrader execution deal omitted its execution price".into()))?;
+        let price = Decimal::from_f64_retain(raw_price)
+            .filter(|value| *value > Decimal::ZERO)
+            .ok_or_else(|| ContractError::Broker("cTrader execution deal has an invalid execution price".into()))?;
+        let quantity = Decimal::from(raw_filled).checked_div(lot_size)
+            .filter(|value| *value > Decimal::ZERO)
+            .ok_or_else(|| ContractError::Broker("cTrader execution deal quantity normalization failed".into()))?;
+        cumulative = cumulative.checked_add(quantity)
+            .ok_or_else(|| ContractError::Broker("cTrader cumulative execution quantity overflow".into()))?;
+        if event_time_ms < from_ms || event_time_ms > to_ms {
+            continue;
+        }
+        reports.push(crate::broker_contract::BrokerExecutionReport {
+            broker_id: "ctrader".into(),
+            account_id: account_id.into(),
+            broker_order_id: requested_order_id.to_string(),
+            execution_id: deal_id.to_string(),
+            cumulative_quantity: cumulative,
+            last_fill_quantity: quantity,
+            last_fill_price: price,
+            fee_amount: None,
+            fee_currency: None,
+            realized_pnl: None,
+            provider_position_id: Some(position_id.to_string()),
+            event_time_ms,
+        });
+    }
+    Ok(reports)
+}
+
 fn ctrader_mutation_matches_order(
     mutation: &mongodb::bson::Document,
     order: &serde_json::Value,
@@ -635,6 +722,39 @@ impl BrokerAdapter for CTraderBrokerAdapter {
     async fn submit_order(&self,_owner_uid:&str,_order:NormalizedOrder,_protective_stop_price:Option<Decimal>)->Result<BrokerOrderReceipt,ContractError>{
         Err(ContractError::Unsupported("cTrader order submission remains disabled until native attached protection, durable idempotency and execution recovery are implemented".into()))
     }
+    async fn execution_reports(
+        &self, owner_uid:&str, account_id:&str, broker_order_id:&str, from_ms:i64, to_ms:i64,
+    )->Result<Vec<crate::broker_contract::BrokerExecutionReport>,ContractError>{
+        let account_numeric=account_id.parse::<u64>()
+            .map_err(|_|ContractError::InvalidAccount("cTrader account ID must be numeric".into()))?;
+        let order_numeric=broker_order_id.parse::<i64>()
+            .ok().filter(|value|*value>0)
+            .ok_or_else(||ContractError::InvalidOrder("cTrader broker order ID must be a positive integer".into()))?;
+        let payload=self.market_request(
+            owner_uid,account_id,2181,
+            serde_json::json!({"ctidTraderAccountId":account_numeric,"orderId":order_numeric}),
+            2182,None,
+        ).await?;
+        if CTraderBrokerAdapter::integer(payload.get("ctidTraderAccountId"))!=Some(account_numeric as i64) {
+            return Err(ContractError::InvalidAccount("cTrader order details response account does not match selected account".into()));
+        }
+        let order=payload.get("order")
+            .ok_or_else(||ContractError::Broker("cTrader order details omitted order".into()))?;
+        if CTraderBrokerAdapter::integer(order.get("orderId"))!=Some(order_numeric) {
+            return Err(ContractError::InvalidOrder("cTrader order details returned a different order ID".into()));
+        }
+        let symbol_id=CTraderBrokerAdapter::integer(order.get("tradeData").and_then(|trade|trade.get("symbolId")))
+            .or_else(||CTraderBrokerAdapter::integer(order.get("symbolId")))
+            .filter(|value|*value>0)
+            .ok_or_else(||ContractError::Broker("cTrader order details omitted its native symbol ID".into()))?;
+        let spec=self.instrument_spec(owner_uid,account_id,&symbol_id.to_string()).await?;
+        let lot_size=spec.contract_multiplier.checked_mul(Decimal::from(100_i64))
+            .ok_or_else(||ContractError::InvalidInstrument("cTrader lot-size arithmetic overflow".into()))?;
+        ctrader_reports_from_order_details(
+            account_id,order_numeric,&payload,lot_size,from_ms,to_ms,
+        )
+    }
+
     async fn order_status(&self,owner_uid:&str,account_id:&str,broker_order_id:&str)->Result<BrokerOrderReceipt,ContractError>{
         let order_id=broker_order_id.parse::<i64>()
             .ok().filter(|value|*value>0)
