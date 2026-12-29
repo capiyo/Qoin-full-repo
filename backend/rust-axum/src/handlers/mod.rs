@@ -3002,7 +3002,10 @@ pub(crate) async fn process_live_timing_exit_associations(
     let mut cursor = associations.find(
         doc! { "lifecycle_status": "active" },
         Some(mongodb::options::FindOptions::builder()
-            .sort(doc! { "updated_at_ms": 1 })
+            // Round-robin through the complete active set. Sorting only by
+            // creation/update time permanently starves every association after
+            // the first 200 when older positions remain open for days.
+            .sort(doc! { "last_timing_supervisor_check_at_ms": 1, "updated_at_ms": 1 })
             .limit(MAX_ASSOCIATIONS_PER_PASS)
             .build()),
     ).await.map_err(|error| format!("Live timing association scan failed: {error}"))?;
@@ -3030,6 +3033,18 @@ pub(crate) async fn process_live_timing_exit_associations(
             owner.len(), owner, broker.len(), broker, account.len(), account,
             position_id.len(), position_id, edge_id.len(), edge_id,
         );
+        associations.update_one(
+            doc! {
+                "owner_uid": &owner,
+                "broker_id": &broker,
+                "account_id": &account,
+                "provider_position_id": &position_id,
+                "opening_edge_id": &edge_id,
+                "lifecycle_status": "active",
+            },
+            doc! { "$set": { "last_timing_supervisor_check_at_ms": now_ms } },
+            None,
+        ).await.map_err(|error| format!("Live timing supervisor fairness checkpoint failed: {error}"))?;
         let instruction_filter = doc! { "_id": &instruction_id };
         let now_ms = chrono::Utc::now().timestamp_millis();
 
