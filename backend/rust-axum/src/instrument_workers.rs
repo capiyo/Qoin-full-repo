@@ -1583,6 +1583,15 @@ async fn run_worker(
                 }
             }
             WorkerCommand::ConfigureTiming { unit, activity_threshold, reply } => {
+                let authorized = if let Some(database) = database.as_ref() {
+                    worker_lease_is_current(database, &key, &lease_owner_for_checkpoint, fencing_generation).await
+                } else {
+                    !key.account.starts_with("poke:")
+                };
+                if !authorized {
+                    let _ = reply.send(Err("instrument worker lease or Poke session authority is no longer active".to_owned()));
+                    break;
+                }
                 let scope = InstrumentEngineScope {
                     broker_id: key.broker.clone(),
                     account_id: key.account.clone(),
@@ -1650,11 +1659,14 @@ async fn run_worker(
                 let _ = reply.send(result);
             }
             WorkerCommand::ProviderActivityEvent { event, reply } => {
-                if let Some(database) = database.as_ref() {
-                    if !worker_lease_is_current(database, &key, &lease_owner_for_checkpoint, fencing_generation).await {
-                        let _ = reply.send(Err("instrument worker lease is no longer active".to_owned()));
-                        break;
-                    }
+                let authorized = if let Some(database) = database.as_ref() {
+                    worker_lease_is_current(database, &key, &lease_owner_for_checkpoint, fencing_generation).await
+                } else {
+                    !key.account.starts_with("poke:")
+                };
+                if !authorized {
+                    let _ = reply.send(Err("instrument worker lease or Poke session authority is no longer active".to_owned()));
+                    break;
                 }
                 let previous_bar_sequence = state.adaptive_timing.as_ref()
                     .map(|timing| timing.last_bar_sequence).unwrap_or_default();
@@ -1723,6 +1735,15 @@ async fn run_worker(
                 let _ = reply.send(result);
             }
             WorkerCommand::MechanicsTimingDraft { draft, reply } => {
+                let authorized = if let Some(database) = database.as_ref() {
+                    worker_lease_is_current(database, &key, &lease_owner_for_checkpoint, fencing_generation).await
+                } else {
+                    !key.account.starts_with("poke:")
+                };
+                if !authorized {
+                    let _ = reply.send(Err("instrument worker lease or Poke session authority is no longer active".to_owned()));
+                    break;
+                }
                 let result = match state.adaptive_timing.as_mut() {
                     Some(timing) if timing.last_bar_sequence == draft.decision_bar
                         && timing.last_bar_closed_at_ms == draft.decision_ts_ms => {
