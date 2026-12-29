@@ -583,30 +583,6 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
     onAuthRequested();
   };
   const openCardComments = (item: Instrument) => setCommentsTarget(item);
-  const openBacktestDecision = async (item: Instrument, runId: string, decisionId: string) => {
-    try {
-      const response = await(runId, decisionId);
-      const stored = response.decision;
-      const trace = stored.vector_trace && typeof stored.vector_trace === "object" ? stored.vector_trace : {};
-      const adaptive = stored.adaptive_mechanics && typeof stored.adaptive_mechanics === "object" ? stored.adaptive_mechanics : {};
-      const vectorState = stored.vector_state && typeof stored.vector_state === "object" ? stored.vector_state : {};
-      const snapshot = {
-        ...vectorState, ...adaptive, ...trace,
-        symbol: item.engineSymbol, venue: item.engineVenue,
-        decision_id: stored.decision_event_id, decision: stored.action, action: stored.action,
-        score: stored.score ?? undefined, reason: stored.reason ?? "Persisted historical decision",
-        window_start_ms: stored.window_start_ms, window_end_ms: stored.window_end_ms,
-        feature_trace: Array.isArray(trace.feature_trace) ? trace.feature_trace : Array.isArray(adaptive.feature_trace) ? adaptive.feature_trace : [],
-        feature_names: Array.isArray(trace.feature_names) ? trace.feature_names : Array.isArray(adaptive.feature_names) ? adaptive.feature_names : [],
-        vector_trace: { ...trace, adaptive_mechanics: stored.adaptive_mechanics ?? null, vector_state: stored.vector_state ?? null, interaction_state: stored.interaction_state ?? null, learned_live_contribution: stored.learned_live_contribution ?? null },
-        market_mechanics: stored.market_mechanics ?? null,
-      } as unknown as QoinVectorDecision;
-      setReplayDecisionForMechanics(snapshot);
-      setReplayMechanicsOpen(true);
-    } catch (reason) {
-      Alert.alert("Historical Mechanics unavailable", reason instanceof Error ? reason.message : "The persisted decision trace could not be loaded.");
-    }
-  };
   const openInstrument = (item: Instrument) => {
     setActiveInstrumentMode("live");
     setOpenChartOnSelect(false);
@@ -1028,7 +1004,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
       </Modal>
       {selected ? <View style={{flex:1,minHeight:0,backgroundColor:"#0B0E11"}}>
         {selectedMode === "live" ? <MobileMechanicsScreen initialChartOpen={openChartOnSelect} decision={vector} marketState={marketState} streamStatus={streamStatus} chartMarket={selected.market} marketProfile={selected.market === "FX" ? "forex" : selected.market === "Equities" || selected.market === "Indices" ? "stocks" : "derivatives"} mode={mode} demo={Boolean(selected.demo)} symbol={selected.engineSymbol} title={selected.name} onBack={() => { setSelected(null); setOpenChartOnSelect(false); }} onSwitchMode={(nextMode) => switchInstrumentMode(selected, nextMode)} onNavigateTab={(nextTab) => { setSelected(null); onNavigateTab?.(nextTab); }} /> : <View style={{flex:1,minHeight:0,paddingTop:insets.top+12,paddingHorizontal:16,paddingBottom:Math.max(16,insets.bottom+12)}}>
-          <View style={styles.modalHeader}><View><Text style={styles.kicker}>POKE · LIVE MARKET DATA</Text><Text style={styles.modalTitle}>{selected.name}</Text><Text style={styles.assetMeta}>{selected.symbol}</Text></View><View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}><View style={{ flexDirection: "row", gap: 4, padding: 3, borderRadius: 20, backgroundColor: "transparent" }}><Pressable accessibilityRole="button" onPress={() => switchInstrumentMode(selected, "live")} style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>Live</Text></Pressable><View style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>Backtest</Text></View></View><Pressable onPress={() => setSelected(null)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View></View>
+          <View style={styles.modalHeader}><View><Text style={styles.kicker}>POKE · LIVE MARKET DATA</Text><Text style={styles.modalTitle}>{selected.name}</Text><Text style={styles.assetMeta}>{selected.symbol}</Text></View><View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}><View style={{ flexDirection: "row", gap: 4, padding: 3, borderRadius: 20, backgroundColor: "transparent" }}><Pressable accessibilityRole="button" onPress={() => switchInstrumentMode(selected, "live")} style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>Live</Text></Pressable><View style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>Poke</Text></View></View><Pressable onPress={() => setSelected(null)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View></View>
           <PokeScreen onAuthRequested={() => requireAuthentication("Sign in to configure and start Poke.")} />
         </View>}
       </View> : null}
