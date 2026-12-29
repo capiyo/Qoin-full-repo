@@ -880,6 +880,9 @@ impl BrokerAdapter for IgBrokerAdapter {
         {
             return Err(ContractError::InvalidOrder("IG deal reference is invalid".into()));
         }
+        // IG's REST confirmation is transient (the provider documents a
+        // one-minute availability window). Keep this parser fail-closed and do
+        // not advertise durable execution-history capability for restart recovery.
         let payload = self.get_for_account(
             owner_uid, account_id, &format!("/confirms/{broker_order_id}"), "1", &[],
         ).await?;
@@ -917,6 +920,11 @@ mod ig_native_execution_correlation_tests {
             "date":"2026-12-28T12:00:00Z",
             "affectedDeals":[{"dealId":"native-deal-1","status":"OPENED"}]
         })
+    }
+
+    #[test]
+    fn ig_transient_confirmation_is_not_advertised_as_durable_execution_history() {
+        assert!(!ig_verified_capabilities().execution_history);
     }
 
     #[test]
