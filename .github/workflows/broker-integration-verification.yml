@@ -80,10 +80,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: backend/rust-axum
-      - name: Run cTrader, IG and Binance Spot adapter tests
+      - name: Run cTrader adapter tests
         run: >-
           cargo test --manifest-path backend/rust-axum/Cargo.toml
           ctrader_broker_adapter
+          --no-fail-fast
+      - name: Run native cTrader deal-to-position correlation tests
+        run: >-
+          cargo test --manifest-path backend/rust-axum/Cargo.toml
+          ctrader_native_execution_report_tests
           --no-fail-fast
       - name: Run IG adapter tests
         run: cargo test --manifest-path backend/rust-axum/Cargo.toml ig_broker_adapter --no-fail-fast
