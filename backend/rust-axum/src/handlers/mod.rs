@@ -362,9 +362,15 @@ pub(crate) async fn restore_active_poke_sessions(s: &AppState) -> Result<usize, 
         .map(|(owner_uid, paper)| (owner_uid.clone(), paper.clone()))
         .collect::<Vec<_>>();
     for (owner_uid, paper) in active {
-        if paper.is_paused() {
-            // A paused durable session must fence leases left by a previous
-            // process before this replica begins serving provider events.
+        let cycle_paused = s.active_cycles.lock().await.get(&owner_uid)
+            .is_some_and(|cycle| {
+                let snapshot = cycle.snapshot();
+                !snapshot.active || snapshot.paused
+            });
+        if paper.is_paused() || cycle_paused {
+            // Either durable authority record can revoke a Poke session. Fence
+            // stale leases during startup even when the paper-session write
+            // lagged behind an operating-cycle pause.
             stop_poke_worker_leases(s, &owner_uid, paper.cycle_id_owned().as_deref()).await?;
         } else {
             ensure_poke_worker_leases(s, &owner_uid, &paper).await?;
