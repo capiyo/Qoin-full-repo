@@ -1339,15 +1339,20 @@ mod tests {
         let mut session = PaperSession::start("cycle-decision-retry".into(), &[config()]).unwrap();
         let expected = adaptive_decision("BTCUSDT", "venue-a", "buy");
         let account = session.accounts.get_mut("venue-a::BTCUSDT").unwrap();
-        account.latest_adaptive_decision = Some(expected.clone());
+        account.latest_adaptive_decision = Some(PokeAdaptiveDecisionReplay::from(&expected));
         account.last_adaptive_tick_event_time_ms = Some(1_000);
 
         let restored: PaperSession =
             serde_json::from_slice(&serde_json::to_vec(&session).unwrap()).unwrap();
-        assert_eq!(
-            restored.adaptive_decision_for_event(&event(1_000, Some(99.9), Some(100.1))),
-            Some(expected),
-        );
+        let replayed = restored.adaptive_decision_for_event(
+            &event(1_000, Some(99.9), Some(100.1))
+        ).unwrap();
+        assert_eq!(replayed.action, expected.action);
+        assert_eq!(replayed.score, expected.score);
+        assert_eq!(replayed.directional_contributions, expected.directional_contributions);
+        assert_eq!(replayed.feature_names, expected.feature_names);
+        assert!(replayed.evidence_readiness.ready);
+        assert!(replayed.temporal.decision_eligible);
         assert!(restored.adaptive_decision_for_event(
             &event(2_000, Some(99.9), Some(100.1))
         ).is_none());
