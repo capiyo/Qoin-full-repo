@@ -1890,12 +1890,10 @@ export type QoinValidatedOpportunity = {
   net_edge_bps: number;
   /** Engine temporal estimate; not itself an executable entry/exit instruction. */
   adaptive_temporal_estimate?: Record<string, unknown> | null;
+  /** Timing states are descriptive; neither one authorizes a live order. */
   entry_timing_state?: string;
   exit_timing_state?: string;
   live_timing_eligible?: boolean;
-  /** Explicit timing lifecycle; a validated edge is not live-order authorization. */
-  entry_timing_state?: string;
-  exit_timing_state?: string;
   validated_at_ms: number;
   expires_at_ms: number;
   validation_state: "validated";
