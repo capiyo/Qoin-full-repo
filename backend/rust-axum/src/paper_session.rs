@@ -1260,6 +1260,16 @@ mod tests {
     }
 
     #[test]
+    fn staged_poke_state_detects_a_newer_uncheckpointed_adaptive_tick() {
+        let local = PaperSession::start("cycle-staged-tick".into(), &[config()]).unwrap();
+        let mut staged = local.clone();
+        staged.accounts.get_mut("venue-a::BTCUSDT").unwrap()
+            .last_adaptive_tick_event_time_ms = Some(3_000);
+        assert!(staged.persisted_state_is_newer_than(&local));
+        assert!(!local.persisted_state_is_newer_than(&staged));
+    }
+
+    #[test]
     fn forward_price_and_adaptive_state_are_isolated_per_owner_and_instrument() {
         let mut eth = config(); eth.symbol = "ETHUSDT".into();
         let mut owner_a = PaperSession::start("cycle-owner-a".into(), &[config(), eth]).unwrap();
