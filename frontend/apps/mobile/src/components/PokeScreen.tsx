@@ -411,6 +411,20 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
               <Metric label="Win rate" value={`${selectedAccount.win_rate_pct.toFixed(1)}%`} />
             </View>
             <Text style={styles.accountIdentity}>{selectedAccount.venue} · {selectedAccount.symbol} · {selectedAccount.quote_currency}</Text>
+            {selectedAccount.open_position ? (
+              <View style={styles.rowCard}>
+                <View style={styles.rowCopy}>
+                  <Text style={styles.rowTitle}>Open simulated position</Text>
+                  <Text style={styles.rowSub}>
+                    {recordValue(selectedAccount.open_position, "quantity")} units · entry {recordValue(selectedAccount.open_position, "entry_price")}
+                  </Text>
+                  <Text style={styles.rowSub}>
+                    Stop {recordValue(selectedAccount.open_position, "stop_loss_price")} · target {recordValue(selectedAccount.open_position, "take_profit_price")} · trail {recordValue(selectedAccount.open_position, "trailing_stop_price")}
+                  </Text>
+                </View>
+                <Text style={styles.orderStatus}>OPEN</Text>
+              </View>
+            ) : <Text style={styles.empty}>No open simulated position.</Text>}
           </>
         ) : <Text style={styles.empty}>Save the selected paper instrument to initialize its virtual ledger.</Text>}
       </View>
@@ -421,7 +435,8 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
           <View key={order.order_id} style={styles.rowCard}>
             <View style={styles.rowCopy}>
               <Text style={styles.rowTitle}>{order.side.toUpperCase()} · {order.order_id.slice(0, 12)}</Text>
-              <Text style={styles.rowSub}>{order.filled_quantity ?? 0} filled / {order.remaining_quantity ?? 0} remaining · fee {money(order.fees_paid, currency)}</Text>
+              <Text style={styles.rowSub}>{order.filled_quantity ?? 0} filled / {order.remaining_quantity ?? 0} remaining · avg {order.average_fill_price?.toFixed(6) ?? "—"} · fee {money(order.fees_paid, currency)}</Text>
+              {order.reject_reason ? <Text style={styles.rowSub}>{order.reject_reason.replace(/_/g, " ")}</Text> : null}
             </View>
             <Text style={styles.orderStatus}>{order.status.replace(/_/g, " ").toUpperCase()}</Text>
           </View>
