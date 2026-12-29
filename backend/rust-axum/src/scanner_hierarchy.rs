@@ -1072,7 +1072,7 @@ pub(crate) async fn global_scanner_status(
         .find_one(doc!{"scanner_id":ROOT_ID},None).await.ok().flatten();
     let root_running=root.as_ref().and_then(|value|value.get_str("lifecycle").ok())==Some("RUNNING");
     let scanner_paper_instances = scanner_count(&state.database,
-        doc! {"session_key":{"$regex":"^scanner:"},"active":true}).await;
+        doc! {"session_key":{"$regex":"^scanner:"},"active":true,"paused":{"$ne":true}}).await;
     let scanner_paper_paused = scanner_count(&state.database,
         doc! {"session_key":{"$regex":"^scanner:"},"active":true,"paused":true}).await;
     use futures_util::TryStreamExt;
