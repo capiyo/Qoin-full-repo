@@ -1621,6 +1621,18 @@ async fn run_worker(
                 let _ = reply.send(result);
             }
             WorkerCommand::ActivityBar { bar, reply } => {
+                // Direct activity-bar injection is also a Poke processing
+                // boundary. Revalidate both durable session authority and the
+                // current fencing generation immediately before mutating timing.
+                let authorized = if let Some(database) = database.as_ref() {
+                    worker_lease_is_current(database, &key, &lease_owner_for_checkpoint, fencing_generation).await
+                } else {
+                    !key.account.starts_with("poke:")
+                };
+                if !authorized {
+                    let _ = reply.send(Err("instrument worker lease or Poke session authority is no longer active".to_owned()));
+                    break;
+                }
                 let result = match state.adaptive_timing.as_mut() {
                     Some(timing) => timing.observe_activity_bar(&bar).map_err(str::to_owned),
                     None => Err("worker timing state is not initialized".to_owned()),
