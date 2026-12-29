@@ -868,7 +868,7 @@ pub(crate) async fn persist_paper_session(s: &AppState, owner_uid: &str, session
     if session_paused || !session_active {
         let adaptive_fields = [
             "adaptive_schema", "adaptive_learner", "adaptive_edge", "adaptive_edge_history",
-            "latest_adaptive_summary", "latest_adaptive_decision_ts_ms",
+            "latest_adaptive_summary", "latest_adaptive_decision_ts_ms", "latest_adaptive_decision_event_id",
             "last_adaptive_checkpoint_ts_ms", "last_adaptive_tick_event_time_ms", "last_adaptive_price",
         ];
         if let Some(accounts) = document.get_document("accounts").ok() {
@@ -958,7 +958,7 @@ pub(crate) async fn persist_paper_account_checkpoint(
         .map_err(|error| format!("Poke account checkpoint is missing its exact instrument: {error}"))?;
     let adaptive_fields = [
         "adaptive_schema", "adaptive_learner", "adaptive_edge", "adaptive_edge_history",
-        "latest_adaptive_summary", "latest_adaptive_decision_ts_ms",
+        "latest_adaptive_summary", "latest_adaptive_decision_ts_ms", "latest_adaptive_decision_event_id",
         "last_adaptive_checkpoint_ts_ms", "last_adaptive_tick_event_time_ms",
         "last_adaptive_price",
     ];
@@ -1030,7 +1030,7 @@ pub(crate) async fn persist_poke_adaptive_checkpoint(
         .map_err(|error| format!("Poke adaptive checkpoint is missing its exact instrument: {error}"))?;
     let adaptive_fields = [
         "adaptive_schema", "adaptive_learner", "adaptive_edge", "adaptive_edge_history",
-        "latest_adaptive_decision", "latest_adaptive_decision_ts_ms",
+        "latest_adaptive_decision", "latest_adaptive_decision_ts_ms", "latest_adaptive_decision_event_id",
         "last_adaptive_checkpoint_ts_ms", "last_adaptive_tick_event_time_ms",
         "last_adaptive_price",
     ];
