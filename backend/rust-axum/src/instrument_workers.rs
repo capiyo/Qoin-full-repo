@@ -1445,6 +1445,17 @@ async fn run_worker(
         let interval_ms = (lease_duration_ms / 3).max(1_000);
         loop {
             tokio::time::sleep(Duration::from_millis(interval_ms as u64)).await;
+            if heartbeat_key.account.starts_with("poke:")
+                && !poke_session_authority_is_active(&database, &heartbeat_key).await.unwrap_or(false) {
+                tracing::info!(owner=%heartbeat_key.owner, broker=%heartbeat_key.broker,
+                    account=%heartbeat_key.account, instrument=%heartbeat_key.instrument,
+                    fencing_generation, "Poke worker heartbeat stopped after durable session authority was revoked");
+                let (reply, acknowledged) = oneshot::channel();
+                if heartbeat_stop_tx.send(WorkerCommand::Stop(reply)).await.is_ok() {
+                    let _ = tokio::time::timeout(Duration::from_secs(2), acknowledged).await;
+                }
+                break;
+            }
             let now_ms = chrono::Utc::now().timestamp_millis();
             let renewed = database.collection::<Document>("instrument_worker_leases").update_one(
                 doc! { "owner_uid": &heartbeat_key.owner, "broker_id": &heartbeat_key.broker,
