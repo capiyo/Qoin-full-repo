@@ -21,6 +21,7 @@ use crate::{
     handlers::authenticated_owner_uid,
     market_instrument::{InstrumentDefinition, MarketClass},
     state_paced_backtest::{adaptive_schema_for_profile, market_profile_for_definition},
+    adaptive_vector_hierarchy::{HierarchicalVectorSchema, HierarchicalVectorLearner, FeederMeasurement},
     models::AppState,
 };
 
@@ -165,6 +166,12 @@ pub(super) struct ObserveAdaptiveWindowRequest {
     /// Actual price observed at snapshot.event_time_cutoff_ms for maturing prior labels.
     #[serde(default)]
     pub observed_price: Option<f64>,
+    /// Feeder schema is checked against the canonical mainstream schema and instrument.
+    #[serde(default)]
+    pub hierarchy_schema: Option<HierarchicalVectorSchema>,
+    /// Point-in-time feeder measurements supplied by the selected provider data adapter.
+    #[serde(default)]
+    pub feeder_measurements: Vec<FeederMeasurement>,
 }
 
 /// Evaluate using relationships from earlier windows, then learn from the
@@ -484,6 +491,47 @@ pub(super) async fn observe(
         0
     };
 
+    // The hierarchical learner shares the exact account/instrument checkpoint.
+    // Schema coordinates must correspond to the server-discovered mainstream keys;
+    // source equality is checked again for every individual feeder observation.
+    let hierarchy_result = if let Some(hierarchy_schema) = request.hierarchy_schema.as_ref() {
+        hierarchy_schema.validate().map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+        let hierarchy_mainstream_keys = hierarchy_schema.mainstreams.iter()
+            .map(|mainstream| mainstream.key.as_str()).collect::<Vec<_>>();
+        let adaptive_mainstream_keys = schema.variables.iter()
+            .map(|variable| variable.key.as_str()).collect::<Vec<_>>();
+        if hierarchy_schema.instrument_id != schema.instrument_id
+            || hierarchy_schema.venue_id != schema.venue_id
+            || hierarchy_schema.market_type != schema.market_type
+            || hierarchy_mainstream_keys != adaptive_mainstream_keys
+            || hierarchy_schema.fingerprint.trim().is_empty()
+        { return Err(StatusCode::CONFLICT); }
+        let mut hierarchy = if let Some(document) = stored.as_ref() {
+            if let Ok(state_document) = document.get_document("hierarchy_state") {
+                let bytes = mongodb::bson::to_vec(state_document)
+                    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+                HierarchicalVectorLearner::restore(hierarchy_schema, &bytes)
+                    .map_err(|_| StatusCode::CONFLICT)?
+            } else {
+                HierarchicalVectorLearner::new(hierarchy_schema)
+                    .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?
+            }
+        } else {
+            HierarchicalVectorLearner::new(hierarchy_schema)
+                .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?
+        };
+        let snapshot = hierarchy.observe(
+            hierarchy_schema,
+            request.snapshot.event_time_cutoff_ms,
+            &request.feeder_measurements,
+        ).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+        Some((hierarchy_schema.clone(), hierarchy, snapshot))
+    } else if request.feeder_measurements.is_empty() {
+        None
+    } else {
+        return Err(StatusCode::BAD_REQUEST);
+    };
+
     let config = request.config.unwrap_or_default();
     let decision = evaluate_adaptive_snapshot(
         &schema,
@@ -635,6 +683,14 @@ pub(super) async fn observe(
         "schema_version": 3_i32,
         "schema": schema_document,
         "relationship_state": relationship_document,
+        "hierarchy_schema": hierarchy_result.as_ref().map(|(schema, _, _)| mongodb::bson::to_document(schema))
+            .transpose().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
+        "hierarchy_state": hierarchy_result.as_ref().map(|(_, learner, _)| {
+            let bytes = learner.checkpoint().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            mongodb::bson::from_slice::<Document>(&bytes).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+        }).transpose()?,
+        "hierarchy_snapshot": hierarchy_result.as_ref().map(|(_, _, snapshot)| serde_json::to_value(snapshot))
+            .transpose().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
         "temporal_state": mongodb::bson::to_document(&decision.temporal)
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
         "last_window_end_ms": request.snapshot.event_time_cutoff_ms,
@@ -705,6 +761,15 @@ pub(super) async fn observe(
         "engine": "qoin-adaptive-mechanics-v1",
         "schema_version": 2,
         "decision": decision_value,
+        "hierarchy": hierarchy_result.as_ref().map(|(hierarchy_schema, learner, snapshot)| json!({
+            "schema_fingerprint": hierarchy_schema.fingerprint,
+            "observations": learner.observations,
+            "feeder_count": learner.feeder_keys.len(),
+            "mainstream_count": learner.mainstream_keys.len(),
+            "layer_keys": snapshot.layer_keys,
+            "normalized_snapshot": snapshot,
+            "persisted_in_same_account_checkpoint": true
+        })),
         "learner": {
             "observations_after_update": relationships.observations,
             "directional_outcomes_matured": matured_directional_outcomes,
