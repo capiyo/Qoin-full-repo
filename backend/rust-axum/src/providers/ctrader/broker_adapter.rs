@@ -1,8 +1,9 @@
 //! cTrader Open API adapter.
 //!
 //! Uses Spotware's authenticated JSON WebSocket protocol for account-scoped
-//! symbol discovery, full symbol metadata and live spot subscriptions. Execution
-//! remains fail-closed until margin, protection and reconciliation are complete.
+//! symbol discovery, full symbol metadata, live spot subscriptions and native
+//! order-deal history. Live entry submission remains fail-closed until margin,
+//! attached protection, durable idempotency and full order recovery are complete.
 use crate::broker_contract::{
     AssetClass, BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities, BrokerOrderReceipt,
     BrokerPositionSnapshot, BrokerQuote, ContractError, InstrumentSpec, NormalizedOrder, OrderSide, QuantityUnit,
@@ -204,6 +205,7 @@ fn ctrader_verified_capabilities() -> BrokerCapabilities {
         position_inventory: true,
         position_reconciliation: true,
         order_reconciliation: true,
+        execution_history: true,
         cancel_orders: true,
         // Amendments reserve a unique owner/account/key mutation document before
         // dispatch and persist the verified receipt before reporting success.
