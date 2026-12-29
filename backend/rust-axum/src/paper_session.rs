@@ -1249,6 +1249,25 @@ mod tests {
         assert_eq!(restored.instrument_worker_keys("owner-a"), vec![first_key]);
     }
     #[test]
+    fn exact_poke_adaptive_decision_survives_restore_for_event_retry() {
+        let mut session = PaperSession::start("cycle-decision-retry".into(), &[config()]).unwrap();
+        let expected = adaptive_decision("BTCUSDT", "venue-a", "buy");
+        let account = session.accounts.get_mut("venue-a::BTCUSDT").unwrap();
+        account.latest_adaptive_decision = Some(expected.clone());
+        account.last_adaptive_tick_event_time_ms = Some(1_000);
+
+        let restored: PaperSession =
+            serde_json::from_slice(&serde_json::to_vec(&session).unwrap()).unwrap();
+        assert_eq!(
+            restored.adaptive_decision_for_event(&event(1_000, Some(99.9), Some(100.1))),
+            Some(expected),
+        );
+        assert!(restored.adaptive_decision_for_event(
+            &event(2_000, Some(99.9), Some(100.1))
+        ).is_none());
+    }
+
+    #[test]
     fn poke_worker_uses_the_configured_activity_unit_per_instrument() {
         let mut cfg = config();
         cfg.activity_unit = crate::adaptive_timing::ActivityUnit::Volume;
