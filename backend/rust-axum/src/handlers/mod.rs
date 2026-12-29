@@ -3720,7 +3720,10 @@ pub(crate) async fn process_live_timing_exit_associations(
                 "owner_uid": &owner, "broker_id": &broker, "account_id": &account,
                 "position_id": &position_id, "operation": "position_close",
                 "idempotency_key": { "$ne": &idempotency_key },
-                "status": { "$nin": ["settled", "rejected"] },
+                // These statuses prove no provider close remains in flight:
+                // settled/rejected are terminal; accounting_snapshot_unavailable
+                // is persisted before provider dispatch and is safe to retry.
+                "status": { "$nin": ["settled", "rejected", "accounting_snapshot_unavailable"] },
             }, None).await
             .map_err(|error| format!("Live timing prior close-operation lookup failed: {error}"))?;
         if unresolved_close.is_some() {
