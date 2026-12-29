@@ -14140,7 +14140,7 @@ fn card_poke_quote_currency(symbol: &str) -> String {
 
 async fn process_card_poke_market_event(
     s: &AppState, event: &MarketEvent, signal: &Signal,
-    owned_worker_keys: &HashSet<crate::instrument_workers::InstrumentWorkerKey>,
+    owned_worker_keys: &[crate::instrument_workers::InstrumentWorkerKey],
 ) -> Result<(), String> {
     let matching = {
         let sessions = s.card_poke_sessions.lock().await;
@@ -14202,7 +14202,7 @@ async fn persist_card_poke_session(
 }
 pub(crate) async fn restore_active_card_poke_sessions(s: &AppState) -> Result<usize, String> {
     let mut cursor = s.paper_sessions.find(
-        doc! {"session_key":{"$regex":"^card:"},"active":true,"owner_uid":{"$type":"string"}},
+        doc! {"session_key":{"$regex":"^card:"},"owner_uid":{"$type":"string"}},
         None,
     ).await.map_err(|e| format!("instrument Poke recovery query failed: {e}"))?;
     let mut restored = Vec::new();
@@ -14284,6 +14284,14 @@ pub(crate) async fn start_instrument_poke(
         ||symbol.contains("::")||venue.contains("::")||symbol.contains('.')||symbol.contains('$')
         ||venue.contains('.')||venue.contains('$') {
         return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"a valid exact symbol and canonical venue are required"})));
+    }
+    if let Err(error) = s.paper_sessions.create_index(
+        mongodb::IndexModel::builder().keys(doc! {"owner_uid":1,"session_key":1})
+            .options(mongodb::options::IndexOptions::builder().unique(true)
+                .name(Some("uq_paper_session_owner_key".to_owned())).build()).build(), None,
+    ).await {
+        tracing::error!(%error,"instrument Poke uniqueness index unavailable");
+        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"instrument Poke lifecycle coordination unavailable"})));
     }
     let (key,session_key)=card_poke_identity(&owner,&venue,&symbol);
     let existing=match s.paper_sessions.find_one(doc!{"owner_uid":&owner,"session_key":&session_key},None).await {
