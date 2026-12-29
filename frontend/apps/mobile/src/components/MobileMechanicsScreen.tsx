@@ -162,7 +162,12 @@ function VariableMeasurements({frame}:{frame:MechanicsFrame}) {
     </View>)}
   </View>;
 }
+type HierarchyFeederView = {
+  key:string; mainstream_key:string; normalized_value:number|null;
+  directional_value:number|null; quality:number; learned_influence:number; source:string;
+};
 type AdaptiveReplayDecision = QoinVectorDecision & {
+  hierarchy?:{normalized_snapshot?:{feeders:HierarchyFeederView[];layer_keys:string[];all_layer_relationships:number[][]}}|null;
   feature_names?:string[];
   feature_values?:Array<number|null>;
   attention?:number[][];
@@ -183,176 +188,12 @@ function isAdaptiveReplayDecision(decision:QoinVectorDecision|null):boolean{
   const count=names.length;
   return attention.length===count&&attention.every(row=>row.length===count)&&learned.length===count&&learned.every(row=>row.length===count);
 }
-const FEEDERS_BY_VARIABLE:Record<string,string[]> = {
-  "order_flow_imbalance": [
-    "Aggressor buy volume",
-    "Aggressor sell volume",
-    "Signed tick volume",
-    "Trade-size imbalance",
-    "Quote-side pressure",
-    "Cumulative tick delta"
-  ],
-  "liquidity_spread": [
-    "Bid depth",
-    "Ask depth",
-    "Bid-ask spread",
-    "Spread widening",
-    "Quote replenishment",
-    "Quote withdrawal"
-  ],
-  "realized_volatility": [
-    "EWMA returns",
-    "Average true range",
-    "Intraday range",
-    "Return dispersion",
-    "Volatility regime",
-    "Volatility shock"
-  ],
-  "rate_differential": [
-    "Base policy rate",
-    "Quote policy rate",
-    "Rate spread",
-    "Rate-spread change",
-    "Short-term yield spread",
-    "Forward-rate repricing"
-  ],
-  "macro_divergence": [
-    "Inflation surprise gap",
-    "Growth surprise gap",
-    "Employment surprise gap",
-    "Central-bank repricing",
-    "Risk sentiment",
-    "Macro event shock"
-  ],
-  "session_momentum": [
-    "Asia session return",
-    "London session return",
-    "New York session return",
-    "Session range expansion",
-    "Session overlap flow",
-    "Time-of-day liquidity"
-  ],
-  "currency_risk_pressure": [
-    "Currency basket strength",
-    "Cross-pair confirmation",
-    "Safe-haven demand",
-    "Risk-on/risk-off shift",
-    "Correlated pair flow",
-    "Carry unwind pressure"
-  ],
-  "equity_order_flow": [
-    "Aggressor buy volume",
-    "Aggressor sell volume",
-    "Signed share volume",
-    "Trade-size imbalance",
-    "Block trade activity",
-    "Cumulative volume delta"
-  ],
-  "market_depth_liquidity": [
-    "Bid depth",
-    "Ask depth",
-    "Quoted spread",
-    "Effective spread",
-    "Depth replenishment",
-    "Liquidity withdrawal"
-  ],
-  "earnings_revisions": [
-    "EPS surprise",
-    "Revenue surprise",
-    "Forward EPS revisions",
-    "Guidance revisions",
-    "Estimate dispersion",
-    "Earnings drift"
-  ],
-  "valuation_pressure": [
-    "Forward P/E deviation",
-    "Price-to-sales deviation",
-    "Free-cash-flow yield",
-    "Valuation percentile",
-    "Multiple expansion",
-    "Multiple compression"
-  ],
-  "sector_relative_strength": [
-    "Stock versus sector return",
-    "Sector breadth",
-    "Industry momentum",
-    "Benchmark-relative return",
-    "Relative volume",
-    "Leadership rotation"
-  ],
-  "institutional_short_flow": [
-    "Institutional net flow",
-    "ETF creation/redemption",
-    "Short interest change",
-    "Borrow utilization",
-    "Insider transaction flow",
-    "Ownership concentration"
-  ],
-  "open_interest_change": [
-    "Current open interest",
-    "Absolute OI change",
-    "Relative OI change",
-    "Price-OI divergence",
-    "Position build-up",
-    "Position reduction"
-  ],
-  "funding_pressure": [
-    "Current funding rate",
-    "Funding acceleration",
-    "Funding persistence",
-    "Long-side carry",
-    "Short-side carry",
-    "Funding divergence"
-  ],
-  "liquidation_pressure": [
-    "Long liquidations",
-    "Short liquidations",
-    "Liquidation intensity",
-    "Long-side cascade",
-    "Short-side cascade",
-    "Forced-flow imbalance"
-  ],
-  "options_implied_volatility": [
-    "At-the-money IV",
-    "IV term structure",
-    "IV skew",
-    "Volatility-of-volatility",
-    "IV versus realized vol",
-    "Volatility risk premium"
-  ],
-  "put_call_pressure": [
-    "Put-call volume ratio",
-    "Put-call OI ratio",
-    "Call-side demand",
-    "Put-side demand",
-    "25-delta risk reversal",
-    "Options volume imbalance"
-  ],
-  "futures_basis_carry": [
-    "Spot-futures basis",
-    "Annualized basis",
-    "Basis change",
-    "Calendar spread",
-    "Perpetual premium",
-    "Cross-venue basis"
-  ],
-  "derivative_order_flow": [
-    "Aggressor buy volume",
-    "Aggressor sell volume",
-    "Signed contract volume",
-    "Trade-size imbalance",
-    "Quote-side pressure",
-    "Cumulative volume delta"
-  ]
-};
-
-function FeederCanvas({vector,feeders,width}:{vector:MechanicsVector;feeders:string[];width:number}){
+function FeederCanvas({feeders,width}:{feeders:HierarchyFeederView[];width:number}){
   // Native renderer mirrors the desktop FieldCanvas camera, sphere geometry,
   // curved complete graph, guide planes, depth sorting and node lighting.
   // Engine measurement is the only live input that deforms the feeder field.
   const [camera,setCamera]=useState({yaw:-0.48,pitch:0.28,zoom:1});
   const drag=useRef<{x:number;y:number;lastX:number;lastY:number;moved:boolean}|null>(null);
-  const normalized=Number.isFinite(vector.normalizedValue)?Math.max(-1,Math.min(1,vector.normalizedValue)):0;
   const geometry=useMemo(()=>{
     const radius=2.18, golden=Math.PI*(3-Math.sqrt(5)),distance=7.2*Math.max(1,300/Math.max(1,width)*0.88)/camera.zoom;
     const eye:[number,number,number]=[
@@ -374,7 +215,8 @@ function FeederCanvas({vector,feeders,width}:{vector:MechanicsVector;feeders:str
       const clipW=-vz||.0001,ndcX=(f/aspect*vx)/clipW,ndcY=(f*vy)/clipW;
       return {x:500+(ndcX*.5+.5)*1000,y:340+(.5-ndcY*.5)*680,z:vz,scale:Math.max(.25,Math.min(3,7.2/(7.2-vz)))};
     };
-    const value=normalized,base=Array.from({length:feeders.length},(_,i)=>{
+    const base=feeders.map((feeder,i)=>{
+      const value=feeder.directional_value==null?0:Math.max(-1,Math.min(1,feeder.directional_value));
       const y=1-(i/Math.max(1,feeders.length-1))*2,ring=Math.sqrt(Math.max(0,1-y*y)),angle=golden*i+.7;
       const p:[number,number,number]=[
         Math.cos(angle)*ring*radius*(1+Math.abs(value)*.12),
@@ -383,7 +225,8 @@ function FeederCanvas({vector,feeders,width}:{vector:MechanicsVector;feeders:str
       ];
       return p;
     });
-    const nodes=base.map((p,i)=>({id:feeders[i],point:project(p),world:p,radius:.105+Math.abs(value)*.004}));
+    const nodes=base.map((p,i)=>({id:feeders[i].key,point:project(p),world:p,
+      radius:.105+Math.max(0,Math.min(1,feeders[i].quality))*.004}));
     const center=project([0,0,0]);
     const add=(a:number[],b:number[])=>a.map((v,i)=>v+b[i]),mul=(a:number[],k:number)=>a.map(v=>v*k),mid=(a:number[],b:number[])=>mul(add(a,b),.5);
     const cross3=cross;
@@ -416,7 +259,7 @@ function FeederCanvas({vector,feeders,width}:{vector:MechanicsVector;feeders:str
     });
     const flowPhase=((clock()*.00018)%1);
     return {nodes,center,edges,spokes,guides,flowPhase};
-  },[feeders,width,camera,normalized]);
+  },[feeders,width,camera]);
   const panResponder=useMemo(()=>PanResponder.create({
     onStartShouldSetPanResponder:()=>true,
     onMoveShouldSetPanResponder:()=>true,
@@ -448,11 +291,11 @@ function FeederCanvas({vector,feeders,width}:{vector:MechanicsVector;feeders:str
       </G>)}
     </Svg>
     <View pointerEvents="none" style={{position:"absolute",right:9,bottom:8,backgroundColor:"rgba(11,14,17,.82)",paddingHorizontal:8,paddingVertical:5,borderRadius:8}}>
-      <Text style={{color:"#848E9C",fontSize:8}}>DRAG TO ROTATE · ENGINE INPUT {fmt(vector.normalizedValue,3)}</Text>
+      <Text style={{color:"#848E9C",fontSize:8}}>DRAG TO ROTATE · MEASURED FEEDERS {feeders.filter(item=>item.normalized_value!=null).length}/{feeders.length}</Text>
     </View>
   </View>;
 }
-function DetailSheet({decision,vector,frame,marketProfile,onDismiss}:{decision:QoinVectorDecision|null;vector:MechanicsVector|null;frame:MechanicsFrame;marketProfile?:"forex"|"stocks"|"derivatives";onDismiss:()=>void}){
+function DetailSheet({decision,vector,frame,marketProfile,feeders,onDismiss}:{decision:QoinVectorDecision|null;vector:MechanicsVector|null;frame:MechanicsFrame;marketProfile?:"forex"|"stocks"|"derivatives";feeders:HierarchyFeederView[];onDismiss:()=>void}){
   const touch=useRef<number|null>(null),candidateProfile=decision?.market_mechanics;
   const isAdaptive=isAdaptiveReplayDecision(decision);
   const profile=!isAdaptive&&(!marketProfile||candidateProfile?.profile===marketProfile)?candidateProfile:null;
@@ -465,9 +308,9 @@ function DetailSheet({decision,vector,frame,marketProfile,onDismiss}:{decision:Q
   const composition=decision?.adaptive_v2?.composition;
   return <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
     <Pressable style={[StyleSheet.absoluteFill,{backgroundColor:"rgba(100,116,139,0.16)"}]} onPress={onDismiss}/>
-    <View style={styles.sheet} onTouchStart={e=>{touch.current=e.nativeEvent.pageY;}} onTouchEnd={e=>{if(!(vector&&FEEDERS_BY_VARIABLE[vector.name])&&touch.current!=null&&e.nativeEvent.pageY-touch.current>70)onDismiss();touch.current=null;}}>
-      <View style={styles.feederModalHeader}><View style={{flex:1,minWidth:0}}><Text style={styles.feederKicker}>FEEDER GEOMETRY · SPACING 3</Text><Text style={styles.feederModalTitle}>{vector?.name.replaceAll("_"," ")??"Mechanics decision"}</Text><Text style={styles.feederModalCopy}>{vector&&FEEDERS_BY_VARIABLE[vector.name]?`Center vector plus ${FEEDERS_BY_VARIABLE[vector.name].length} defined feeders · each feeder connects to the center and other feeders.`:"No feeder definitions are currently published for this discovered variable."}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Close feeder field" onPress={onDismiss} style={styles.feederClose}><Text style={{color:"#EAECEF",fontSize:23}}>×</Text></Pressable></View>
-      {vector&&FEEDERS_BY_VARIABLE[vector.name]?<><FeederCanvas vector={vector} feeders={FEEDERS_BY_VARIABLE[vector.name]} width={360}/><View style={styles.feederFooter}><Text style={styles.feederLegend}>● Mainstream center</Text><Text style={styles.feederLegend}>● Feeder variables</Text><Text style={styles.feederCount}>{FEEDERS_BY_VARIABLE[vector.name].length} feeders · {FEEDERS_BY_VARIABLE[vector.name].length*(FEEDERS_BY_VARIABLE[vector.name].length+1)/2} edges · no self-loops</Text></View></>:vector?<Text style={styles.detailLabel}>No feeder definitions are published for this discovered variable yet. Its engine measurements and learned interactions remain available below.</Text>:null}
+    <View style={styles.sheet} onTouchStart={e=>{touch.current=e.nativeEvent.pageY;}} onTouchEnd={e=>{if(!(vector&&feeders.length>0)&&touch.current!=null&&e.nativeEvent.pageY-touch.current>70)onDismiss();touch.current=null;}}>
+      <View style={styles.feederModalHeader}><View style={{flex:1,minWidth:0}}><Text style={styles.feederKicker}>FEEDER GEOMETRY · SPACING 3</Text><Text style={styles.feederModalTitle}>{vector?.name.replaceAll("_"," ")??"Mechanics decision"}</Text><Text style={styles.feederModalCopy}>{vector&&feeders.length>0?`Center vector plus ${feeders.length} independently measured feeders. Missing measurements remain unavailable.`:"No feeder definitions are currently published for this discovered variable."}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Close feeder field" onPress={onDismiss} style={styles.feederClose}><Text style={{color:"#EAECEF",fontSize:23}}>×</Text></Pressable></View>
+      {vector&&feeders.length>0?<><FeederCanvas feeders={feeders} width={360}/><View style={styles.feederFooter}><Text style={styles.feederLegend}>● Mainstream center</Text><Text style={styles.feederLegend}>● Feeder variables</Text><Text style={styles.feederCount}>{feeders.length} measured feeders · unavailable values omitted</Text></View></>:vector?<Text style={styles.detailLabel}>No feeder definitions are published for this discovered variable yet. Its engine measurements and learned interactions remain available below.</Text>:null}
       <ScrollView showsVerticalScrollIndicator contentContainerStyle={{paddingBottom:22}}>
         {vector?<><Text style={styles.sheetTitle}>{vector.name.replaceAll("_"," ")}</Text><View style={styles.detailGrid}>
           {[["Raw value",fmt(vector.rawValue)],["Normalized",fmt(vector.normalizedValue)],["Scale",fmt(vector.scale)],["Clamped",fmt(vector.clampedValue)],["Direction",fmt(vector.direction,4)+" rad"],["Magnitude",fmt(vector.magnitude)],["Weight",fmt(vector.weight)],["Spacing",fmt(vector.spacing)]].map(([label,value])=><View key={label} style={styles.detailCell}><Text style={styles.detailLabel}>{label}</Text><Text style={styles.detailValue}>{value}</Text></View>)}
