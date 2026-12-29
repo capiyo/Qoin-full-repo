@@ -14363,7 +14363,7 @@ async fn reconcile_card_poke_session_cache(s: &AppState) -> Result<(), String> {
     Ok(())
 }
 
-fn card_poke_response(session_id: &str, symbol: &str, venue: &str, paper: &PaperSession) -> serde_json::Value {
+fn card_poke_response(symbol: &str, venue: &str, paper: &PaperSession) -> serde_json::Value {
     let snapshot = paper.snapshot();
     serde_json::json!({
         "session_id":snapshot.cycle_id, "symbol":symbol, "venue":venue,
@@ -14399,7 +14399,7 @@ pub(crate) async fn get_instrument_poke(
         if paper.is_active() || paper.is_paused() { sessions.insert(key.clone(), paper.clone()); }
         else { sessions.remove(&key); }
     }
-    (StatusCode::OK,Json(card_poke_response(&key,&symbol,&venue,&paper)))
+    (StatusCode::OK,Json(card_poke_response(&symbol,&venue,&paper)))
 }
 pub(crate) async fn start_instrument_poke(
     State(s): State<AppState>, headers: HeaderMap, Json(request): Json<InstrumentPokeRequest>,
