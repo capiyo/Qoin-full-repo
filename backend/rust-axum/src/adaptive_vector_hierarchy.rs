@@ -114,6 +114,12 @@ pub struct HierarchicalVectorSnapshot {
     pub mainstreams: Vec<MainstreamVectorValue>,
     pub market_vector: Vec<Option<f64>>,
     pub cross_mainstream_relationships: Vec<Vec<f64>>,
+    /// Unified feeder + mainstream + market layer relationship matrix. Keys are
+    /// emitted in `layer_keys` order; unavailable coordinates do not advance pairs.
+    #[serde(default)]
+    pub layer_keys: Vec<String>,
+    #[serde(default)]
+    pub all_layer_relationships: Vec<Vec<f64>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -154,6 +160,12 @@ pub struct HierarchicalVectorLearner {
     pub feeder_outcome_counts: BTreeMap<String, u64>,
     /// Complete mainstream x mainstream relationship state, row-major.
     pub mainstream_pairs: Vec<PairAccumulator>,
+    /// Complete feeder + mainstream + market aggregate relationship state, row-major.
+    /// This is the cross-layer coupling matrix used by Mechanics and downstream scoring.
+    #[serde(default)]
+    pub layer_keys: Vec<String>,
+    #[serde(default)]
+    pub layer_pairs: Vec<PairAccumulator>,
     pub observations: u64,
     pub last_event_time_ms: Option<i64>,
 }
@@ -166,11 +178,17 @@ impl HierarchicalVectorLearner {
             let total = m.feeders.iter().map(|f| f.prior_influence.max(EPSILON)).sum::<f64>();
             for f in &m.feeders { influence.insert(f.key.clone(), f.prior_influence.max(EPSILON) / total); }
         }
-        let n = schema.mainstreams.len();
+        let mainstream_keys = schema.mainstreams.iter().map(|m| m.key.clone()).collect::<Vec<_>>();
+        let mut layer_keys = feeder_keys.iter().map(|key| format!(\"feeder:{key}\")).collect::<Vec<_>>();
+        layer_keys.extend(mainstream_keys.iter().map(|key| format!(\"mainstream:{key}\")));
+        layer_keys.push(\"market:aggregate\".to_owned());
+        let n = mainstream_keys.len();
+        let layer_n = layer_keys.len();
         Ok(Self { schema_fingerprint: schema.fingerprint.clone(), feeder_keys,
-            mainstream_keys: schema.mainstreams.iter().map(|m| m.key.clone()).collect(),
-            feeder_influence: influence, feeder_outcome_counts: BTreeMap::new(),
-            mainstream_pairs: vec![PairAccumulator::default(); n*n], observations: 0, last_event_time_ms: None })
+            mainstream_keys, feeder_influence: influence, feeder_outcome_counts: BTreeMap::new(),
+            mainstream_pairs: vec![PairAccumulator::default(); n*n], layer_keys,
+            layer_pairs: vec![PairAccumulator::default(); layer_n*layer_n],
+            observations: 0, last_event_time_ms: None })
     }
 
     pub fn observe(&mut self, schema: &HierarchicalVectorSchema, event_time_ms: i64,
@@ -178,8 +196,11 @@ impl HierarchicalVectorLearner {
         schema.validate()?;
         let expected_feeders = schema.mainstreams.iter().flat_map(|m| m.feeders.iter().map(|f| f.key.clone())).collect::<Vec<_>>();
         let expected_main = schema.mainstreams.iter().map(|m| m.key.clone()).collect::<Vec<_>>();
+        let expected_layer_keys = expected_feeders.iter().map(|key| format!(\"feeder:{key}\")).chain(
+            expected_main.iter().map(|key| format!(\"mainstream:{key}\"))).chain(std::iter::once(\"market:aggregate\".to_owned())).collect::<Vec<_>>();
         if self.schema_fingerprint != schema.fingerprint || self.feeder_keys != expected_feeders
             || self.mainstream_keys != expected_main || self.mainstream_pairs.len() != expected_main.len().pow(2)
+            || self.layer_keys != expected_layer_keys || self.layer_pairs.len() != expected_layer_keys.len().pow(2)
             || event_time_ms <= 0 || self.last_event_time_ms.is_some_and(|last| event_time_ms <= last) {
             return Err("hierarchical learner identity, dimensions or chronology mismatch".into());
         }
@@ -233,11 +254,28 @@ impl HierarchicalVectorLearner {
         for i in 0..n { if let Some(x)=values[i] { for j in 0..n { if let Some(y)=values[j] {
             self.mainstream_pairs[i*n+j].observe(x,y);
         }}}}
+        // The market coordinate is a quality-weighted aggregate of available
+        // mainstream directional values. It remains unavailable when none exist.
+        let available_main = values.iter().flatten().copied().collect::<Vec<_>>();
+        let market_value = if available_main.is_empty() { None } else {
+            Some(available_main.iter().sum::<f64>() / available_main.len() as f64)
+        };
+        let mut layer_values = normalized.iter().map(|f| f.directional_value)
+            .chain(values.iter().copied()).collect::<Vec<_>>();
+        layer_values.push(market_value);
+        let layer_n = layer_values.len();
+        for i in 0..layer_n { if let Some(x)=layer_values[i] { for j in 0..layer_n {
+            if let Some(y)=layer_values[j] { self.layer_pairs[i*layer_n+j].observe(x,y); }
+        }}}
         self.observations=self.observations.saturating_add(1);
         self.last_event_time_ms=Some(event_time_ms);
         let relationships=(0..n).map(|i|(0..n).map(|j|self.mainstream_pairs[i*n+j].correlation()).collect()).collect();
+        let all_layer_relationships=(0..layer_n).map(|i|(0..layer_n)
+            .map(|j|self.layer_pairs[i*layer_n+j].correlation()).collect()).collect();
         Ok(HierarchicalVectorSnapshot { instrument_id:schema.instrument_id.clone(), venue_id:schema.venue_id.clone(),
-            event_time_ms, feeders:normalized, mainstreams, market_vector:values, cross_mainstream_relationships:relationships })
+            event_time_ms, feeders:normalized, mainstreams, market_vector:values,
+            cross_mainstream_relationships:relationships, layer_keys:self.layer_keys.clone(),
+            all_layer_relationships })
     }
 
     /// Outcome feedback updates only feeders present in the original decision sample.
@@ -288,8 +326,10 @@ impl HierarchicalVectorLearner {
             || state.mainstream_pairs.len()!=expected.mainstream_pairs.len()
             || state.feeder_influence.len()!=expected.feeder_influence.len()
             || state.feeder_influence.values().any(|v|!v.is_finite()||*v<0.0||*v>1.0)
-            || state.mainstream_pairs.iter().any(|p|!p.mean_left.is_finite()||!p.mean_right.is_finite()
-                ||!p.co_moment.is_finite()||!p.m2_left.is_finite()||!p.m2_right.is_finite()) {
+            || state.mainstream_pairs.iter().chain(&state.layer_pairs).any(|p|p.count>state.observations
+                ||!p.mean_left.is_finite()||!p.mean_right.is_finite()
+                ||!p.co_moment.is_finite()||!p.m2_left.is_finite()||!p.m2_right.is_finite()
+                ||p.m2_left < -EPSILON || p.m2_right < -EPSILON) {
             return Err("persisted hierarchical learner checkpoint does not match schema".into());
         }
         Ok(state)
