@@ -507,6 +507,27 @@ mod tests {
         assert_eq!(learner.feeder_outcome_counts.get("atr"),Some(&1));
         assert!(learner.pending_outcomes.is_empty());
     }
+    #[test] fn schema_migration_preserves_shared_feeder_learning_and_pairs() {
+        let old_schema=schema();
+        let mut learner=HierarchicalVectorLearner::new(&old_schema).unwrap();
+        let measurements=vec![
+            FeederMeasurement{key:"ewma".into(),raw_value:Some(0.8),quality:1.0,source:"market:ewma".into(),event_time_ms:100,available_at_ms:100},
+            FeederMeasurement{key:"atr".into(),raw_value:Some(0.4),quality:1.0,source:"market:atr".into(),event_time_ms:100,available_at_ms:100},
+            FeederMeasurement{key:"depth".into(),raw_value:Some(0.6),quality:1.0,source:"book:depth".into(),event_time_ms:100,available_at_ms:100},
+        ];
+        learner.observe(&old_schema,100,&measurements).unwrap();
+        let mut next_schema=old_schema.clone();
+        next_schema.fingerprint="hierarchy-test-v2".into();
+        next_schema.mainstreams[0].feeders.push(FeederDefinition{
+            key:"range".into(),label:"Range".into(),source:"market:range".into(),
+            normalization:Normalization{center:0.0,scale:1.0,polarity:1.0},prior_influence:1.0,
+        });
+        let migrated=learner.migrate_to_schema(&old_schema,&next_schema).unwrap();
+        assert_eq!(migrated.observations,1);
+        assert!(migrated.feeder_keys.contains(&"range".to_owned()));
+        assert_eq!(migrated.feeder_outcome_counts.get("ewma"),None);
+        assert_eq!(migrated.last_event_time_ms,Some(100));
+    }
     #[test] fn checkpoints_preserve_hierarchical_learning() {
         let s=schema(); let l=HierarchicalVectorLearner::new(&s).unwrap();
         let bytes=l.checkpoint().unwrap(); let restored=HierarchicalVectorLearner::restore(&s,&bytes).unwrap();
