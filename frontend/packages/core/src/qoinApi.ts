@@ -582,6 +582,8 @@ export type QoinGlobalScannerStatus = {
   with_stale_or_invalid_market_data: number; market_event_freshness_limit_ms: number;
   account_instruments_fresh: number; account_instruments_with_failures: number;
   coverage_ratio: number; account_coverage_ratio: number; observed_at_ms: number;
+  scanner_paper_instances_active: number; scanner_paper_instances_paused: number;
+  scanner_paper_instances: Array<{venue:string;symbol:string;cycle_id:string;active:boolean;paused:boolean;owner:"global_scanner"}>;
 };
 /** Global, account-independent scanner telemetry. Read-only; never starts user execution. */
 export function getQoinGlobalScannerStatus(): Promise<QoinGlobalScannerStatus> {
