@@ -139,8 +139,8 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
   const [history, setHistory] = useState<PokeHistory | null>(null);
   const [forms, setForms] = useState<QoinPaperAccountConfig[]>([initialAccount()]);
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [observation, setObservation] = useState("5");
-  const [evaluation, setEvaluation] = useState("15");
+  const [minimumObservations, setMinimumObservations] = useState("30");
+  const [minimumSignalEvaluations, setMinimumSignalEvaluations] = useState("8");
   const [sessionMinutes, setSessionMinutes] = useState("0");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -175,8 +175,8 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
     setPaper(nextPaper);
     setHistory(nextHistory);
     if (hydrateForm || !loaded.current) {
-      setObservation(String(nextCycle.config.observation_minutes));
-      setEvaluation(String(nextCycle.config.weight_evaluation_minutes));
+      setMinimumObservations(String(nextCycle.config.minimum_observations));
+      setMinimumSignalEvaluations(String(nextCycle.config.minimum_signal_evaluations));
       setSessionMinutes(String(nextCycle.config.session_minutes));
       const savedAccounts = nextCycle.config.paper_accounts;
       const seed = initialInstrument ? {
@@ -230,15 +230,15 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
   const account = normalizedAccounts[selectedIndex] ?? normalizedAccounts[0] ?? normalizeAccount(initialAccount());
 
   const valid = useMemo(() => {
-    const durations = [Number(observation), Number(evaluation), Number(sessionMinutes)];
+    const durations = [Number(minimumObservations), Number(minimumSignalEvaluations), Number(sessionMinutes)];
     return durations.every(Number.isInteger)
-      && durations[0] >= 1 && durations[0] <= 120
-      && durations[1] >= 1 && durations[1] <= 720
+      && durations[0] >= 1 && durations[0] <= 1_000_000
+      && durations[1] >= 1 && durations[1] <= 1_000_000
       && durations[2] >= 0 && durations[2] <= 1440
       && normalizedAccounts.length > 0
       && new Set(normalizedAccounts.map(item => `${item.venue}:${item.symbol}`)).size === normalizedAccounts.length
       && normalizedAccounts.every(validAccount);
-  }, [observation, evaluation, sessionMinutes, normalizedAccounts]);
+  }, [minimumObservations, minimumSignalEvaluations, sessionMinutes, normalizedAccounts]);
 
   const change = <K extends keyof QoinPaperAccountConfig,>(key: K, value: QoinPaperAccountConfig[K]) => {
     setForms(current => current.map((item, index) => index === selectedIndex ? { ...item, [key]: value } : item));
@@ -273,8 +273,8 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
     setStatus("");
     try {
       const config: QoinOperatingCycleConfig = {
-        observation_minutes: Number(observation),
-        weight_evaluation_minutes: Number(evaluation),
+        minimum_observations: Number(minimumObservations),
+        minimum_signal_evaluations: Number(minimumSignalEvaluations),
         session_minutes: Number(sessionMinutes),
         mode: "paper",
         paper_accounts: normalizedAccounts,
@@ -354,8 +354,8 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
         </View>
         <Text style={styles.fieldLabel}>Instrument {selectedIndex + 1} of {forms.length}</Text>
         <View style={styles.fields}>
-          <Field label="Observation (minutes)" value={observation} onChangeText={setObservation} keyboardType="numeric" editable={!locked && !busy} />
-          <Field label="Weight evaluation (minutes)" value={evaluation} onChangeText={setEvaluation} keyboardType="numeric" editable={!locked && !busy} />
+          <Field label="Minimum market observations" value={minimumObservations} onChangeText={setMinimumObservations} keyboardType="numeric" editable={!locked && !busy} />
+          <Field label="Minimum signal evaluations" value={minimumSignalEvaluations} onChangeText={setMinimumSignalEvaluations} keyboardType="numeric" editable={!locked && !busy} />
           <Field label="Session cap (0 = continuous)" value={sessionMinutes} onChangeText={setSessionMinutes} keyboardType="numeric" editable={!locked && !busy} />
           <Field label="Symbol" value={form.symbol} onChangeText={value => change("symbol", value)} editable={!locked && !busy} placeholder="Provider symbol" />
           <Field label="Venue / provider ID" value={form.venue} onChangeText={value => change("venue", value)} editable={!locked && !busy} placeholder="Linked provider ID" />
