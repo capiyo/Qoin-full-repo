@@ -10,6 +10,135 @@ use crate::routes::{
 use rust_decimal::Decimal;
 use std::str::FromStr;
 
+/// Resolve the exact account/instrument worker's durable adaptive timing contract.
+/// Entry requires the worker lease, a fresh provider activity watermark, matured
+/// direction-specific outcomes, verified costs and verified protective-stop sizing.
+async fn scanner_archive_timing_contract(
+    database: &mongodb::Database,
+    owner_uid: &str,
+    broker_id: &str,
+    account_id: &str,
+    instrument_id: &str,
+    edge: Option<&Document>,
+    stop_sizing_verified: bool,
+    now_ms: i64,
+) -> Document {
+    let pending = |reason: &str| doc! {
+        "entry_timing_state": "pending_adaptive_worker_evidence",
+        "exit_timing_state": "pending_adaptive_worker_evidence",
+        "live_timing_eligible": false,
+        "timing_contract_reason": reason,
+        "timing_contract_observed_at_ms": now_ms,
+    };
+    let Some(edge) = edge else { return pending("adaptive_edge_lifecycle_missing"); };
+    let edge_id = edge.get_str("edge_id").unwrap_or_default();
+    let pattern_key = edge.get_str("relationship_fingerprint").unwrap_or_default();
+    let model_version = edge.get_str("model_version").unwrap_or_default();
+    let direction = match edge.get_str("direction").unwrap_or_default().to_ascii_uppercase().as_str() {
+        "BUY" => 1_i8,
+        "SELL" => -1_i8,
+        _ => return pending("adaptive_edge_direction_invalid"),
+    };
+    if edge_id.trim().is_empty() || pattern_key.trim().is_empty() || model_version.trim().is_empty() {
+        return pending("adaptive_edge_timing_identity_incomplete");
+    }
+    let identity = doc! {
+        "owner_uid": owner_uid,
+        "broker_id": broker_id,
+        "account_id": account_id,
+        "instrument_id": instrument_id,
+    };
+    let leases = database.collection::<Document>("instrument_worker_leases");
+    let lease = match leases.find_one(doc! {
+        "owner_uid": owner_uid,
+        "broker_id": broker_id,
+        "account_id": account_id,
+        "instrument_id": instrument_id,
+        "session_active": true,
+        "session_paused": false,
+        "lease_expires_at_ms": { "$gt": now_ms },
+        "heartbeat_at_ms": { "$gt": now_ms.saturating_sub(60_000_i64), "$lte": now_ms },
+    }, None).await {
+        Ok(Some(value)) => value,
+        Ok(None) => return pending("exact_instrument_worker_lease_not_current"),
+        Err(_) => return pending("instrument_worker_lease_lookup_failed"),
+    };
+    let checkpoints = database.collection::<Document>("instrument_worker_checkpoints");
+    let checkpoint = match checkpoints.find_one(identity, None).await {
+        Ok(Some(value)) => value,
+        Ok(None) => return pending("exact_instrument_worker_checkpoint_missing"),
+        Err(_) => return pending("instrument_worker_checkpoint_lookup_failed"),
+    };
+    if checkpoint.get_i64("fencing_generation").unwrap_or_default()
+        != lease.get_i64("fencing_generation").unwrap_or_default()
+        || checkpoint.get_str("lease_owner").unwrap_or_default()
+            != lease.get_str("lease_owner").unwrap_or_default()
+    {
+        return pending("instrument_worker_checkpoint_fence_mismatch");
+    }
+    let state_document = match checkpoint.get_document("state") {
+        Ok(value) => value.clone(),
+        Err(_) => return pending("instrument_worker_checkpoint_state_missing"),
+    };
+    let worker_state = match mongodb::bson::from_document::<crate::instrument_workers::InstrumentWorkerState>(state_document) {
+        Ok(value) if value.schema_version == 5 => value,
+        _ => return pending("instrument_worker_checkpoint_invalid"),
+    };
+    let Some(timing) = worker_state.adaptive_timing.as_ref() else {
+        return pending("adaptive_timing_worker_not_initialized");
+    };
+    let max_age_ms = 120_000_i64;
+    let entry_eligible = timing.entry_eligible_for_pattern(
+        pattern_key, model_version, edge_id, direction, now_ms, max_age_ms,
+        stop_sizing_verified, &worker_state.timing_config,
+    );
+    let exit_required = timing.should_exit_for_pattern(
+        pattern_key, model_version, edge_id, direction, now_ms, max_age_ms,
+        &worker_state.timing_config,
+    );
+    let Some(outcome) = timing.outcomes.iter().rev().find(|outcome|
+        outcome.pattern_key == pattern_key
+            && outcome.model_version == model_version
+            && outcome.edge_id == edge_id
+            && outcome.direction == direction
+    ) else {
+        return pending("no_matured_outcome_for_exact_edge_direction");
+    };
+    if outcome.label_due_at_ms <= 0 || outcome.label_due_at_ms > now_ms {
+        return pending("edge_timing_outcome_not_yet_mature");
+    }
+    if !outcome.transaction_cost_verified {
+        return pending("edge_timing_transaction_costs_unverified");
+    }
+    let eligible = entry_eligible && !exit_required;
+    doc! {
+        "entry_timing_state": if eligible { "eligible" } else { "not_eligible" },
+        "exit_timing_state": if exit_required { "exit_required" } else { "armed" },
+        "live_timing_eligible": eligible,
+        "timing_contract_reason": if eligible {
+            "exact_worker_matured_edge_entry_and_exit_contract_confirmed"
+        } else if exit_required {
+            "edge_timing_model_requires_risk_reduction"
+        } else {
+            "exact_worker_entry_threshold_not_satisfied"
+        },
+        "timing_contract_observed_at_ms": now_ms,
+        "timing_worker_revision": i64::try_from(worker_state.revision).unwrap_or(i64::MAX),
+        "timing_worker_heartbeat_at_ms": worker_state.heartbeat_at_ms,
+        "timing_last_bar_closed_at_ms": timing.last_bar_closed_at_ms,
+        "timing_outcome_prediction_id": &outcome.prediction_id,
+        "timing_outcome_available_at_ms": outcome.label_due_at_ms,
+        "timing_edge_id": edge_id,
+        "timing_pattern_key": pattern_key,
+        "timing_model_version": model_version,
+        "timing_direction": direction as i32,
+        "timing_net_edge_bps": outcome.net_edge_bps,
+        "timing_expected_move_bps": outcome.expected_move_bps,
+        "timing_transaction_cost_bps": outcome.transaction_cost_bps,
+        "timing_transaction_cost_verified": outcome.transaction_cost_verified,
+    }
+}
+
 fn scanner_account_filter(
     owner_uid: &str,
     selected_broker_ids: &[String],
@@ -2282,6 +2411,18 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                     let adaptive_edge_lifecycle = candidate.get_document("adaptive_mechanics").ok()
                         .and_then(|mechanics| mechanics.get_document("edge_lifecycle").ok())
                         .cloned();
+                    let timing_contract = scanner_archive_timing_contract(
+                        &state.database,
+                        &owner_uid,
+                        owner_evidence.get_str("broker_id").unwrap_or_default(),
+                        owner_evidence.get_str("account_id").unwrap_or_default(),
+                        &instrument_id,
+                        adaptive_edge_lifecycle.as_ref(),
+                        owner_evidence.get_bool("protective_stop_sizing_verified").unwrap_or(false)
+                            && owner_evidence.get_bool("portfolio_risk_approved").unwrap_or(false)
+                            && owner_evidence.get_bool("cost_inputs_verified").unwrap_or(false),
+                        promotion_now_ms,
+                    ).await;
                     let mut opportunity = doc! {
                         "owner_uid": &owner_uid,
                         // Preserve immutable source/evidence identities so Archive can
@@ -2326,6 +2467,9 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         "validated_at_ms": promotion_now_ms,
                         "expires_at_ms": signal_ts_ms + 120_000_i64
                     };
+                    for (field, value) in timing_contract {
+                        opportunity.insert(field, value);
+                    }
                     if strategy_version == "adaptive-mechanics-v1" {
                         opportunity.insert("adaptive_mechanics", doc! {
                             "edge_execution_eligible": adaptive_edge_eligible,
