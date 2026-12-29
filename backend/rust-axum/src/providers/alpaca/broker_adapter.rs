@@ -158,6 +158,12 @@ impl AlpacaBrokerAdapter {
         value.as_array().cloned().ok_or_else(|| ContractError::Broker("Alpaca open orders response was not an array".into()))
     }
 
+    fn native_position_asset_id(value: &Value) -> Result<String, ContractError> {
+        Self::text(value, &["asset_id"])
+            .filter(|id| !id.trim().is_empty() && id.len() <= 128)
+            .ok_or_else(|| ContractError::Unsupported("Alpaca resource omitted native asset_id; fill-to-position correlation unavailable".into()))
+    }
+
     fn position(account_id: &str, value: &Value, stop_loss: Option<Decimal>) -> Result<BrokerPositionSnapshot, ContractError> {
         let symbol = Self::text(value, &["symbol"])
             .ok_or_else(|| ContractError::Broker("Alpaca position omitted symbol".into()))?;
@@ -175,9 +181,7 @@ impl AlpacaBrokerAdapter {
             .ok_or_else(|| ContractError::Broker("Alpaca current price is missing".into()))?;
         // Alpaca's position resource exposes asset_id as its native stable
         // resource key. Do not use the ticker as the position identity.
-        let asset_id = Self::text(value, &["asset_id"])
-            .filter(|id| !id.trim().is_empty() && id.len() <= 128)
-            .ok_or_else(|| ContractError::Unsupported("Alpaca position omitted native asset_id; position cannot be correlated to fills".into()))?;
+        let asset_id = Self::native_position_asset_id(value)?;
         let position = BrokerPositionSnapshot {
             broker_id:"alpaca".into(), account_id:account_id.into(),
             position_id:asset_id, instrument_id:symbol, side, quantity, entry_price, mark_price,
@@ -675,9 +679,7 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
         if Self::text(&order, &["id"]).as_deref() != Some(broker_order_id) {
             return Err(ContractError::Broker("Alpaca order lookup identity did not match requested execution order".into()));
         }
-        let provider_position_id = Self::text(&order, &["asset_id"])
-            .filter(|id| !id.trim().is_empty() && id.len() <= 128)
-            .ok_or_else(|| ContractError::Unsupported("Alpaca order resource omitted native asset_id; fill-to-position correlation unavailable".into()))?;
+        let provider_position_id = Self::native_position_asset_id(&order)?;
         let mut cumulative=Decimal::ZERO;
         let mut reports=Vec::with_capacity(matching.len());
         for activity in matching{
@@ -930,13 +932,18 @@ mod tests {
     fn position_parser_rejects_unknown_side_and_requires_mark_to_market() {
         let account_id = "alpaca-account";
         let valid = serde_json::json!({
+            "asset_id":"asset-uuid-123","symbol":"AAPL","side":"long","qty":"2",
+            "avg_entry_price":"100","current_price":"101","unrealized_pl":"2"
+        });
+        let position = AlpacaBrokerAdapter::position(account_id,&valid,None).unwrap();
+        assert_eq!(position.instrument_id, "AAPL");
+        assert_eq!(position.position_id, "asset-uuid-123");
+        assert_eq!(AlpacaBrokerAdapter::native_position_asset_id(&valid).unwrap(), "asset-uuid-123");
+        let no_native_identity = serde_json::json!({
             "symbol":"AAPL","side":"long","qty":"2","avg_entry_price":"100",
             "current_price":"101","unrealized_pl":"2"
         });
-        assert_eq!(
-            AlpacaBrokerAdapter::position(account_id,&valid,None).unwrap().instrument_id,
-            "AAPL",
-        );
+        assert!(AlpacaBrokerAdapter::position(account_id,&no_native_identity,None).is_err());
         let unknown_side = serde_json::json!({
             "symbol":"AAPL","side":"flat","qty":"2","avg_entry_price":"100",
             "current_price":"101","unrealized_pl":"2"
