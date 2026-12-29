@@ -6916,6 +6916,9 @@ pub(crate) async fn ingest(
     let mut card_poke_adaptive_decisions: BTreeMap<String, crate::adaptive_mechanics::AdaptiveMechanicsDecision> = BTreeMap::new();
     let mut card_poke_adaptive_checkpoints: Vec<(String, String, PaperSession)> = Vec::new();
     let mut card_poke_staged_sessions: BTreeMap<String, PaperSession> = BTreeMap::new();
+    let mut scanner_poke_adaptive_decisions: BTreeMap<String, crate::adaptive_mechanics::AdaptiveMechanicsDecision> = BTreeMap::new();
+    let mut scanner_poke_adaptive_checkpoints: Vec<(String, String, PaperSession)> = Vec::new();
+    let mut scanner_poke_staged_sessions: BTreeMap<String, PaperSession> = BTreeMap::new();
     let mut card_poke_event_error: Option<String> = None;
     // Stage Poke learner mutations off-cache until the corresponding account
     // event and its idempotent history records are durable in MongoDB.
@@ -6948,7 +6951,19 @@ pub(crate) async fn ingest(
                 }) && paper.adaptive_decision_for_event(&event).is_none()
             })
         };
-        let poke_needs_adaptive_replay = owner_poke_needs_replay || card_poke_needs_replay;
+        let scanner_poke_needs_replay = {
+            let sessions = s.scanner_paper_sessions.lock().await;
+            sessions.iter().any(|(session_key, paper)| {
+                let owner = session_key.split('|').next().unwrap_or_default();
+                paper.instrument_worker_keys(owner).iter().any(|key| {
+                    key.broker.eq_ignore_ascii_case(&event.venue)
+                        && key.instrument.eq_ignore_ascii_case(&event.symbol)
+                        && owned_worker_keys.contains(key)
+                }) && paper.adaptive_decision_for_event(&event).is_none()
+            })
+        };
+        let poke_needs_adaptive_replay = owner_poke_needs_replay || card_poke_needs_replay
+            || scanner_poke_needs_replay;
         let skip_stale_tick = cached_entry.as_ref().is_some_and(|entry| {
             (event.ts_ms <= entry.checkpoint_updated_at_ms
                 || event.ts_ms <= entry.last_tick_event_time_ms
@@ -7187,6 +7202,40 @@ pub(crate) async fn ingest(
                             }
                         }
                     }
+                    // Scanner-born paper workers maintain a learner and durable
+                    // checkpoint per discovered instrument, separate from both
+                    // the owner-wide AppHeader session and card-started sessions.
+                    {
+                        let sessions = s.scanner_paper_sessions.lock().await;
+                        for (session_key, current_paper) in sessions.iter() {
+                            let owner = session_key.split('|').next().unwrap_or_default();
+                            let owns_instrument_worker = current_paper.instrument_worker_keys(owner).iter()
+                                .any(|key| key.broker.eq_ignore_ascii_case(&event.venue)
+                                    && key.instrument.eq_ignore_ascii_case(&event.symbol)
+                                    && owned_worker_keys.contains(key));
+                            if !owns_instrument_worker || !current_paper.is_active() || current_paper.is_paused() { continue; }
+                            let mut staged_paper = current_paper.clone();
+                            match staged_paper.observe_adaptive_tick(
+                                &event, &entry.schema, &tick,
+                                &crate::adaptive_mechanics::AdaptiveMechanicsConfig::default(),
+                            ) {
+                                Ok(Some(decision)) => {
+                                    scanner_poke_adaptive_decisions.insert(session_key.clone(), decision);
+                                    if staged_paper.adaptive_checkpoint_due(&event) {
+                                        let mut checkpoint = staged_paper.clone();
+                                        checkpoint.mark_adaptive_checkpointed(&event);
+                                        scanner_poke_adaptive_checkpoints.push((session_key.clone(), owner.to_owned(), checkpoint));
+                                    }
+                                    scanner_poke_staged_sessions.insert(session_key.clone(), staged_paper);
+                                }
+                                Ok(None) => {}
+                                Err(error) => tracing::warn!(
+                                    error=%error, session_key=%session_key, symbol=%event.symbol,
+                                    "scanner paper adaptive tick rejected; this event remains fail-closed"
+                                ),
+                            }
+                        }
+                    }
                     for (session_key, owner, checkpoint) in card_poke_adaptive_checkpoints.drain(..) {
                         let suffix = session_key.splitn(2, '|').nth(1).unwrap_or_default();
                         let mut parts = suffix.splitn(2, '|');
@@ -7205,6 +7254,43 @@ pub(crate) async fn ingest(
                     if !card_poke_staged_sessions.is_empty() {
                         let mut sessions = s.card_poke_sessions.lock().await;
                         for (session_key, staged) in &card_poke_staged_sessions {
+                            if let Some(current) = sessions.get(session_key) {
+                                if current.cycle_id_owned() != staged.cycle_id_owned()
+                                    || current.is_paused() || !current.is_active()
+                                    || current.persisted_state_is_newer_than(staged) { continue; }
+                            }
+                            sessions.insert(session_key.clone(), staged.clone());
+                        }
+                    }
+                    for (session_key, owner, checkpoint) in scanner_poke_adaptive_checkpoints.drain(..) {
+                        let suffix = session_key.splitn(2, '|').nth(1).unwrap_or_default();
+                        let mut parts = suffix.splitn(2, '|');
+                        let venue = parts.next().unwrap_or_default();
+                        let symbol = parts.next().unwrap_or_default();
+                        let durable_key = format!("scanner:{venue}:{symbol}");
+                        let mut document = match mongodb::bson::to_document(&checkpoint) {
+                            Ok(value) => value,
+                            Err(error) => {
+                                tracing::error!(%error, session_key=%session_key, "scanner paper adaptive checkpoint serialization failed");
+                                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"scanner paper adaptive checkpoint serialization failed","retryable":true})));
+                            }
+                        };
+                        document.insert("owner_uid", &owner);
+                        document.insert("session_key", &durable_key);
+                        let cycle_id = document.get("cycle_id").cloned().unwrap_or(mongodb::bson::Bson::Null);
+                        let persisted = s.paper_sessions.replace_one(
+                            doc! {"owner_uid":&owner,"session_key":&durable_key,"cycle_id":cycle_id,"active":true,"paused":false},
+                            document, None,
+                        ).await;
+                        if !matches!(persisted, Ok(ref result) if result.matched_count == 1) {
+                            tracing::error!(session_key=%session_key, "scanner paper adaptive checkpoint persistence failed");
+                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"scanner paper adaptive checkpoint persistence failed","retryable":true})));
+                        }
+                        scanner_poke_staged_sessions.insert(session_key, checkpoint);
+                    }
+                    if !scanner_poke_staged_sessions.is_empty() {
+                        let mut sessions = s.scanner_paper_sessions.lock().await;
+                        for (session_key, staged) in &scanner_poke_staged_sessions {
                             if let Some(current) = sessions.get(session_key) {
                                 if current.cycle_id_owned() != staged.cycle_id_owned()
                                     || current.is_paused() || !current.is_active()
@@ -9252,7 +9338,7 @@ pub(crate) async fn ingest(
             tracing::error!(error=%error, venue=%event.venue, symbol=%event.symbol, "instrument-card Poke event checkpoint failed");
             card_poke_event_error = Some(error);
         }
-        if let Err(error) = crate::scanner_paper::process_market_event(&s, &event, signal, &owned_worker_keys).await {
+        if let Err(error) = crate::scanner_paper::process_market_event(&s, &event, signal, &owned_worker_keys, &scanner_poke_adaptive_decisions).await {
             tracing::error!(error=%error, venue=%event.venue, symbol=%event.symbol,
                 "scanner-owned paper instance event checkpoint failed");
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
