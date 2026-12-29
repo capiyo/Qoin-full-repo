@@ -179,9 +179,9 @@ impl HierarchicalVectorLearner {
             for f in &m.feeders { influence.insert(f.key.clone(), f.prior_influence.max(EPSILON) / total); }
         }
         let mainstream_keys = schema.mainstreams.iter().map(|m| m.key.clone()).collect::<Vec<_>>();
-        let mut layer_keys = feeder_keys.iter().map(|key| format!(\"feeder:{key}\")).collect::<Vec<_>>();
-        layer_keys.extend(mainstream_keys.iter().map(|key| format!(\"mainstream:{key}\")));
-        layer_keys.push(\"market:aggregate\".to_owned());
+        let mut layer_keys = feeder_keys.iter().map(|key| format!("feeder:{key}")).collect::<Vec<_>>();
+        layer_keys.extend(mainstream_keys.iter().map(|key| format!("mainstream:{key}")));
+        layer_keys.push("market:aggregate".to_owned());
         let n = mainstream_keys.len();
         let layer_n = layer_keys.len();
         Ok(Self { schema_fingerprint: schema.fingerprint.clone(), feeder_keys,
@@ -196,8 +196,8 @@ impl HierarchicalVectorLearner {
         schema.validate()?;
         let expected_feeders = schema.mainstreams.iter().flat_map(|m| m.feeders.iter().map(|f| f.key.clone())).collect::<Vec<_>>();
         let expected_main = schema.mainstreams.iter().map(|m| m.key.clone()).collect::<Vec<_>>();
-        let expected_layer_keys = expected_feeders.iter().map(|key| format!(\"feeder:{key}\")).chain(
-            expected_main.iter().map(|key| format!(\"mainstream:{key}\"))).chain(std::iter::once(\"market:aggregate\".to_owned())).collect::<Vec<_>>();
+        let expected_layer_keys = expected_feeders.iter().map(|key| format!("feeder:{key}")).chain(
+            expected_main.iter().map(|key| format!("mainstream:{key}"))).chain(std::iter::once("market:aggregate".to_owned())).collect::<Vec<_>>();
         if self.schema_fingerprint != schema.fingerprint || self.feeder_keys != expected_feeders
             || self.mainstream_keys != expected_main || self.mainstream_pairs.len() != expected_main.len().pow(2)
             || self.layer_keys != expected_layer_keys || self.layer_pairs.len() != expected_layer_keys.len().pow(2)
