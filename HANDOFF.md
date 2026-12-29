@@ -745,3 +745,12 @@ Before dispatching another close, the supervisor checks for another close operat
 The existing close reconciler remains responsible for provider order status, execution reports, provider quantity convergence, fill accounting and settlement ledgers. Position disappearance is not treated as a fill or settlement event. Quantity changes are provider observations until execution and settlement evidence reconcile them.
 
 Unit tests cover the settled-operation gate, provider absence with pending accounting, and deterministic idempotency key stability. The MongoDB identity/fencing/restart test remains ignored unless `QOIN_TEST_MONGODB_URI` points to a disposable database and has not been demonstrated passing. Simultaneous supervisor contention, full MongoDB lifecycle/settlement tests and live provider partial-close tests remain unverified. No full lifecycle completion claim is made until those integration tests pass. Implementation evidence: `755fb46b34acb066a2d75559c5649e5be49690a0`.
+
+## Poke/mobile acceptance wiring and build corrections — 2026-12-28
+
+- Restored `backtest_sessions` and `autonomous_backtest_supervisor` as crate-root modules so their persisted recovery workers compile. Their retired user-facing HTTP routes remain retired; this does not re-enable the old historical Backtest UI.
+- Poke signal construction now derives the documented positive/negative pressure vector from `AdaptiveMechanicsDecision.directional_contributions`; it no longer reads a nonexistent `decision_vector` field from that type. The Poke parity fixture includes positive and negative contributions and asserts the resulting pressure vector.
+- React Native instrument-card Poke now opens the shared `PokeScreen` live-data workflow. The retired historical session/walk-forward/fee-sweep panel and its orphan replay opener were removed from Archive. The separate AppHeader autonomous-backtest action remains a distinct workflow.
+- Fixed React Native Mechanics nullable-number narrowing, animation clock invocation, and nullable replay-decision guard.
+- Fixed BSON account-document handling in the adaptive checkpoint field projection.
+- **Verification pending:** Rust engine, Rust workspace, MongoDB integration, and React Native workflows were queued on the current master line when checked. No passing result or deployment is claimed until the exact latest master commit completes all required jobs.
