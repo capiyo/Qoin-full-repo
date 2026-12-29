@@ -154,6 +154,8 @@ pub(crate) struct AppState {
     pub(crate) active_paper_sessions: Arc<Mutex<HashMap<String, PaperSession>>>,
     /// Per-instrument card Poke ledgers, isolated by owner, canonical venue, and symbol.
     pub(crate) card_poke_sessions: Arc<Mutex<HashMap<String, PaperSession>>>,
+    /// Scanner-owned per-instrument paper ledgers; isolated from card and user-started Poke.
+    pub(crate) scanner_paper_sessions: Arc<Mutex<HashMap<String, PaperSession>>>,
     pub(crate) instrument_workers: crate::instrument_workers::InstrumentWorkerSupervisor,
 }
 
