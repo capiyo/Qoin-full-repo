@@ -14334,7 +14334,7 @@ pub(crate) async fn restore_active_card_poke_sessions(s: &AppState) -> Result<us
 }
 async fn reconcile_card_poke_session_cache(s: &AppState) -> Result<(), String> {
     let mut cursor = s.paper_sessions.find(
-        doc! {"session_key":{"$regex":"^card:"},"active":true,"owner_uid":{"$type":"string"}},
+        doc! {"session_key":{"$regex":"^card:"},"owner_uid":{"$type":"string"}},
         None,
     ).await.map_err(|e| format!("instrument-card Poke reconciliation query failed: {e}"))?;
     let mut authoritative = Vec::new();
@@ -14352,14 +14352,25 @@ async fn reconcile_card_poke_session_cache(s: &AppState) -> Result<(), String> {
         authoritative.push((format!("{owner}|{venue}|{symbol}"), paper));
     }
     let mut sessions = s.card_poke_sessions.lock().await;
+    let mut authoritative_keys = std::collections::HashSet::new();
     for (key, persisted) in authoritative {
+        authoritative_keys.insert(key.clone());
         let replace = match sessions.get(&key) {
-            None => true,
-            Some(current) => current.cycle_id_owned() != persisted.cycle_id_owned()
-                || !current.persisted_state_is_newer_than(&persisted),
+            None => persisted.is_active() || persisted.is_paused(),
+            Some(current) => {
+                let lifecycle_changed = current.cycle_id_owned() != persisted.cycle_id_owned()
+                    || current.is_active() != persisted.is_active()
+                    || current.is_paused() != persisted.is_paused();
+                lifecycle_changed || !current.persisted_state_is_newer_than(&persisted)
+            }
         };
-        if replace { sessions.insert(key, persisted); }
+        if persisted.is_active() || persisted.is_paused() {
+            if replace { sessions.insert(key, persisted); }
+        } else {
+            sessions.remove(&key);
+        }
     }
+    sessions.retain(|key, _| authoritative_keys.contains(key));
     Ok(())
 }
 
