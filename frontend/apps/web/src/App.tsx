@@ -406,13 +406,15 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
   const [chartOpen, setChartOpen] = useState(false);
   const [instrumentPoke, setInstrumentPoke] = useState<QoinInstrumentPokeSnapshot | null>(null);
   const [instrumentPokeBusy, setInstrumentPokeBusy] = useState(false);
+  const [instrumentPokeLoaded, setInstrumentPokeLoaded] = useState(false);
   const [instrumentPokeError, setInstrumentPokeError] = useState("");
   const pokeSymbol = item.engineSymbol || item.symbol;
   const pokeVenue = item.engineVenue || item.venue || "";
   useEffect(() => {
     if (item.demo || !pokeSymbol || !pokeVenue) return;
     let active = true;
-    void getQoinInstrumentPoke(pokeSymbol, pokeVenue).then((snapshot) => { if (active) setInstrumentPoke(snapshot); }).catch(() => undefined);
+    setInstrumentPokeLoaded(false);
+    void getQoinInstrumentPoke(pokeSymbol, pokeVenue).then((snapshot) => { if (active) setInstrumentPoke(snapshot); }).catch(() => undefined).finally(() => { if (active) setInstrumentPokeLoaded(true); });
     return () => { active = false; };
   }, [item.demo, pokeSymbol, pokeVenue]);
   useEffect(() => {
@@ -560,8 +562,8 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
           <button type="button" className="market-card-action" onClick={(event) => { event.stopPropagation(); onOpen(); }}>
             <span aria-hidden="true">↗</span><small>Open Mechanics</small>
           </button>
-          <button type="button" className="market-card-action" aria-label={(instrumentPoke?.active ? (instrumentPoke.paused ? "Resume" : "Pause") : "Start") + " independent Poke for " + item.name} disabled={item.demo || instrumentPokeBusy || !pokeVenue} onClick={(event) => { event.stopPropagation(); void runInstrumentPoke(!instrumentPoke?.active ? "start" : instrumentPoke.paused ? "resume" : "pause"); }}>
-            <span aria-hidden="true">◉</span><small>{instrumentPokeBusy ? "Poke…" : instrumentPoke?.active ? (instrumentPoke.paused ? "Resume Poke" : "Pause Poke") : "Start Poke"}</small>
+          <button type="button" className="market-card-action" aria-label={(instrumentPoke?.active ? (instrumentPoke.paused ? "Resume" : "Pause") : "Start") + " independent Poke for " + item.name} disabled={item.demo || instrumentPokeBusy || !instrumentPokeLoaded || !pokeVenue} onClick={(event) => { event.stopPropagation(); void runInstrumentPoke(!instrumentPoke?.active ? "start" : instrumentPoke.paused ? "resume" : "pause"); }}>
+            <span aria-hidden="true">◉</span><small>{instrumentPokeBusy ? "Poke…" : !instrumentPokeLoaded ? "Loading…" : instrumentPoke?.active ? (instrumentPoke.paused ? "Resume Poke" : "Pause Poke") : "Start Poke"}</small>
           </button>
           {instrumentPoke?.active ? <button type="button" className="market-card-action" disabled={instrumentPokeBusy} onClick={(event) => { event.stopPropagation(); void runInstrumentPoke("stop"); }}><span aria-hidden="true">■</span><small>Stop Poke</small></button> : null}
           <button type="button" className="market-card-action" onClick={(event) => { event.stopPropagation(); setChartOpen(true); }} title="Open market chart" aria-label={"Open chart for " + item.name}>
