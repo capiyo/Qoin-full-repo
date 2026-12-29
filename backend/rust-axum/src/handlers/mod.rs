@@ -968,16 +968,45 @@ pub(crate) async fn persist_paper_account_checkpoint(
             fields.insert(format!("accounts.{account_key}.{field}"), value.clone());
         }
     }
+    // The owner/cycle predicate fences lifecycle changes; the per-account
+    // event watermark additionally serializes replicas. A stale worker cannot
+    // overwrite a newer ledger after it has lost a race to another replica.
+    let account_path = format!("accounts.{account_key}");
+    let watermark_filter = doc! {"$or": [
+        {format!("{account_path}.last_event_ts_ms"): {"$exists": false}},
+        {format!("{account_path}.last_event_ts_ms"): {"$lt": event.ts_ms}},
+        {format!("{account_path}.last_event_ts_ms"): event.ts_ms,
+            format!("{account_path}.last_event_id"): {"$lt": &event.event_id}},
+    ]};
+    let mut filter = doc! {"owner_uid": owner_uid, "session_key": "active",
+        "cycle_id": &cycle_id, "active": true, "paused": {"$ne": true}};
+    filter.insert("$or", watermark_filter.get_array("$or")
+        .map_err(|error| format!("Poke event watermark filter is invalid: {error}"))?.clone());
     let result = s.paper_sessions.update_one(
-        doc! {"owner_uid": owner_uid, "session_key": "active",
-            "cycle_id": &cycle_id, "active": true, "paused": {"$ne": true}},
+        filter,
         doc! {"$set": fields},
         None,
     ).await.map_err(|error| format!("Poke instrument checkpoint persistence failed: {error}"))?;
-    if result.matched_count != 1 {
-        return Err("Poke session is stopped, replaced or no longer authoritative on this replica".to_owned());
+    if result.matched_count == 1 {
+        return Ok(());
     }
-    Ok(())
+
+    // A network timeout can make a successful write look ambiguous. Treat an
+    // exact already-committed event as success, but never accept a newer or
+    // different watermark as evidence that this event's account mutation ran.
+    let stored = s.paper_sessions.find_one(
+        doc! {"owner_uid": owner_uid, "session_key": "active", "cycle_id": &cycle_id},
+        None,
+    ).await.map_err(|error| format!("Poke ambiguous checkpoint reconciliation failed: {error}"))?;
+    let already_applied = stored.as_ref()
+        .and_then(|document| document.get_document("accounts").ok())
+        .and_then(|accounts| accounts.get_document(&account_key).ok())
+        .is_some_and(|account| {
+            account.get_i64("last_event_ts_ms").ok() == Some(event.ts_ms)
+                && account.get_str("last_event_id").ok() == Some(event.event_id.as_str())
+        });
+    if already_applied { return Ok(()); }
+    Err("Poke account checkpoint was fenced by a newer event or revoked session authority".to_owned())
 }
 pub(crate) async fn persist_poke_adaptive_checkpoint(
     s: &AppState,
