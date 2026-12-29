@@ -7,7 +7,7 @@ import MobileMechanicsScreen from "../components/MobileMechanicsScreen";
 import PokeScreen from "../components/PokeScreen";
 import { MarketCoveragePanel } from "../components/MarketCoveragePanel";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { subscribeQoinAuth, signOutQoinUser, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerAccountPurposeSelections, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, getQoinMarketDataCoverage, getQoinMarketProviderHealth, type QoinMarketDataCoverage, type QoinMarketProviderHealth, type QoinScannerSnapshot, startQoinScanner, stopQoinScanner, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
+import { subscribeQoinAuth, signOutQoinUser, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerAccountPurposeSelections, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinInstrumentPoke, startQoinInstrumentPoke, pauseQoinInstrumentPoke, resumeQoinInstrumentPoke, stopQoinInstrumentPoke, type QoinInstrumentPokeSnapshot, getQoinScannerState, getQoinValidatedOpportunities, getQoinMarketDataCoverage, getQoinMarketProviderHealth, type QoinMarketDataCoverage, type QoinMarketProviderHealth, type QoinScannerSnapshot, startQoinScanner, stopQoinScanner, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
 
 type Market = QoinInstrument["asset_class"];
 
@@ -234,6 +234,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
     lastScrollYRef.current = nextY;
   };
   const [items, setItems] = useState<Instrument[]>([]);
+  const [cardPokeByInstrument, setCardPokeByInstrument] = useState<Record<string,QoinInstrumentPokeSnapshot>>({});
+  const [cardPokeBusyByInstrument, setCardPokeBusyByInstrument] = useState<Record<string,boolean>>({});
   const [instrumentSearch, setInstrumentSearch] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
   const [stockRegistrySymbols, setStockRegistrySymbols] = useState<Set<string>>(() => new Set());
@@ -588,6 +590,37 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
     setOpenChartOnSelect(false);
     setSelected(item);
   };
+  const cardPokeKey = (item: Instrument) => item.engineVenue.toLowerCase() + "|" + item.engineSymbol.toUpperCase();
+  const toggleInstrumentCardPoke = async (item: Instrument) => {
+    if (!qoinUser) { requireAuthentication("Sign in to start instrument Poke."); return; }
+    if (item.demo) return;
+    const key = cardPokeKey(item);
+    if (cardPokeBusyByInstrument[key]) return;
+    setCardPokeBusyByInstrument((current) => ({ ...current, [key]: true }));
+    try {
+      const current = cardPokeByInstrument[key] || await getQoinInstrumentPoke(item.engineSymbol, item.engineVenue);
+      const next = !current.active ? await startQoinInstrumentPoke(item.engineSymbol, item.engineVenue)
+        : current.paused ? await resumeQoinInstrumentPoke(item.engineSymbol, item.engineVenue)
+        : await pauseQoinInstrumentPoke(item.engineSymbol, item.engineVenue);
+      setCardPokeByInstrument((state) => ({ ...state, [key]: next }));
+      Alert.alert("Instrument Poke", next.active ? (next.paused ? item.symbol + " Poke paused." : item.symbol + " Poke is running independently.") : item.symbol + " Poke stopped.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Instrument Poke action failed.";
+      Alert.alert("Instrument Poke", message);
+      try { const latest = await getQoinInstrumentPoke(item.engineSymbol, item.engineVenue); setCardPokeByInstrument((state) => ({ ...state, [key]: latest })); } catch { /* retain the last confirmed card state */ }
+    } finally { setCardPokeBusyByInstrument((current) => ({ ...current, [key]: false })); }
+  };
+  const stopInstrumentCardPoke = async (item: Instrument) => {
+    const key = cardPokeKey(item);
+    if (cardPokeBusyByInstrument[key]) return;
+    setCardPokeBusyByInstrument((current) => ({ ...current, [key]: true }));
+    try {
+      const next = await stopQoinInstrumentPoke(item.engineSymbol, item.engineVenue);
+      setCardPokeByInstrument((state) => ({ ...state, [key]: next }));
+      Alert.alert("Instrument Poke", item.symbol + " Poke stopped. Its simulated ledger is retained.");
+    } catch (error) { Alert.alert("Instrument Poke", error instanceof Error ? error.message : "Instrument Poke could not be stopped."); }
+    finally { setCardPokeBusyByInstrument((current) => ({ ...current, [key]: false })); }
+  };
   const switchInstrumentMode = (item: Instrument, nextMode: "live" | "backtest") => {
     setViewModeBySymbol((current) => ({ ...current, [item.symbol]: nextMode }));
     setActiveInstrumentMode(nextMode);
@@ -795,6 +828,9 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
         {mode !== "Archive" && registryError ? <Text accessibilityRole="alert" style={styles.disclaimer}>Instrument registry unavailable: {registryError}. No sample instruments are being substituted.</Text> : null}
          {filteredData.length ? <View style={styles.instrumentList}>
           {filteredData.map((item) => {
+            const cardPokeId = cardPokeKey(item);
+            const cardPoke = cardPokeByInstrument[cardPokeId];
+            const cardPokeBusy = Boolean(cardPokeBusyByInstrument[cardPokeId]);
             const snapshot = liveBySymbol[item.engineSymbol.toUpperCase()];
             const decision = algorithmDecisions[item.symbol] || snapshot?.decision;
             const archiveAction = mode === "Archive" ? item.validatedDecision : undefined;
@@ -870,11 +906,13 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
                 </View>
                 <View style={styles.marketCardActions}>
                   <Pressable accessibilityRole="button" accessibilityLabel={"Open live mechanics for " + item.symbol} onPress={() => switchInstrumentMode(item, "live")} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>↗</Text><Text style={styles.marketCardActionLabel}>Live</Text></Pressable>
-                  <Pressable accessibilityRole="button" accessibilityLabel={"Backtest " + item.symbol} onPress={() => switchInstrumentMode(item, "backtest")} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>◷</Text><Text style={styles.marketCardActionLabel}>Poke</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel={(cardPoke?.active ? (cardPoke.paused ? "Resume " : "Pause ") : "Start ") + "independent Poke for " + item.symbol} disabled={item.demo || cardPokeBusy} onPress={() => void toggleInstrumentCardPoke(item)} style={[styles.marketCardAction,(item.demo||cardPokeBusy)?{opacity:0.45}:null]}><Text style={styles.marketCardActionIcon}>◉</Text><Text style={styles.marketCardActionLabel}>{cardPokeBusy?"…":cardPoke?.active?(cardPoke.paused?"Resume":"Pause"):"Poke"}</Text></Pressable>
+                  {cardPoke?.active ? <Pressable accessibilityRole="button" accessibilityLabel={"Stop independent Poke for " + item.symbol} disabled={cardPokeBusy} onPress={() => void stopInstrumentCardPoke(item)} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>■</Text><Text style={styles.marketCardActionLabel}>Stop</Text></Pressable> : null}
                   <Pressable accessibilityRole="button" accessibilityLabel={"Open chart for " + item.symbol} onPress={() => { setOpenChartOnSelect(true); openInstrument(item); }} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>▥</Text><Text style={styles.marketCardActionLabel}>Chart</Text></Pressable>
                   <Pressable accessibilityRole="button" accessibilityState={{ disabled: true }} disabled style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>♡</Text><Text style={styles.marketCardActionLabel}>Unavailable</Text></Pressable>
                   <Pressable accessibilityRole="button" accessibilityLabel={"Discussion unavailable for " + item.symbol} onPress={() => openCardComments(item)} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>☰</Text><Text style={styles.marketCardActionLabel}>Info</Text></Pressable>
                 </View>
+                {cardPoke?.cycle_id ? <Text style={styles.marketCardActivityText}>Independent Poke · {cardPoke.active ? (cardPoke.paused ? "Paused" : "Running") : "Stopped"} · {cardPoke.account?.events ?? 0} events</Text> : null}
               </View>
             </View>;
           })}
