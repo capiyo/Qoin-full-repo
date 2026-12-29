@@ -64,7 +64,22 @@ const MARKET_DOMAINS: Record<"forex" | "stocks" | "derivatives", Domain[]> = {
   ],
 };
 
+type HierarchyFeederView = {
+  key: string;
+  mainstream_key: string;
+  normalized_value: number | null;
+  directional_value: number | null;
+  quality: number;
+  learned_influence: number;
+  source: string;
+};
+type HierarchySnapshotView = {
+  feeders: HierarchyFeederView[];
+  layer_keys: string[];
+  all_layer_relationships: number[][];
+};
 type AdaptiveReplayDecision = QoinVectorDecision & {
+  hierarchy?: { normalized_snapshot?: HierarchySnapshotView } | null;
   feature_names?: string[];
   feature_values?: Array<number | null>;
   attention?: number[][];
@@ -183,19 +198,41 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
     return { nodes, edges };
   }
   const domain = domains[domainIndex];
+  const hierarchy = isAdaptiveReplayDecision(decision) ? decision.hierarchy?.normalized_snapshot : undefined;
+  const observedFeeders = hierarchy?.feeders.filter(feeder => feeder.mainstream_key === domain.key) ?? [];
+  const positions = fibonacciSphere(observedFeeders.length, 2.18, 0.7);
   const nodes: SceneNode[] = [
     { id: domain.name, label: domain.name, point: [0, 0, 0], kind: "center", radius: 19 },
-    ...fibonacciSphere(domain.feeders.length, 2.18, 0.7).map((base, i): SceneNode => {
-      const value = influence(domain.key);
+    ...observedFeeders.map((feeder, i): SceneNode => {
+      const normalized = feeder.normalized_value;
+      const direction = feeder.directional_value ?? 0;
       return {
-        id: domain.feeders[i], label: domain.feeders[i],
-        point: [base[0] * (1 + Math.abs(value) * 0.12), base[1] + value * 0.38, base[2] + value * 0.28],
-        kind: "feeder", radius: 9 + Math.abs(value) * 4,
+        id: feeder.key,
+        label: feeder.key.replaceAll("_", " ").replace(/\b\w/g, letter => letter.toUpperCase()),
+        measure: normalized,
+        sign: Math.sign(direction),
+        point: positions[i],
+        kind: "feeder",
+        radius: 8 + Math.max(0, Math.min(1, feeder.quality)) * 5,
       };
     }),
   ];
+  const layerIndex = new Map((hierarchy?.layer_keys ?? []).map((key, index) => [key, index]));
+  const matrix = hierarchy?.all_layer_relationships ?? [];
+  const mainIndex = layerIndex.get(`mainstream:${domain.key}`);
   const edges: SceneEdge[] = [];
-  for (let from = 0; from < nodes.length; from++) for (let to = from + 1; to < nodes.length; to++) edges.push({ from, to });
+  observedFeeders.forEach((feeder, i) => {
+    const from = layerIndex.get(`feeder:${feeder.key}`);
+    if (mainIndex != null && from != null) {
+      const strength = matrix[from]?.[mainIndex];
+      edges.push({ from: i + 1, to: 0, strength: typeof strength === "number" ? Math.abs(strength) : 0 });
+    }
+    for (let j = i + 1; j < observedFeeders.length; j++) {
+      const to = layerIndex.get(`feeder:${observedFeeders[j].key}`);
+      const strength = from != null && to != null ? matrix[from]?.[to] : undefined;
+      edges.push({ from: i + 1, to: j + 1, strength: typeof strength === "number" ? Math.abs(strength) : 0 });
+    }
+  });
   return { nodes, edges };
 }
 
@@ -542,13 +579,21 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
   const adaptiveNames = isAdaptiveReplayDecision(visibleDecision)
     ? visibleDecision.feature_names
     : null;
+  const hierarchyFeeders = isAdaptiveReplayDecision(visibleDecision)
+    ? visibleDecision.hierarchy?.normalized_snapshot?.feeders ?? []
+    : [];
   const visibleDomains = adaptiveNames
-    ? adaptiveNames.map(key => baseDomains.find(domain => domain.key === key) ?? ({
-        key,
-        name: key.replaceAll("_", " ").replace(/\b\w/g, letter => letter.toUpperCase()),
-        short: key.replaceAll("_", " "),
-        feeders: [],
-      }))
+    ? adaptiveNames.map(key => {
+        const known = baseDomains.find(domain => domain.key === key);
+        const observed = hierarchyFeeders.filter(feeder => feeder.mainstream_key === key);
+        return {
+          key,
+          name: known?.name ?? key.replaceAll("_", " ").replace(/\b\w/g, letter => letter.toUpperCase()),
+          short: known?.short ?? key.replaceAll("_", " "),
+          // Descriptive profile hints are not measurements; show only observed feeders.
+          feeders: observed.map(feeder => feeder.key),
+        };
+      })
     : baseDomains;
   const domains = visibleDomains;
   const [executionAttempts, setExecutionAttempts] = useState<QoinDecisionExecutionAttempt[]>([]);
