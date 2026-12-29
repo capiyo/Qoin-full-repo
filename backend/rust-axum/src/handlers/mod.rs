@@ -2930,6 +2930,15 @@ fn live_timing_absent_position_can_complete(operation: Option<&Document>) -> boo
 fn live_timing_residual_retry_is_safe(operation: Option<&Document>, position_still_open: bool) -> bool {
     position_still_open && live_timing_close_operation_is_settled(operation)
 }
+\nfn live_timing_close_operation_allows_fresh_retry(operation: Option<&Document>) -> bool {
+    operation.is_some_and(|operation|
+        matches!(
+            operation.get_str("status").unwrap_or_default(),
+            "accounting_snapshot_unavailable" | "rejected"
+        )
+    )
+}
+
 
 fn live_timing_close_http_outcome(status: StatusCode) -> (&'static str, Option<&'static str>) {
     if status == StatusCode::OK {
@@ -3435,11 +3444,7 @@ pub(crate) async fn process_live_timing_exit_associations(
                     // key only after fresh inventory above confirmed the same
                     // provider position is still open. Never rotate for dispatching,
                     // accepted, or unknown outcomes.
-                    let pre_dispatch_or_rejected = matches!(
-                        operation.get_str("status").unwrap_or_default(),
-                        "accounting_snapshot_unavailable" | "rejected"
-                    );
-                    if pre_dispatch_or_rejected {
+                    if live_timing_close_operation_allows_fresh_retry(Some(&operation)) {
                         let attempts = instruction.get_i64("attempts").unwrap_or(1);
                         if attempts < 3 {
                             let next_key = live_timing_exit_idempotency_key(
@@ -13321,6 +13326,22 @@ mod confirmed_live_timing_association_tests {
             live_timing_close_http_outcome(StatusCode::BAD_REQUEST),
             ("rejected", None),
         );
+    }
+
+    #[test]
+    fn timing_close_retry_requires_definitive_no_dispatch_or_rejection() {
+        assert!(live_timing_close_operation_allows_fresh_retry(Some(
+            &doc! { "status": "accounting_snapshot_unavailable" }
+        )));
+        assert!(live_timing_close_operation_allows_fresh_retry(Some(
+            &doc! { "status": "rejected" }
+        )));
+        for status in ["dispatching", "accepted", "unknown", "settled", "unsupported"] {
+            assert!(!live_timing_close_operation_allows_fresh_retry(Some(
+                &doc! { "status": status }
+            )));
+        }
+        assert!(!live_timing_close_operation_allows_fresh_retry(None));
     }
 
     #[test]
