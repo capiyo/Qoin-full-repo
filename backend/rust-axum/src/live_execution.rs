@@ -2768,6 +2768,41 @@ mod position_operation_reconciliation_gate_tests {
     use super::*;
 
     #[test]
+    fn protective_stop_updates_must_tighten_and_be_freshly_confirmed() {
+        use crate::broker_contract::{BrokerPositionSnapshot, OrderSide};
+        let buy_old: Decimal = "1.0800".parse().unwrap();
+        let sell_old: Decimal = "1.1200".parse().unwrap();
+        assert!(protective_stop_tightens(&OrderSide::Buy, Some(buy_old), "1.0810".parse().unwrap()));
+        assert!(!protective_stop_tightens(&OrderSide::Buy, Some(buy_old), "1.0790".parse().unwrap()));
+        assert!(protective_stop_tightens(&OrderSide::Sell, Some(sell_old), "1.1190".parse().unwrap()));
+        assert!(!protective_stop_tightens(&OrderSide::Sell, Some(sell_old), "1.1210".parse().unwrap()));
+
+        let before = BrokerPositionSnapshot {
+            broker_id:"mock".into(), account_id:"account-1".into(),
+            position_id:"position-1".into(), instrument_id:"EURUSD".into(),
+            side:OrderSide::Buy, quantity:Decimal::ONE,
+            entry_price:"1.1000".parse().unwrap(), mark_price:"1.1100".parse().unwrap(),
+            unrealized_pnl:Decimal::ZERO, stop_loss:Some(buy_old), take_profit:None,
+            observed_at_ms:9_000,
+        };
+        let mut after = before.clone();
+        after.stop_loss = Some("1.0810".parse().unwrap());
+        after.observed_at_ms = 10_000;
+        assert!(broker_snapshot_confirms_protection(
+            &before,&after,"mock","account-1",Some("1.0810".parse().unwrap()),None,10_100,
+        ));
+        after.stop_loss = Some("1.0790".parse().unwrap());
+        assert!(!broker_snapshot_confirms_protection(
+            &before,&after,"mock","account-1",Some("1.0810".parse().unwrap()),None,10_100,
+        ));
+        after.stop_loss = Some("1.0810".parse().unwrap());
+        after.observed_at_ms = 1;
+        assert!(!broker_snapshot_confirms_protection(
+            &before,&after,"mock","account-1",Some("1.0810".parse().unwrap()),None,10_100,
+        ));
+    }
+
+    #[test]
     fn incomplete_close_accounting_states_are_revisited() {
         for status in [
             "dispatching", "unknown", "accepted", "incomplete", "reconciliation_required",
