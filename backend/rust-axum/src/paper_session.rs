@@ -1013,7 +1013,7 @@ impl PaperSession {
         account.latest_adaptive_decision.as_ref().filter(|decision| {
             decision.instrument_id.eq_ignore_ascii_case(&event.symbol)
                 && decision.venue_id.eq_ignore_ascii_case(&event.venue)
-        }).map(PokeAdaptiveDecisionReplay::into_decision)
+        }).cloned().map(PokeAdaptiveDecisionReplay::into_decision)
     }
 
     pub fn persisted_state_is_newer_than(&self, other: &Self) -> bool {
