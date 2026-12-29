@@ -303,7 +303,7 @@ jobs:
           curl -fsS -X POST http://127.0.0.1:8081/internal/events \
             -H 'content-type: application/json' \
             -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' \
-            --data "{\\"event_id\\":\\"poke-ten-owner-$POKE_TEN_EVENT_TS\\",\\"venue\\":\\"ci-poke\\",\\"symbol\\":\\"BTCUSDT\\",\\"event_type\\":\\"book\\",\\"ts_ms\\":$POKE_TEN_EVENT_TS,\\"bid\\":100,\\"ask\\":100.01,\\"bid_size\\":10,\\"ask_size\\":10}" >/tmp/poke-ten-owner-event.json
+            --data "{\"event_id\":\"poke-ten-owner-$POKE_TEN_EVENT_TS\",\"venue\":\"ci-poke\",\"symbol\":\"BTCUSDT\",\"event_type\":\"book\",\"ts_ms\":$POKE_TEN_EVENT_TS,\"bid\":100,\"ask\":100.01,\"bid_size\":10,\"ask_size\":10}" >/tmp/poke-ten-owner-event.json
           jq -e '.status == "accepted" and .event_persisted == true' /tmp/poke-ten-owner-event.json
           docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const owners=$POKE_TEN_OWNER_UIDS_JS; const rows=db.paper_sessions.find({owner_uid:{\$in:owners},session_key:'active'}).toArray(); print(EJSON.stringify({owners:rows.length,processed:rows.filter(item=>(item.accounts?.['ci-poke::BTCUSDT']?.events??0)===1).length}));" >/tmp/poke-ten-owner-events.json
           jq -e '.owners == 10 and .processed == 10' /tmp/poke-ten-owner-events.json
