@@ -598,7 +598,15 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
     if (cardPokeBusyByInstrument[key]) return;
     setCardPokeBusyByInstrument((current) => ({ ...current, [key]: true }));
     try {
-      const current = cardPokeByInstrument[key] || await getQoinInstrumentPoke(item.engineSymbol, item.engineVenue);
+      let current = cardPokeByInstrument[key];
+      if (!current) {
+        current = await getQoinInstrumentPoke(item.engineSymbol, item.engineVenue);
+        setCardPokeByInstrument((state) => ({ ...state, [key]: current! }));
+        if (current.active) {
+          Alert.alert("Instrument Poke", current.paused ? item.symbol + " already has a paused Poke session. Tap again to resume it." : item.symbol + " already has an independent Poke session running. Tap again to pause it.");
+          return;
+        }
+      }
       const next = !current.active ? await startQoinInstrumentPoke(item.engineSymbol, item.engineVenue)
         : current.paused ? await resumeQoinInstrumentPoke(item.engineSymbol, item.engineVenue)
         : await pauseQoinInstrumentPoke(item.engineSymbol, item.engineVenue);
