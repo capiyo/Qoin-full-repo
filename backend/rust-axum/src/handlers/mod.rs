@@ -2920,6 +2920,10 @@ fn live_timing_close_operation_is_settled(operation: Option<&Document>) -> bool 
     )
 }
 
+fn live_timing_residual_retry_is_safe(operation: Option<&Document>, position_still_open: bool) -> bool {
+    position_still_open && live_timing_close_operation_is_settled(operation)
+}
+
 fn live_timing_exit_idempotency_key(
     owner: &str, broker: &str, account: &str, position_id: &str, edge_id: &str, retry: u64,
 ) -> String {
@@ -3349,7 +3353,7 @@ pub(crate) async fn process_live_timing_exit_associations(
                     // A residual-position close is permitted only after the prior
                     // close has reached the existing ledger's fully settled state
                     // and fresh provider inventory still shows this exact position.
-                    if live_timing_close_operation_is_settled(Some(&operation)) {
+                    if live_timing_residual_retry_is_safe(Some(&operation), position_with_id.is_some()) {
                         let attempts = instruction.get_i64("attempts").unwrap_or(1);
                         if attempts < 3 {
                             let next_key = live_timing_exit_idempotency_key(
@@ -13089,6 +13093,24 @@ mod confirmed_live_timing_association_tests {
     }
 
     #[test]
+    fn residual_close_requires_settled_prior_operation_and_fresh_open_position() {
+        let settled = doc! {
+            "status":"settled", "reconciliation_status":"settled",
+            "accounting_status":"settled",
+            "execution_reconciliation":{"accounting_status":"settled"}
+        };
+        let unresolved = doc! {
+            "status":"incomplete", "reconciliation_status":"accounting_pending",
+            "accounting_status":"pending",
+            "execution_reconciliation":{"accounting_status":"pending"}
+        };
+        assert!(live_timing_residual_retry_is_safe(Some(&settled), true));
+        assert!(!live_timing_residual_retry_is_safe(Some(&settled), false));
+        assert!(!live_timing_residual_retry_is_safe(Some(&unresolved), true));
+        assert!(!live_timing_residual_retry_is_safe(None, true));
+    }
+
+    #[test]
     fn close_instruction_requires_execution_and_settlement_confirmation() {
         let pending = doc! {
             "status":"incomplete", "reconciliation_status":"accounting_pending",
@@ -13185,6 +13207,22 @@ mod confirmed_live_timing_association_tests {
             "provider_position_id":"provider-position-1", "opening_edge_id":"edge-a",
             "association_fencing_generation":1_i64, "lifecycle_status":"active"
         }, None).await.unwrap();
+        let race_tasks = (0..8).map(|index| {
+            let collection = associations.clone();
+            tokio::spawn(async move {
+                collection.insert_one(doc! {
+                    "owner_uid":"owner-race", "broker_id":"exness", "account_id":"account-race",
+                    "provider_position_id":"provider-position-race",
+                    "opening_edge_id":format!("edge-{index}"),
+                    "association_fencing_generation":1_i64, "lifecycle_status":"active"
+                }, None).await.is_ok()
+            })
+        }).collect::<Vec<_>>();
+        let mut race_winners = 0;
+        for task in race_tasks {
+            if task.await.unwrap() { race_winners += 1; }
+        }
+        assert_eq!(race_winners, 1, "unique provider-position identity must serialize concurrent registrations");
         let fenced = associations.update_one(
             doc! { "$and":[identity.clone(), {"opening_edge_id":"edge-a"}, {"association_fencing_generation":1_i64}] },
             doc! { "$inc":{"association_fencing_generation":1_i64}, "$set":{"provider_observed_at_ms":1_700_000_000_000_i64} },
