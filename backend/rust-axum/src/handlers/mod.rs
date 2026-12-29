@@ -1119,8 +1119,18 @@ pub(crate) async fn persist_poke_decision_once(
     let filter = doc! {"owner_uid":owner_uid,"cycle_id":&record.cycle_id,"venue":&record.venue,"symbol":&record.symbol,"event_id":&record.event_id};
     let update = doc! {"$setOnInsert":document};
     let options = UpdateOptions::builder().upsert(true).build();
-    s.paper_session_decisions.update_one(filter, update, Some(options)).await
-        .map_err(|error| error.to_string())?;
+    if let Err(write_error) = s.paper_session_decisions.update_one(filter.clone(), update, Some(options)).await {
+        // Duplicate-key races and network timeouts are ambiguous with
+        // insert-once writes. Confirm the exact owner/cycle/instrument/event
+        // identity before treating the operation as successfully committed.
+        match s.paper_session_decisions.find_one(filter, None).await {
+            Ok(Some(_)) => return Ok(()),
+            Ok(None) => return Err(format!("Poke decision history write failed: {write_error}")),
+            Err(read_error) => return Err(format!(
+                "Poke decision history write is ambiguous ({write_error}); reconciliation failed: {read_error}"
+            )),
+        }
+    }
     Ok(())
 }
 
@@ -1135,8 +1145,15 @@ pub(crate) async fn persist_poke_trade_once(
     let filter = doc! {"owner_uid":owner_uid,"cycle_id":&record.cycle_id,"venue":&record.venue,"symbol":&record.symbol,"exit_event_id":&record.exit_event_id};
     let update = doc! {"$setOnInsert":document};
     let options = UpdateOptions::builder().upsert(true).build();
-    s.paper_session_trades.update_one(filter, update, Some(options)).await
-        .map_err(|error| error.to_string())?;
+    if let Err(write_error) = s.paper_session_trades.update_one(filter.clone(), update, Some(options)).await {
+        match s.paper_session_trades.find_one(filter, None).await {
+            Ok(Some(_)) => return Ok(()),
+            Ok(None) => return Err(format!("Poke trade history write failed: {write_error}")),
+            Err(read_error) => return Err(format!(
+                "Poke trade history write is ambiguous ({write_error}); reconciliation failed: {read_error}"
+            )),
+        }
+    }
     Ok(())
 }
 
