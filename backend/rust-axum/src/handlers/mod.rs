@@ -14340,6 +14340,7 @@ async fn reconcile_scanner_paper_instances(s: &AppState) -> Result<usize, String
         None,
     ).await.map_err(|e| format!("scanner paper eligibility query failed: {e}"))?;
     let mut created = 0usize;
+    let mut eligible_instruments = std::collections::HashSet::new();
     while let Some(child) = cursor.try_next().await.map_err(|e| e.to_string())? {
         let venue = child.get_str("venue_id").unwrap_or_default().trim().to_ascii_lowercase();
         let symbol = child.get_str("native_symbol").unwrap_or_default().trim().to_ascii_uppercase();
@@ -14399,6 +14400,7 @@ pub(crate) async fn restore_active_card_poke_sessions(s: &AppState) -> Result<us
             let venue = parts.next().unwrap_or_default();
             let symbol = parts.next().unwrap_or_default();
             let key = format!("{owner}|{venue}|{symbol}");
+        eligible_instruments.insert(format!("{venue}:{symbol}"));
             sessions.entry(key).or_insert(session);
         }
     }
@@ -14900,6 +14902,39 @@ pub(crate) async fn stop_instrument_poke(State(s):State<AppState>,headers:Header
         ensure_poke_worker_leases(s, &owner, &paper).await?;
         s.scanner_paper_sessions.lock().await.insert(key, paper);
         created += 1;
+    }
+    // A scanner instance is no longer eligible when its discovery child stops
+    // producing fresh data or loses its directional Mechanics signal. Stop and
+    // fence that exact paper generation; never leave an orphaned worker trading.
+    let mut active_cursor = s.paper_sessions.find(
+        doc! {"session_key":{"$regex":"^scanner:"},"active":true,"owner_uid":{"$type":"string"}},
+        None,
+    ).await.map_err(|e| format!("scanner paper retirement query failed: {e}"))?;
+    while let Some(mut document) = active_cursor.try_next().await.map_err(|e| e.to_string())? {
+        let owner = document.get_str("owner_uid").unwrap_or_default().to_owned();
+        let session_key = document.get_str("session_key").unwrap_or_default().to_owned();
+        let instrument = session_key.trim_start_matches("scanner:").to_owned();
+        if eligible_instruments.contains(&instrument) { continue; }
+        document.remove("_id"); document.remove("owner_uid"); document.remove("session_key");
+        let mut paper: PaperSession = mongodb::bson::from_document(document)
+            .map_err(|e| format!("scanner paper retirement decode failed: {e}"))?;
+        let cycle_id = paper.cycle_id_owned();
+        paper.stop();
+        let mut stopped = mongodb::bson::to_document(&paper).map_err(|e| e.to_string())?;
+        stopped.insert("owner_uid", &owner);
+        stopped.insert("session_key", &session_key);
+        let result = s.paper_sessions.replace_one(
+            doc! {"owner_uid":&owner,"session_key":&session_key,"cycle_id":cycle_id.clone(),"active":true},
+            stopped, None,
+        ).await.map_err(|e| format!("scanner paper retirement persistence failed: {e}"))?;
+        if result.matched_count == 1 {
+            stop_poke_worker_leases(s, &owner, cycle_id.as_deref()).await?;
+            let suffix = session_key.trim_start_matches("scanner:");
+            let mut parts = suffix.splitn(2, ':');
+            let venue = parts.next().unwrap_or_default();
+            let symbol = parts.next().unwrap_or_default();
+            s.scanner_paper_sessions.lock().await.remove(&format!("{owner}|{venue}|{symbol}"));
+        }
     }
     Ok(created)
 }
