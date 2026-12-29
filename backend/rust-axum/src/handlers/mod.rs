@@ -3333,7 +3333,10 @@ pub(crate) async fn process_live_timing_exit_associations(
                     }, None).await
                     .map_err(|error| format!("Live timing close settlement lookup failed: {error}"))?;
                 let settled = live_timing_close_operation_is_settled(close_operation.as_ref());
-                if !settled {
+                let definitively_rejected = close_operation.as_ref().is_some_and(|operation|
+                    operation.get_str("status").ok() == Some("rejected")
+                );
+                if !settled && !definitively_rejected {
                     instructions.update_one(
                         instruction_filter,
                         doc! { "$set": {
@@ -3347,13 +3350,19 @@ pub(crate) async fn process_live_timing_exit_associations(
                     ).await.map_err(|error| format!("Live timing pending settlement persistence failed: {error}"))?;
                     continue;
                 }
+                let close_classification = if settled {
+                    "provider_position_absent_and_close_settled"
+                } else {
+                    "provider_position_absent_after_definitive_close_rejection"
+                };
+                let lifecycle_status = if settled { "closed_by_timing" } else { "closed_external" };
                 instructions.update_one(
                     instruction_filter,
                     doc! { "$set": {
                         "status": "completed",
                         "closed_at_ms": checked_at_ms,
                         "updated_at_ms": checked_at_ms,
-                        "reconciliation": "provider_position_absent_and_close_settled",
+                        "reconciliation": close_classification,
                     }},
                     None,
                 ).await.map_err(|error| format!("Live timing exit completion persistence failed: {error}"))?;
@@ -3361,8 +3370,9 @@ pub(crate) async fn process_live_timing_exit_associations(
                     doc! { "owner_uid": &owner, "broker_id": &broker, "account_id": &account,
                         "provider_position_id": &position_id, "lifecycle_status": "active" },
                     doc! { "$set": {
-                        "lifecycle_status": "closed_by_timing",
+                        "lifecycle_status": lifecycle_status,
                         "closed_at_ms": checked_at_ms,
+                        "close_observation": close_classification,
                         "updated_at_ms": checked_at_ms,
                     }},
                     None,
