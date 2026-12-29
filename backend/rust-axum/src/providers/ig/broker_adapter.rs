@@ -875,7 +875,9 @@ impl BrokerAdapter for IgBrokerAdapter {
     async fn execution_reports(
         &self, owner_uid:&str, account_id:&str, broker_order_id:&str, from_ms:i64, to_ms:i64,
     ) -> Result<Vec<BrokerExecutionReport>,ContractError> {
-        if broker_order_id.trim().is_empty() || broker_order_id.len() > 128 {
+        if broker_order_id.trim().is_empty() || broker_order_id.len() > 128
+            || !broker_order_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        {
             return Err(ContractError::InvalidOrder("IG deal reference is invalid".into()));
         }
         let payload = self.get_for_account(
@@ -938,6 +940,7 @@ mod ig_native_execution_correlation_tests {
         ));
         let value = confirmation();
         assert!(ig_execution_report_from_confirmation("account-1","other-reference",&value,1,2).is_err());
+        assert!(ig_execution_report_from_confirmation("account-1","../reference",&value,1,2).is_err());
         let mut value = confirmation();
         value["affectedDeals"] = serde_json::json!([
             {"dealId":"native-deal-1","status":"OPENED"},
