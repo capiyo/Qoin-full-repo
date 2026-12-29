@@ -611,7 +611,7 @@ pub(crate) async fn get_live_positions(
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker account could not be verified"}))).into_response();
         }
     }
-    let credentials_authorized = broker_account_authorized(&state, &owner_uid, &broker_id, account_id).await;
+    let credentials_authorized = broker_account_authorized(&state, &owner_uid, &broker_id, &account_id).await;
     if !credentials_authorized {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"selected broker account has no active credential connection for this user"}))).into_response();
     }
@@ -981,7 +981,7 @@ pub(crate) async fn close_live_position_for_owner(
     // Capture the exact pre-close inventory and account currency before the
     // broker mutation. Without these durable inputs, realized P&L cannot be
     // reconstructed safely after a restart or partial execution.
-    let pre_close_positions = match adapter.open_positions(&owner_uid, account_id).await {
+    let pre_close_positions = match adapter.open_positions(&owner_uid, &account_id).await {
         Ok(positions) => positions,
         Err(error) => {
             let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
@@ -1010,7 +1010,7 @@ pub(crate) async fn close_live_position_for_owner(
         }))).into_response();
     };
     let pre_close_checked_at_ms = chrono::Utc::now().timestamp_millis();
-    if pre_close_position.validate(&broker_id, account_id).is_err()
+    if pre_close_position.validate(&broker_id, &account_id).is_err()
         || pre_close_position.observed_at_ms > pre_close_checked_at_ms
         || pre_close_checked_at_ms.saturating_sub(pre_close_position.observed_at_ms) > 5_000
         || volume.is_some_and(|requested| requested > pre_close_position.quantity)
@@ -1024,7 +1024,7 @@ pub(crate) async fn close_live_position_for_owner(
             "dispatch_started":false
         }))).into_response();
     }
-    let account_snapshot = match adapter.account_snapshot(&owner_uid, account_id).await {
+    let account_snapshot = match adapter.account_snapshot(&owner_uid, &account_id).await {
         Ok(snapshot) => snapshot,
         Err(error) => {
             let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
@@ -1055,7 +1055,7 @@ pub(crate) async fn close_live_position_for_owner(
             "dispatch_started":false
         }))).into_response();
     }
-    let instrument_spec = match adapter.instrument_spec(&owner_uid, account_id, &pre_close_position.instrument_id).await {
+    let instrument_spec = match adapter.instrument_spec(&owner_uid, &account_id, &pre_close_position.instrument_id).await {
         Ok(spec) => spec,
         Err(error) => {
             let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
@@ -1132,7 +1132,7 @@ pub(crate) async fn close_live_position_for_owner(
             "dispatch_started":false
         }))).into_response();
     }
-    let result = adapter.close_position(&owner_uid, account_id, position_id, volume, idempotency_key).await;
+    let result = adapter.close_position(&owner_uid, &account_id, &position_id, volume, &idempotency_key).await;
     match result {
         Ok(receipt) => {
             if !receipt.broker_id.eq_ignore_ascii_case(&broker_id) || receipt.account_id != account_id
@@ -1823,7 +1823,7 @@ pub(crate) async fn dispatch_state_paced_order(
         }))).into_response(),
     };
     submission.decision_id = decision_id.clone();
-    submission.order.account_id = account_id;
+    submission.order.account_id = account_id.clone();
     submission.order.client_order_id = client_order_id;
     if !submission.order.reduce_only {
         let pending_timing_exit = state.database.collection::<Document>("live_timing_exit_instructions")
@@ -2742,6 +2742,7 @@ mod tests {
             fee_amount: None,
             fee_currency: None,
             realized_pnl: None,
+            provider_position_id: None,
             event_time_ms: time,
         };
         let first = report("deal-1", 1_100, "0.04", "0");
