@@ -1689,12 +1689,13 @@ mod tests {
             spread_age_ms: Some(0),
         };
 
-        let _ = session.observe_adaptive_tick(
+        let result = session.observe_adaptive_tick(
             &book,
             &schema,
             &tick,
             &crate::adaptive_mechanics::AdaptiveMechanicsConfig::default(),
         );
+        assert!(result.is_ok(), "Poke must complete the book-only adaptive tick: {result:?}");
         let learner = session.accounts["venue-a::BTCUSDT"].adaptive_learner.as_ref().unwrap();
         assert_eq!(learner.directional_outcomes_matured, 1);
         assert!(learner.pending_directional_outcomes.is_empty());
