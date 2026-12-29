@@ -2070,7 +2070,8 @@ mod tests {
         session.process_event_with_adaptive_decision(
             &event, &decision("buy"), "baseline-must-not-execute", Some(&adaptive_sell),
         ).unwrap();
-        let account = &session.snapshot().accounts[0];
+        let snapshot = session.snapshot();
+        let account = &snapshot.accounts[0];
         assert!(!account.has_open_position);
         assert_eq!(account.latest_adaptive_decision.as_ref().unwrap().action, "sell");
         assert_eq!(account.latest_order, None);
@@ -2081,7 +2082,8 @@ mod tests {
         session.process_event_with_adaptive_decision(
             &next_event, &decision("wait"), "baseline-must-not-execute", Some(&adaptive_buy),
         ).unwrap();
-        let account = &session.snapshot().accounts[0];
+        let snapshot = session.snapshot();
+        let account = &snapshot.accounts[0];
         assert!(account.has_open_position);
         assert_eq!(account.latest_adaptive_decision.as_ref().unwrap().action, "buy");
         assert_eq!(account.latest_order.as_ref().unwrap().status, "filled");
@@ -2093,11 +2095,12 @@ mod tests {
         session.process_event_with_adaptive_decision(
             &third_event, &decision("sell"), "baseline-must-not-execute", None,
         ).unwrap();
-        let account = &session.snapshot().accounts[0];
+        let snapshot = session.snapshot();
+        let account = &snapshot.accounts[0];
         assert!(account.has_open_position);
         assert_eq!(account.latest_order.as_ref().unwrap().side, "buy");
         assert_eq!(account.latest_order.as_ref().unwrap().status, "filled");
-        assert_eq!(account.live_execution_enabled, false);
+        assert_eq!(snapshot.live_execution_enabled, false);
     }
 
     #[test]
