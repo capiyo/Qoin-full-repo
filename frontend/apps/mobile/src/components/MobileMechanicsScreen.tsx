@@ -375,6 +375,9 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
   },[visibleDecision,mechanicsProfile]);
   const displayFrame=useMemo(()=>getMechanicsMotionFrame(motion.current,clock()),[frameTick,frame]);
   const selected=selection.selectedId?frame.vectors.find(v=>v.name===selection.selectedId)??null:null;
+  const selectedFeeders = selected && isAdaptiveReplayDecision(visibleDecision)
+    ? visibleDecision.hierarchy?.normalized_snapshot?.feeders.filter(feeder => feeder.mainstream_key === selected.name) ?? []
+    : [];
   useEffect(()=>{let active=true;AccessibilityInfo.isReduceMotionEnabled().then(v=>{if(active)setReducedMotion(v);}).catch(()=>undefined);const sub=AccessibilityInfo.addEventListener("reduceMotionChanged",setReducedMotion);return()=>{active=false;sub.remove();};},[]);
   useEffect(()=>{if(raf.current!=null)cancelAnimationFrame(raf.current);const now=clock();
     if(stale){const seeded=motion.current.to?motion.current:updateMechanicsMotion(motion.current,frame,now,0);motion.current=markMechanicsStale(seeded,now);setFrameTick(v=>v+1);return;}
@@ -463,7 +466,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
       {historicalReplay || demo ? <Text style={styles.measurementsFootnote}>{demo ? "Demo data · broker execution is disabled." : "Historical replay · broker execution is disabled."}</Text> : null}
     </ScrollView>
     {!historicalReplay && !demo ? <View accessibilityLabel="Live order placement disabled in mock and demo builds" style={styles.executionDisabledNotice}><Text style={styles.executionDisabledTitle}>LIVE EXECUTION DISABLED</Text><Text style={styles.executionDisabledCopy}>This mobile parity build is research-only. Broker order submission is disabled; no real orders are sent from Mechanics.</Text></View> : null}
-    {selection.modalOpen?<DetailSheet decision={visibleDecision} vector={selected} frame={frame} marketProfile={isAdaptiveReplay?undefined:mechanicsProfile} onDismiss={()=>setSelection(dismissMechanicsSelection())}/>:null}
+    {selection.modalOpen?<DetailSheet decision={visibleDecision} vector={selected} frame={frame} marketProfile={isAdaptiveReplay?undefined:mechanicsProfile} feeders={selectedFeeders} onDismiss={()=>setSelection(dismissMechanicsSelection())}/>:null}
     {chartOpen?<View style={styles.chartOverlay} accessibilityViewIsModal>
       <Pressable style={StyleSheet.absoluteFill} onPress={()=>setChartOpen(false)} accessibilityRole="button" accessibilityLabel="Close chart"/>
       <View style={styles.chartSheet}>
