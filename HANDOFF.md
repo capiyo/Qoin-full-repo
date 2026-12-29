@@ -784,3 +784,8 @@ The cTrader API defines a deal as carrying its unique `dealId` and source `posit
 
 
 The cTrader adapter also advertises `execution_history=true` only after implementing the native order-details deal path. Its Live entry capability remains disabled; native fill history does not itself authorize Qoin Live opening associations. Capability evidence: `c6031e0bada99d2402d2a96a6218dfdf1e3f2861`.
+
+
+### Replica dispatch and worker-loss integration coverage — 2026-12-28
+
+The ignored disposable-MongoDB timing association integration test now also races two supervisor claims against one durable exit instruction and requires exactly one dispatch-lease winner, rejects duplicate instruction identity, simulates lease-expiry takeover by a recovery replica while preserving the original idempotency key, and reads the recovered instruction through a newly constructed MongoDB client. It also calls the durable checkpoint fallback without a worker actor or scanner lease; missing checkpoint timing state returns the fail-closed risk-reduction decision. These assertions are present in code but remain unverified until the MongoDB integration workflow runs with `QOIN_TEST_MONGODB_URI`. Evidence commit: `88d0540c99aad736c9f5b1b0978b7896df2f6ae3`.
