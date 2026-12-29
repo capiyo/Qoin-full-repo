@@ -901,3 +901,10 @@ Unit tests cover the settled-operation gate, provider absence with pending accou
 - Added unit assertions for absent-position settlement gating, residual-close gating, deterministic retry identities, and the reconciliation status allowlist. The ignored MongoDB association test also races eight concurrent insertions against the unique owner/broker/account/provider-position index and requires exactly one winner.
 
 Evidence commits: `6d26d0afa48adf0519631cad73d2d86d0088193a` (settlement-aware absent-position lifecycle), `18a5ffd80b54128d5ff9af6575adccbe20ebee68` (absent-position and residual-close assertions), `dfac1ea7caf4929a0693dcf8a842e53bf77b7f49` (revisit incomplete close accounting), `495dfc3d54e6094b399a0d36af533bd4cbb4377c` (concurrent association test). GitHub Actions for the exact latest source SHA are queued; no test pass is claimed. The MongoDB lifecycle test remains ignored unless the disposable integration URI is provided.
+
+
+### Alpaca native position-resource identity — 2026-12-28
+
+Alpaca fill activity does not include a position ID. The adapter now resolves the exact provider order resource by the already-confirmed broker order ID and requires the response's native `asset_id` to match the requested order ID. It copies that explicit asset UUID into each normalized execution report. The fresh Alpaca position resource exposes the same `asset_id`; the normalized position snapshot uses that native resource key as `position_id` while retaining the ticker separately as `instrument_id`. This is a provider-resource identity lookup, not a position ID derived from the ticker, order ID, or client ID. Missing asset identity or mismatched order identity returns unsupported/error and leaves association pending. Alpaca close/protection paths resolve the asset UUID back to the provider's symbol before calling symbol-addressed endpoints.
+
+Evidence commit: `ea0aa4ba0c0f5d563e32381f7a409ca7c03eaa94`; native asset ID parser and position snapshot assertions: `613c263306cc56cd9af9f756bf8c41e85ad8ffc2`. These code tests remain subject to exact-head CI; no passing run is claimed.
