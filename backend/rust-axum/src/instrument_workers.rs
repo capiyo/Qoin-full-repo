@@ -1391,11 +1391,22 @@ async fn poke_session_authority_is_active(
 ) -> Result<bool, String> {
     let Some(cycle_id) = key.account.strip_prefix("poke:") else { return Ok(false); };
     let session = database.collection::<Document>("paper_sessions").find_one(
-        doc! {"owner_uid": &key.owner, "session_key": "active",
-            "cycle_id": cycle_id, "active": true, "paused": {"$ne": true}},
+        doc! {"owner_uid": &key.owner, "cycle_id": cycle_id, "active": true,
+            "paused": {"$ne": true},
+            "$or":[
+                {"session_key":"active"},
+                {"session_key":{"$regex":"^(card|scanner):"}}
+            ]},
         None,
     ).await.map_err(|error| format!("Poke session authority lookup failed: {error}"))?;
-    if session.is_none() { return Ok(false); }
+    let Some(session) = session else { return Ok(false); };
+    let session_key = session.get_str("session_key").unwrap_or_default();
+    // Only the owner-started global workflow has a coupled operating-cycle
+    // authority. Card and scanner-born instances have their own paper_sessions
+    // lifecycle and must not depend on an unrelated owner-level cycle.
+    if session_key != "active" {
+        return Ok(session_key.starts_with("card:") || session_key.starts_with("scanner:"));
+    }
     // Check the independently persisted operating cycle at the actor boundary,
     // not only at the HTTP/provider-event boundary. This closes the pause race
     // where a pause is durable but lease cleanup has not reached this replica.
