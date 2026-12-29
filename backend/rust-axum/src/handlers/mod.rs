@@ -14099,3 +14099,215 @@ mod evidence_readiness_replay_tests {
         assert_eq!(payload["evidence_readiness"]["independent_observations"], 24);
     }
 }
+
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct InstrumentPokeRequest {
+    pub symbol: String,
+    pub venue: String,
+}
+fn card_poke_identity(owner_uid: &str, venue: &str, symbol: &str) -> (String, String) {
+    let venue = venue.trim().to_ascii_lowercase();
+    let symbol = symbol.trim().to_ascii_uppercase();
+    let key = format!("{owner_uid}|{venue}|{symbol}");
+    let session_key = format!("card:{venue}:{symbol}");
+    (key, session_key)
+}
+fn card_poke_quote_currency(symbol: &str) -> String {
+    for quote in ["USDT","USDC","BUSD","USD","EUR","GBP","JPY","BTC","ETH"] {
+        if symbol.to_ascii_uppercase().ends_with(quote) { return quote.to_owned(); }
+    }
+    "USD".to_owned()
+}
+async fn persist_card_poke_session(
+    s: &AppState, owner_uid: &str, session_key: &str, session: &PaperSession,
+) -> Result<(), String> {
+    let mut document = mongodb::bson::to_document(session).map_err(|e| e.to_string())?;
+    document.insert("owner_uid", owner_uid);
+    document.insert("session_key", session_key);
+    let cycle_id = document.get("cycle_id").cloned().unwrap_or(mongodb::bson::Bson::Null);
+    let active = document.get_bool("active").unwrap_or(false);
+    let paused = document.get_bool("paused").unwrap_or(false);
+    let result = s.paper_sessions.replace_one(
+        doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id.clone()},
+        document,
+        None,
+    ).await.map_err(|e| format!("instrument Poke session persistence failed: {e}"))?;
+    if result.matched_count != 1 && !active && !paused {
+        return Ok(());
+    }
+    if result.matched_count != 1 {
+        return Err("instrument Poke session generation was fenced".to_owned());
+    }
+    Ok(())
+}
+pub(crate) async fn restore_active_card_poke_sessions(s: &AppState) -> Result<usize, String> {
+    let mut cursor = s.paper_sessions.find(
+        doc! {"session_key":{"$regex":"^card:"},"active":true,"owner_uid":{"$type":"string"}},
+        None,
+    ).await.map_err(|e| format!("instrument Poke recovery query failed: {e}"))?;
+    let mut restored = Vec::new();
+    while let Some(mut document) = cursor.try_next().await.map_err(|e| format!("instrument Poke recovery cursor failed: {e}"))? {
+        let owner = document.get_str("owner_uid").map_err(|e| e.to_string())?.to_owned();
+        let session_key = document.get_str("session_key").map_err(|e| e.to_string())?.to_owned();
+        document.remove("_id"); document.remove("owner_uid"); document.remove("session_key");
+        let session: PaperSession = mongodb::bson::from_document(document)
+            .map_err(|e| format!("instrument Poke recovery decode failed: {e}"))?;
+        restored.push((owner, session_key, session));
+    }
+    let count = restored.len();
+    {
+        let mut sessions = s.card_poke_sessions.lock().await;
+        for (owner, session_key, session) in restored {
+            let suffix = session_key.trim_start_matches("card:");
+            let mut parts = suffix.splitn(2, ':');
+            let venue = parts.next().unwrap_or_default();
+            let symbol = parts.next().unwrap_or_default();
+            let key = format!("{owner}|{venue}|{symbol}");
+            sessions.entry(key).or_insert(session);
+        }
+    }
+    let active = s.card_poke_sessions.lock().await.iter()
+        .map(|(key, session)| (key.clone(), session.clone())).collect::<Vec<_>>();
+    for (key, session) in active {
+        let owner = key.split('|').next().unwrap_or_default();
+        if session.is_active() && !session.is_paused() {
+            ensure_poke_worker_leases(s, owner, &session).await?;
+        } else {
+            stop_poke_worker_leases(s, owner, session.cycle_id_owned().as_deref()).await?;
+        }
+    }
+    Ok(count)
+}
+fn card_poke_response(session_id: &str, symbol: &str, venue: &str, paper: &PaperSession) -> serde_json::Value {
+    let snapshot = paper.snapshot();
+    serde_json::json!({
+        "session_id":session_id, "symbol":symbol, "venue":venue,
+        "cycle_id":snapshot.cycle_id, "active":snapshot.active, "paused":snapshot.paused,
+        "account":snapshot.accounts.first(), "note":"Independent, server-persisted simulated execution. No broker orders are submitted."
+    })
+}
+pub(crate) async fn get_instrument_poke(
+    State(s): State<AppState>, headers: HeaderMap, Query(query): Query<InstrumentPokeRequest>,
+) -> impl IntoResponse {
+    let owner = match authenticated_owner_uid(&s, &headers).await {
+        Ok(value) => value, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    let symbol = query.symbol.trim().to_ascii_uppercase();
+    let venue = query.venue.trim().to_ascii_lowercase();
+    if symbol.is_empty() || venue.is_empty() || symbol.len()>64 || venue.len()>64
+        || symbol.contains("::") || venue.contains("::") || symbol.contains('.') || symbol.contains('$')
+        || venue.contains('.') || venue.contains('$') {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"a valid exact symbol and canonical venue are required"})));
+    }
+    let (key, session_key) = card_poke_identity(&owner, &venue, &symbol);
+    let persisted = match s.paper_sessions.find_one(doc! {"owner_uid":&owner,"session_key":&session_key},None).await {
+        Ok(value)=>value, Err(error)=>{tracing::error!(%error,"instrument Poke lookup failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"instrument Poke state unavailable"}))); }
+    };
+    let paper = if let Some(mut document)=persisted {
+        document.remove("_id");document.remove("owner_uid");document.remove("session_key");
+        match mongodb::bson::from_document::<PaperSession>(document) {
+            Ok(value)=>value,Err(error)=>{tracing::error!(%error,"instrument Poke state decode failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"instrument Poke state invalid"}))); }
+        }
+    } else { PaperSession::default() };
+    s.card_poke_sessions.lock().await.insert(key.clone(),paper.clone());
+    (StatusCode::OK,Json(card_poke_response(&key,&symbol,&venue,&paper)))
+}
+pub(crate) async fn start_instrument_poke(
+    State(s): State<AppState>, headers: HeaderMap, Json(request): Json<InstrumentPokeRequest>,
+) -> impl IntoResponse {
+    let owner = match authenticated_owner_uid(&s,&headers).await {
+        Ok(value)=>value,Err(status)=>return (status,Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    let symbol=request.symbol.trim().to_ascii_uppercase();
+    let venue=request.venue.trim().to_ascii_lowercase();
+    if symbol.is_empty()||venue.is_empty()||symbol.len()>64||venue.len()>64
+        ||symbol.contains("::")||venue.contains("::")||symbol.contains('.')||symbol.contains('$')
+        ||venue.contains('.')||venue.contains('$') {
+        return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"a valid exact symbol and canonical venue are required"})));
+    }
+    let (key,session_key)=card_poke_identity(&owner,&venue,&symbol);
+    let existing=match s.paper_sessions.find_one(doc!{"owner_uid":&owner,"session_key":&session_key},None).await {
+        Ok(value)=>value,Err(error)=>{tracing::error!(%error,"instrument Poke generation lookup failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"instrument Poke state unavailable"})));}
+    };
+    if let Some(document)=existing.as_ref() {
+        if document.get_bool("active").unwrap_or(false) {
+            return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"this instrument already has an active Poke session; resume or stop it"})));
+        }
+    }
+    let config=crate::paper_session::PaperAccountConfig {
+        symbol:symbol.clone(),venue:venue.clone(),quote_currency:card_poke_quote_currency(&symbol),
+        initial_cash:10_000.0,notional_per_trade:500.0,contract_multiplier:1.0,quantity_step:0.000001,
+        reinvest_profits:true,fee_bps:10.0,slippage_bps:5.0,stop_loss_bps:Some(150.0),
+        take_profit_bps:Some(300.0),trailing_stop_bps:None,execution_latency_ms:0,max_order_age_ms:60_000,
+        activity_unit:crate::adaptive_timing::ActivityUnit::Ticks,activity_threshold:None,
+    };
+    let cycle_id=format!("card-{}-{:032x}",chrono::Utc::now().timestamp_millis(),rand::random::<u128>());
+    let paper=match PaperSession::start(cycle_id,&[config]) {
+        Ok(value)=>value,Err(error)=>return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":error}))),
+    };
+    let mut document=match mongodb::bson::to_document(&paper) {
+        Ok(value)=>value,Err(error)=>return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":error.to_string()}))),
+    };
+    document.insert("owner_uid",&owner);document.insert("session_key",&session_key);
+    let result=match s.paper_sessions.replace_one(doc!{"owner_uid":&owner,"session_key":&session_key},document,None).await {
+        Ok(value)=>value,Err(error)=>{tracing::error!(%error,"instrument Poke start persistence failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"instrument Poke could not be persisted"})));}
+    };
+    if result.matched_count==0 && result.upserted_id.is_none() {
+        return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"instrument Poke start was fenced"})));
+    }
+    s.card_poke_sessions.lock().await.insert(key.clone(),paper.clone());
+    if let Err(error)=ensure_poke_worker_leases(&s,&owner,&paper).await {
+        let mut stopped=paper.clone();stopped.stop();
+        let _=persist_card_poke_session(&s,&owner,&session_key,&stopped).await;
+        s.card_poke_sessions.lock().await.insert(key.clone(),stopped);
+        tracing::error!(%error,"instrument Poke worker leases unavailable");
+        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"instrument Poke workers could not be leased"})));
+    }
+    (StatusCode::OK,Json(card_poke_response(&key,&symbol,&venue,&paper)))
+}
+async fn control_instrument_poke(
+    s: &AppState, headers: &HeaderMap, request: InstrumentPokeRequest, action: &str,
+) -> (StatusCode, Json<serde_json::Value>) {
+    let owner=match authenticated_owner_uid(s,headers).await {
+        Ok(value)=>value,Err(status)=>return (status,Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    let symbol=request.symbol.trim().to_ascii_uppercase();let venue=request.venue.trim().to_ascii_lowercase();
+    if symbol.is_empty()||venue.is_empty() {return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"symbol and venue are required"})));}
+    let (key,session_key)=card_poke_identity(&owner,&venue,&symbol);
+    let mut paper=match s.paper_sessions.find_one(doc!{"owner_uid":&owner,"session_key":&session_key},None).await {
+        Ok(Some(mut doc))=>{doc.remove("_id");doc.remove("owner_uid");doc.remove("session_key");match mongodb::bson::from_document::<PaperSession>(doc){Ok(v)=>v,Err(e)=>return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":e.to_string()})))}},
+        Ok(None)=>return (StatusCode::NOT_FOUND,Json(serde_json::json!({"error":"this instrument has no Poke session"}))),
+        Err(e)=>return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":e.to_string()}))),
+    };
+    match action {
+        "pause" if paper.is_active()=>paper.pause(),
+        "resume" if paper.is_paused()=>paper.resume(),
+        "stop" if paper.is_active()||paper.is_paused()=>paper.stop(),
+        _=>return (StatusCode::CONFLICT,Json(serde_json::json!({"error":format!("instrument Poke cannot {action} from its current state")}))),
+    }
+    if let Err(error)=persist_card_poke_session(s,&owner,&session_key,&paper).await {
+        tracing::error!(%error,"instrument Poke lifecycle persistence failed");
+        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"instrument Poke lifecycle could not be persisted"})));
+    }
+    if paper.is_active() && !paper.is_paused() {
+        if let Err(error)=ensure_poke_worker_leases(s,&owner,&paper).await {
+            tracing::error!(%error,"instrument Poke resume worker lease failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"instrument Poke workers could not resume"})));
+        }
+    } else if let Err(error)=stop_poke_worker_leases(s,&owner,paper.cycle_id_owned().as_deref()).await {
+        tracing::error!(%error,"instrument Poke worker fencing failed");
+        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"instrument Poke workers could not be fenced"})));
+    }
+    s.card_poke_sessions.lock().await.insert(key.clone(),paper.clone());
+    (StatusCode::OK,Json(card_poke_response(&key,&symbol,&venue,&paper)))
+}
+pub(crate) async fn pause_instrument_poke(State(s):State<AppState>,headers:HeaderMap,Json(request):Json<InstrumentPokeRequest>)->impl IntoResponse {
+    control_instrument_poke(&s,&headers,request,"pause").await
+}
+pub(crate) async fn resume_instrument_poke(State(s):State<AppState>,headers:HeaderMap,Json(request):Json<InstrumentPokeRequest>)->impl IntoResponse {
+    control_instrument_poke(&s,&headers,request,"resume").await
+}
+pub(crate) async fn stop_instrument_poke(State(s):State<AppState>,headers:HeaderMap,Json(request):Json<InstrumentPokeRequest>)->impl IntoResponse {
+    control_instrument_poke(&s,&headers,request,"stop").await
+}
