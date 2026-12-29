@@ -379,11 +379,11 @@ components:
   schemas:
     OperatingCycleConfig:
       type: object
-      required: [observation_minutes, weight_evaluation_minutes, session_minutes, mode, paper_accounts]
+      required: [minimum_observations, minimum_signal_evaluations, session_minutes, mode, paper_accounts]
       properties:
-        observation_minutes: { type: integer, minimum: 1, maximum: 120 }
-        weight_evaluation_minutes: { type: integer, minimum: 1, maximum: 720 }
-        session_minutes: { type: integer, minimum: 1, maximum: 1440 }
+        minimum_observations: { type: integer, minimum: 1, maximum: 1000000 }
+        minimum_signal_evaluations: { type: integer, minimum: 1, maximum: 1000000 }
+        session_minutes: { type: integer, minimum: 0, maximum: 1440, description: 0 means continuous operation until explicitly stopped }
         mode: { type: string, enum: [research, paper] }
         paper_accounts:
           type: array
