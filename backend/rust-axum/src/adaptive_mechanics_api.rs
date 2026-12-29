@@ -494,7 +494,7 @@ pub(super) async fn observe(
     // The hierarchical learner shares the exact account/instrument checkpoint.
     // Schema coordinates must correspond to the server-discovered mainstream keys;
     // source equality is checked again for every individual feeder observation.
-    let hierarchy_result = if let Some(hierarchy_schema) = request.hierarchy_schema.as_ref() {
+    let mut hierarchy_result = if let Some(hierarchy_schema) = request.hierarchy_schema.as_ref() {
         hierarchy_schema.validate().map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
         let hierarchy_mainstream_keys = hierarchy_schema.mainstreams.iter()
             .map(|mainstream| mainstream.key.as_str()).collect::<Vec<_>>();
@@ -531,6 +531,23 @@ pub(super) async fn observe(
     } else {
         return Err(StatusCode::BAD_REQUEST);
     };
+
+    // Mature only the feeder vector saved with the matching prior edge decision.
+    // Current-window measurements are never substituted for historical features.
+    if let Some((hierarchy_schema, learner, _)) = hierarchy_result.as_mut() {
+        for evidence in relationships.directional_outcome_evidence.iter()
+            .filter(|evidence| evidence.available_at_ms == request.snapshot.event_time_cutoff_ms) {
+            let net_directional_bps = evidence.gross_directional_move_bps - evidence.transaction_cost_bps;
+            let signed_outcome = (net_directional_bps / 25.0).tanh();
+            learner.mature_edge_outcome(
+                hierarchy_schema,
+                &evidence.edge_id,
+                evidence.decision_ts_ms,
+                evidence.available_at_ms,
+                signed_outcome,
+            ).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+        }
+    }
 
     // Feed the same hierarchy snapshot into the existing adaptive decision learner.
     // A missing feeder aggregate leaves the canonical mainstream observation untouched.
@@ -604,6 +621,24 @@ pub(super) async fn observe(
     } else {
         false
     };
+
+    // Capture the exact normalized feeder coordinates for this edge. The learner
+    // will consume them only after the existing adaptive label matures.
+    if queued_directional_outcome {
+        if let Some((_, learner, hierarchy_snapshot)) = hierarchy_result.as_mut() {
+            if let Some(pending) = relationships.pending_directional_outcomes.last() {
+                if let Some(edge_id) = pending.edge_id.as_deref() {
+                    let feeder_values = hierarchy_snapshot.feeders.iter()
+                        .filter_map(|feeder| feeder.normalized_value.map(|value| (feeder.key.clone(), value)))
+                        .collect::<std::collections::BTreeMap<_, _>>();
+                    if !feeder_values.is_empty() {
+                        learner.queue_edge_outcome(edge_id, pending.decision_ts_ms, feeder_values)
+                            .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+                    }
+                }
+            }
+        }
+    }
 
     // Decision first, observation second: a window can never train its own signal.
     if effective_snapshot.variables.iter().any(|item| item.value.is_some() && item.quality > 0.0) {
