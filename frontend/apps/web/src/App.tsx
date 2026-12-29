@@ -913,12 +913,23 @@ export default function App() {
   const [pokeSession,setPokeSession]=useState<QoinPokeSessionSnapshot|null>(null);
   const [pokeBusy,setPokeBusy]=useState(false);
   const [pokeError,setPokeError]=useState("");
-  const refreshPokeSession=async()=>{try{const next=await getQoinPokeSession();setPokeSession(next);setPokeError("");}catch(error){setPokeSession(null);setPokeError(error instanceof Error?error.message:"Poke session status unavailable.");}};
+  const pokeHeaderRefreshSequence=useRef(0);
+  const refreshPokeSession=async()=>{
+    const sequence=++pokeHeaderRefreshSequence.current;
+    try{
+      const next=await getQoinPokeSession();
+      if(sequence!==pokeHeaderRefreshSequence.current)return;
+      setPokeSession(next);setPokeError("");
+    }catch(error){
+      if(sequence!==pokeHeaderRefreshSequence.current)return;
+      setPokeSession(null);setPokeError(error instanceof Error?error.message:"Poke session status unavailable.");
+    }
+  };
   const startPokeFromHeader=async()=>{if(!qoinUser){requireAuthentication("Sign in to start Poke.");return;}setPokeBusy(true);setPokeError("");try{await startQoinPoke();await refreshPokeSession();}catch(error){setPokeError(error instanceof Error?error.message:"Poke could not be started. Configure a Poke account first.");}finally{setPokeBusy(false);}};
   const pausePokeFromHeader=async()=>{if(!qoinUser)return;setPokeBusy(true);setPokeError("");try{await pauseQoinPoke();await refreshPokeSession();}catch(error){setPokeError(error instanceof Error?error.message:"Poke could not be paused.");}finally{setPokeBusy(false);}};
   const resumePokeFromHeader=async()=>{if(!qoinUser)return;setPokeBusy(true);setPokeError("");try{await resumeQoinPoke();await refreshPokeSession();}catch(error){setPokeError(error instanceof Error?error.message:"Poke could not be resumed.");}finally{setPokeBusy(false);}};
   const stopPokeFromHeader=async()=>{if(!qoinUser)return;setPokeBusy(true);setPokeError("");try{await stopQoinPoke();await refreshPokeSession();}catch(error){setPokeError(error instanceof Error?error.message:"Poke could not be stopped.");}finally{setPokeBusy(false);}};
-  useEffect(()=>{if(!qoinUser){setPokeSession(null);setPokeError("");return;}let active=true;const poll=async()=>{try{const next=await getQoinPokeSession();if(active){setPokeSession(next);setPokeError("");}}catch(error){if(active){setPokeSession(null);setPokeError(error instanceof Error?error.message:"Poke status unavailable.");}}};void poll();const timer=window.setInterval(()=>void poll(),5000);return()=>{active=false;window.clearInterval(timer);};},[qoinUser?.uid]);
+  useEffect(()=>{if(!qoinUser){pokeHeaderRefreshSequence.current+=1;setPokeSession(null);setPokeError("");return;}let active=true;const poll=async()=>{const sequence=++pokeHeaderRefreshSequence.current;try{const next=await getQoinPokeSession();if(active&&sequence===pokeHeaderRefreshSequence.current){setPokeSession(next);setPokeError("");}}catch(error){if(active&&sequence===pokeHeaderRefreshSequence.current){setPokeSession(null);setPokeError(error instanceof Error?error.message:"Poke status unavailable.");}}};void poll();const timer=window.setInterval(()=>void poll(),5000);return()=>{active=false;pokeHeaderRefreshSequence.current+=1;window.clearInterval(timer);};},[qoinUser?.uid]);
 
   const [headerBrokerAccounts, setHeaderBrokerAccounts] = useState<QoinBrokerAccount[]>([]);
   const [expandedHeaderBrokerId, setExpandedHeaderBrokerId] = useState<string | null>(null);
