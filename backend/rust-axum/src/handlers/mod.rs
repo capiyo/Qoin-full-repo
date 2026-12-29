@@ -836,7 +836,7 @@ pub(crate) async fn persist_paper_session(s: &AppState, owner_uid: &str, session
         ];
         if let Some(accounts) = document.get_document("accounts").ok() {
             for (account_key, account_value) in accounts.iter() {
-                if let Some(account) = account_value.as_document().ok() {
+                if let Some(account) = account_value.as_document() {
                     for field in adaptive_fields {
                         if let Some(value) = account.get(field) {
                             fields.insert(format!("accounts.{account_key}.{field}"), value.clone());
