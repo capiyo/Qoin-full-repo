@@ -3251,13 +3251,43 @@ pub(crate) async fn process_live_timing_exit_associations(
                 continue;
             }
             if !still_open {
+                let close_key = instruction.get_str("idempotency_key").unwrap_or_default();
+                let close_operation = state.database.collection::<Document>("broker_position_operations")
+                    .find_one(doc! {
+                        "owner_uid": &owner, "idempotency_key": close_key,
+                        "operation": "position_close", "broker_id": &broker,
+                        "account_id": &account, "position_id": &position_id,
+                    }, None).await
+                    .map_err(|error| format!("Live timing close settlement lookup failed: {error}"))?;
+                let settled = close_operation.as_ref().is_some_and(|operation|
+                    operation.get_str("status").ok() == Some("settled")
+                        && operation.get_str("reconciliation_status").ok() == Some("settled")
+                        && operation.get_str("accounting_status").ok() == Some("settled")
+                        && operation.get_document("execution_reconciliation").ok()
+                            .and_then(|details| details.get_str("accounting_status").ok())
+                            == Some("settled")
+                );
+                if !settled {
+                    instructions.update_one(
+                        instruction_filter,
+                        doc! { "$set": {
+                            "status": "reconciliation_required",
+                            "position_absent_pending_settlement": true,
+                            "last_provider_absent_at_ms": checked_at_ms,
+                            "updated_at_ms": checked_at_ms,
+                            "reconciliation": "provider_position_absent_accounting_not_settled",
+                        }},
+                        None,
+                    ).await.map_err(|error| format!("Live timing pending settlement persistence failed: {error}"))?;
+                    continue;
+                }
                 instructions.update_one(
                     instruction_filter,
                     doc! { "$set": {
                         "status": "completed",
                         "closed_at_ms": checked_at_ms,
                         "updated_at_ms": checked_at_ms,
-                        "reconciliation": "provider_position_absent",
+                        "reconciliation": "provider_position_absent_and_close_settled",
                     }},
                     None,
                 ).await.map_err(|error| format!("Live timing exit completion persistence failed: {error}"))?;
@@ -3389,6 +3419,26 @@ pub(crate) async fn process_live_timing_exit_associations(
         }
         if idempotency_key.is_empty() {
             return Err("Live timing exit instruction has no durable idempotency key".into());
+        }
+        let unresolved_close = state.database.collection::<Document>("broker_position_operations")
+            .find_one(doc! {
+                "owner_uid": &owner, "broker_id": &broker, "account_id": &account,
+                "position_id": &position_id, "operation": "position_close",
+                "idempotency_key": { "$ne": &idempotency_key },
+                "status": { "$nin": ["settled", "rejected"] },
+            }, None).await
+            .map_err(|error| format!("Live timing prior close-operation lookup failed: {error}"))?;
+        if unresolved_close.is_some() {
+            instructions.update_one(
+                instruction_filter.clone(),
+                doc! { "$set": {
+                    "status": "reconciliation_required",
+                    "reconciliation": "prior_close_execution_or_accounting_unresolved",
+                    "updated_at_ms": now_ms,
+                }},
+                None,
+            ).await.map_err(|error| format!("Live timing unresolved-close fence persistence failed: {error}"))?;
+            continue;
         }
         let registered = match state.broker_registry.resolve(&broker) {
             Ok(adapter) => adapter,
