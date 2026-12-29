@@ -14257,7 +14257,7 @@ pub(crate) async fn restore_active_card_poke_sessions(s: &AppState) -> Result<us
 fn card_poke_response(session_id: &str, symbol: &str, venue: &str, paper: &PaperSession) -> serde_json::Value {
     let snapshot = paper.snapshot();
     serde_json::json!({
-        "session_id":session_id, "symbol":symbol, "venue":venue,
+        "session_id":snapshot.cycle_id, "symbol":symbol, "venue":venue,
         "cycle_id":snapshot.cycle_id, "active":snapshot.active, "paused":snapshot.paused,
         "account":snapshot.accounts.first(), "note":"Independent, server-persisted simulated execution. No broker orders are submitted."
     })
