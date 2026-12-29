@@ -326,6 +326,80 @@ impl HierarchicalVectorLearner {
         Ok(())
     }
 
+    /// Project a validated checkpoint onto a newly discovered hierarchy schema.
+    /// Shared feeder/mainstream pairs and pending edge labels survive; removed
+    /// coordinates are discarded and new coordinates begin from declared priors.
+    pub fn migrate_to_schema(&self, old_schema: &HierarchicalVectorSchema,
+        schema: &HierarchicalVectorSchema) -> Result<Self, String> {
+        old_schema.validate()?;
+        schema.validate()?;
+        if old_schema.instrument_id != schema.instrument_id
+            || old_schema.venue_id != schema.venue_id
+            || old_schema.market_type != schema.market_type
+            || self.schema_fingerprint != old_schema.fingerprint {
+            return Err("hierarchy migration identity mismatch".into());
+        }
+        let mut migrated = Self::new(schema)?;
+        let old = Self::restore(old_schema, &self.checkpoint().map_err(|e| e.to_string())?)?;
+        for (new_index, key) in migrated.feeder_keys.iter().enumerate() {
+            if let Some(old_index) = old.feeder_keys.iter().position(|candidate| candidate == key) {
+                if let Some(weight) = old.feeder_influence.get(key) {
+                    migrated.feeder_influence.insert(key.clone(), *weight);
+                }
+                if let Some(count) = old.feeder_outcome_counts.get(key) {
+                    migrated.feeder_outcome_counts.insert(key.clone(), *count);
+                }
+                let _ = (new_index, old_index);
+            }
+        }
+        let old_main_n = old.mainstream_keys.len();
+        let new_main_n = migrated.mainstream_keys.len();
+        for (i, left) in migrated.mainstream_keys.iter().enumerate() {
+            for (j, right) in migrated.mainstream_keys.iter().enumerate() {
+                if let (Some(old_i), Some(old_j)) = (
+                    old.mainstream_keys.iter().position(|key| key == left),
+                    old.mainstream_keys.iter().position(|key| key == right),
+                ) {
+                    migrated.mainstream_pairs[i * new_main_n + j] =
+                        old.mainstream_pairs[old_i * old_main_n + old_j].clone();
+                }
+            }
+        }
+        let old_layer_n = old.layer_keys.len();
+        let new_layer_n = migrated.layer_keys.len();
+        for (i, left) in migrated.layer_keys.iter().enumerate() {
+            for (j, right) in migrated.layer_keys.iter().enumerate() {
+                if let (Some(old_i), Some(old_j)) = (
+                    old.layer_keys.iter().position(|key| key == left),
+                    old.layer_keys.iter().position(|key| key == right),
+                ) {
+                    migrated.layer_pairs[i * new_layer_n + j] =
+                        old.layer_pairs[old_i * old_layer_n + old_j].clone();
+                }
+            }
+        }
+        migrated.pending_outcomes = old.pending_outcomes.into_iter().filter_map(|mut sample| {
+            sample.feeder_values.retain(|key, _| migrated.feeder_keys.contains(key));
+            if sample.feeder_values.is_empty() { None } else { Some(sample) }
+        }).take(512).collect();
+        migrated.observations = old.observations;
+        migrated.last_event_time_ms = old.last_event_time_ms;
+        // Re-normalize retained priors and learned weights within each new mainstream.
+        for mainstream in &schema.mainstreams {
+            let total = mainstream.feeders.iter()
+                .map(|feeder| migrated.feeder_influence.get(&feeder.key).copied().unwrap_or(0.0))
+                .sum::<f64>();
+            if total > EPSILON {
+                for feeder in &mainstream.feeders {
+                    if let Some(weight) = migrated.feeder_influence.get_mut(&feeder.key) {
+                        *weight /= total;
+                    }
+                }
+            }
+        }
+        Ok(migrated)
+    }
+
     /// Keep the exact feeder vector that contributed to an eligible edge decision.
     /// It is paired only with that edge's later, forward-matured outcome.
     pub fn queue_edge_outcome(&mut self, edge_id: &str, decision_ts_ms: i64,
