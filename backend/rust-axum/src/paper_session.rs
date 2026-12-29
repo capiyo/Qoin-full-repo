@@ -3,7 +3,7 @@
 //! has an isolated quote-currency ledger; capital is never silently shared
 //! across instruments or currencies.
 use crate::MarketEvent;
-use qoin_vector_engine::{Decision, DecisionDiagnostics, RejectReason, Signal};
+use qoin_vector_engine::{Decision, RejectReason, Signal};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use crate::instrument_workers::InstrumentWorkerKey;
@@ -36,7 +36,7 @@ fn build_poke_signal(
             && value.warmup_complete
             && value.temporal.decision_eligible
             && value.score.is_finite()
-            && value.decision_vector.iter().all(|component| component.is_finite())
+            && value.directional_contributions.iter().all(|component| component.is_finite())
             && matches!(value.action.as_str(), "buy" | "sell")
     });
     if let Some(value) = eligible {
@@ -59,12 +59,37 @@ fn build_poke_signal(
         signal.attended_features = value.attended_features.iter().copied()
             .filter(|number| number.is_finite()).collect();
         signal.feature_trace.clear();
-        signal.decision_vector = value.decision_vector;
+        // AdaptiveMechanicsDecision exposes signed per-feature contributions,
+        // not a prebuilt two-axis vector. Reconstruct the engine's documented
+        // positive/negative pressure components without inventing an orthogonal
+        // coordinate from the scalar score.
+        let mut decision_vector = [0.0_f64, 0.0_f64];
+        for contribution in &value.directional_contributions {
+            if *contribution >= 0.0 {
+                decision_vector[0] += *contribution;
+            } else {
+                decision_vector[1] += contribution.abs();
+            }
+        }
+        if decision_vector == [0.0, 0.0] {
+            decision_vector[0] = value.score.max(0.0);
+            decision_vector[1] = (-value.score).max(0.0);
+        }
+        if !decision_vector.iter().all(|component| component.is_finite()) {
+            signal.reject_reason = Some(RejectReason::LowMagnitude);
+            signal.decision = Decision::Wait;
+            signal.action = "neutral".to_owned();
+            signal.score = 0.0;
+            signal.decision_vector = [0.0, 0.0];
+            signal.pulse = [0.0, 0.0];
+            return (signal, "poke-adaptive-invalid-directional-pressure".to_owned());
+        }
+        signal.decision_vector = decision_vector;
         signal.magnitude = value.score.abs();
-        signal.angle_radians = value.decision_vector[1].atan2(value.decision_vector[0]);
+        signal.angle_radians = decision_vector[1].atan2(decision_vector[0]);
         signal.angle_degrees = signal.angle_radians.to_degrees();
         signal.active_force_count = value.feature_names.len();
-        signal.pulse = value.decision_vector;
+        signal.pulse = decision_vector;
         signal.interaction_contribution = 0.0;
         (signal, format!("poke-adaptive:{}", value.schema_fingerprint))
     } else {
@@ -1136,7 +1161,6 @@ mod tests {
             directional_weight_observations: vec![], directional_outcomes_matured: 12,
             learned_weighted_features: vec![], live_weighted_features: vec![],
             score: 0.9, action: action.into(), reason: "Poke-owned adaptive test decision".into(),
-            decision_vector: [0.9, 0.1],
             warmup_complete: true,
             evidence_readiness: crate::adaptive_mechanics::EvidenceReadiness {
                 ready: true, data_fresh: true, ..Default::default()
