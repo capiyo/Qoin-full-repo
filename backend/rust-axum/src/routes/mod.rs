@@ -2244,6 +2244,7 @@ pub(crate) async fn run(){
         active_cycles: Arc::new(Mutex::new(HashMap::new())),
         active_paper_sessions: Arc::new(Mutex::new(HashMap::new())),
         card_poke_sessions: Arc::new(Mutex::new(HashMap::new())),
+        scanner_paper_sessions: Arc::new(Mutex::new(HashMap::new())),
         instrument_workers: crate::instrument_workers::InstrumentWorkerSupervisor::new_with_database(db.clone()),
     };
     state.instrument_workers.set_runtime_state(state.clone()).await;
@@ -2286,6 +2287,7 @@ pub(crate) async fn run(){
     payments::spawn_reconciliation_worker(state.clone());
     // Start account-independent global discovery after canonical engine state and provider workers are ready.
     crate::scanner_hierarchy::start(state.clone());
+    handlers::spawn_scanner_paper_supervisor(state.clone());
     let app=Router::new().route("/health",get(health))
         .route("/internal/trading/sessions", get(crate::trading_sessions::list).post(crate::trading_sessions::start))
         .route("/internal/trading/sessions/command", post(crate::trading_sessions::command))
