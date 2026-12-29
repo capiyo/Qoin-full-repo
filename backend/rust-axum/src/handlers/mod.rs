@@ -640,7 +640,7 @@ async fn acquire_poke_lifecycle_lock(
     use rand::RngCore;
     let collection = s.database.collection::<mongodb::bson::Document>("poke_lifecycle_leases");
     collection.create_index(
-        mongodb::mongodb::IndexModel::builder()
+        mongodb::IndexModel::builder()
             .keys(mongodb::bson::doc! {"owner_uid": 1})
             .options(mongodb::options::IndexOptions::builder()
                 .unique(true).name(Some("uq_poke_lifecycle_owner".to_owned())).build())
@@ -3706,7 +3706,7 @@ async fn persist_broker_execution_reports(
         return Err("execution ledger identity is incomplete".into());
     }
     let events = database.collection::<Document>("broker_execution_events");
-    let index = mongodb::mongodb::IndexModel::builder()
+    let index = mongodb::IndexModel::builder()
         .keys(doc! {
             "owner_uid": 1,
             "broker_id": 1,
@@ -7503,7 +7503,7 @@ pub(crate) async fn ingest(
                                                                             "updated_at_ms": event.ts_ms,
                                                                         }};
                                                                         let edge_events: Collection<Document> = s.database.collection("adaptive_edge_lifecycle_events");
-                                                                        let edge_event_index = mongodb::mongodb::IndexModel::builder()
+                                                                        let edge_event_index = mongodb::IndexModel::builder()
                                                                             .keys(doc! { "edge_id": 1_i32, "event_time_ms": 1_i32, "to": 1_i32 })
                                                                             .options(mongodb::options::IndexOptions::builder().unique(true).build())
                                                                             .build();
