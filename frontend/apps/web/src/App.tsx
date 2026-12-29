@@ -411,7 +411,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
   const pokeSymbol = item.engineSymbol || item.symbol;
   const pokeVenue = item.engineVenue || item.venue || "";
   useEffect(() => {
-    if (item.demo || !pokeSymbol || !pokeVenue) return;
+    if (item.demo || !pokeSymbol || !pokeVenue) { setInstrumentPokeLoaded(true); return; }
     let active = true;
     setInstrumentPokeLoaded(false);
     void getQoinInstrumentPoke(pokeSymbol, pokeVenue).then((snapshot) => { if (active) setInstrumentPoke(snapshot); }).catch(() => undefined).finally(() => { if (active) setInstrumentPokeLoaded(true); });
@@ -563,7 +563,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
             <span aria-hidden="true">↗</span><small>Open Mechanics</small>
           </button>
           <button type="button" className="market-card-action" aria-label={(instrumentPoke?.active ? (instrumentPoke.paused ? "Resume" : "Pause") : "Start") + " independent Poke for " + item.name} disabled={item.demo || instrumentPokeBusy || !instrumentPokeLoaded || !pokeVenue} onClick={(event) => { event.stopPropagation(); void runInstrumentPoke(!instrumentPoke?.active ? "start" : instrumentPoke.paused ? "resume" : "pause"); }}>
-            <span aria-hidden="true">◉</span><small>{instrumentPokeBusy ? "Poke…" : !instrumentPokeLoaded ? "Loading…" : instrumentPoke?.active ? (instrumentPoke.paused ? "Resume Poke" : "Pause Poke") : "Start Poke"}</small>
+            <span aria-hidden="true">◉</span><small>{item.demo ? "Unavailable" : instrumentPokeBusy ? "Poke…" : !instrumentPokeLoaded ? "Loading…" : instrumentPoke?.active ? (instrumentPoke.paused ? "Resume Poke" : "Pause Poke") : "Start Poke"}</small>
           </button>
           {instrumentPoke?.active ? <button type="button" className="market-card-action" disabled={instrumentPokeBusy} onClick={(event) => { event.stopPropagation(); void runInstrumentPoke("stop"); }}><span aria-hidden="true">■</span><small>Stop Poke</small></button> : null}
           <button type="button" className="market-card-action" onClick={(event) => { event.stopPropagation(); setChartOpen(true); }} title="Open market chart" aria-label={"Open chart for " + item.name}>
