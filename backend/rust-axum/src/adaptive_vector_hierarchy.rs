@@ -366,6 +366,10 @@ mod tests {
         assert_eq!(snap.feeders[1].normalized_value,Some((0.5-0.5f64.tanh()).clamp(0.0,1.0)));
         assert_eq!(snap.feeders[2].normalized_value,None);
         assert_eq!(snap.mainstreams[0].coverage,1.0); assert_eq!(snap.mainstreams[1].normalized_value,None);
+        assert_eq!(snap.layer_keys.len(), 6);
+        assert_eq!(snap.all_layer_relationships.len(), 6);
+        assert!(snap.all_layer_relationships.iter().all(|row| row.len() == 6));
+        assert_eq!(snap.all_layer_relationships[0][0], 0.0);
     }
     #[test] fn checkpoints_preserve_hierarchical_learning() {
         let s=schema(); let l=HierarchicalVectorLearner::new(&s).unwrap();
