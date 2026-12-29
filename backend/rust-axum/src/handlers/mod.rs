@@ -3018,6 +3018,14 @@ pub(crate) async fn process_live_timing_exit_associations(
     while let Some(association) = cursor.try_next().await
         .map_err(|error| format!("Live timing association cursor failed: {error}"))?
     {
+        let check_at_ms = chrono::Utc::now().timestamp_millis();
+        let association_id = association.get("_id").cloned()
+            .ok_or_else(|| "Live timing association is missing its MongoDB identity".to_owned())?;
+        associations.update_one(
+            doc! { "_id": association_id, "lifecycle_status": "active" },
+            doc! { "$set": { "last_timing_supervisor_check_at_ms": check_at_ms } },
+            None,
+        ).await.map_err(|error| format!("Live timing supervisor fairness checkpoint failed: {error}"))?;
         let owner = association.get_str("owner_uid").unwrap_or_default().to_owned();
         let broker = association.get_str("broker_id").unwrap_or_default().to_ascii_lowercase();
         let account = association.get_str("account_id").unwrap_or_default().to_owned();
@@ -3038,18 +3046,6 @@ pub(crate) async fn process_live_timing_exit_associations(
             owner.len(), owner, broker.len(), broker, account.len(), account,
             position_id.len(), position_id, edge_id.len(), edge_id,
         );
-        associations.update_one(
-            doc! {
-                "owner_uid": &owner,
-                "broker_id": &broker,
-                "account_id": &account,
-                "provider_position_id": &position_id,
-                "opening_edge_id": &edge_id,
-                "lifecycle_status": "active",
-            },
-            doc! { "$set": { "last_timing_supervisor_check_at_ms": now_ms } },
-            None,
-        ).await.map_err(|error| format!("Live timing supervisor fairness checkpoint failed: {error}"))?;
         let instruction_filter = doc! { "_id": &instruction_id };
         let now_ms = chrono::Utc::now().timestamp_millis();
 
