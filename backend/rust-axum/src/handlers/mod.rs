@@ -2920,6 +2920,13 @@ fn live_timing_close_operation_is_settled(operation: Option<&Document>) -> bool 
     )
 }
 
+fn live_timing_absent_position_can_complete(operation: Option<&Document>) -> bool {
+    operation.is_none_or(|operation|
+        live_timing_close_operation_is_settled(Some(operation))
+            || operation.get_str("status").ok() == Some("rejected")
+    )
+}
+
 fn live_timing_residual_retry_is_safe(operation: Option<&Document>, position_still_open: bool) -> bool {
     position_still_open && live_timing_close_operation_is_settled(operation)
 }
@@ -3058,9 +3065,7 @@ pub(crate) async fn process_live_timing_exit_associations(
                         }, None).await
                         .map_err(|error| format!("Live timing absent-position settlement lookup failed: {error}"))?;
                     if let Some(operation) = close_operation.as_ref() {
-                        if live_timing_close_operation_is_settled(Some(operation)) {
-                            closed_by_timing = true;
-                        } else if operation.get_str("status").ok() != Some("rejected") {
+                        if !live_timing_absent_position_can_complete(Some(operation)) {
                             instructions.update_one(
                                 instruction_filter,
                                 doc! { "$set": {
@@ -3074,6 +3079,7 @@ pub(crate) async fn process_live_timing_exit_associations(
                             ).await.map_err(|error| format!("Live timing absent-position pending settlement persistence failed: {error}"))?;
                             continue;
                         }
+                        closed_by_timing = live_timing_close_operation_is_settled(Some(operation));
                     }
                 }
             }
@@ -13134,6 +13140,21 @@ mod confirmed_live_timing_association_tests {
         assert_eq!(exact_provider_position_id_for_reports(&[report(None, "f-1")]), None);
         assert_eq!(exact_provider_position_id_for_reports(&[]), None);
         assert_eq!(exact_provider_position_id_for_reports(&[report(Some(" "), "f-1")]), None);
+    }
+
+    #[test]
+    fn absent_position_completion_waits_for_close_settlement() {
+        let settled = doc! {
+            "status":"settled", "reconciliation_status":"settled",
+            "accounting_status":"settled",
+            "execution_reconciliation":{"accounting_status":"settled"}
+        };
+        let rejected = doc! { "status":"rejected", "reconciliation_status":"provider_rejected" };
+        let unresolved = doc! { "status":"incomplete", "accounting_status":"pending" };
+        assert!(live_timing_absent_position_can_complete(None));
+        assert!(live_timing_absent_position_can_complete(Some(&settled)));
+        assert!(live_timing_absent_position_can_complete(Some(&rejected)));
+        assert!(!live_timing_absent_position_can_complete(Some(&unresolved)));
     }
 
     #[test]
