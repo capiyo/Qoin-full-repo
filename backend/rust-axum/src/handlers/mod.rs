@@ -1511,7 +1511,13 @@ pub(crate) async fn get_paper_session(State(s): State<AppState>, headers: Header
                 }
             }
         }
-        Ok(None) => (StatusCode::NOT_FOUND, Json(serde_json::json!({"error":"paper session unavailable"}))),
+        // An authenticated owner may not have started Poke yet. Return the
+        // canonical empty snapshot so web/mobile can hydrate configuration and
+        // render the idle state before the first session exists.
+        Ok(None) => (
+            StatusCode::OK,
+            Json(serde_json::to_value(PaperSession::default().snapshot()).unwrap_or_default()),
+        ),
         Err(error) => {
             tracing::error!(error=%error, owner_uid=%owner_uid, "persisted Poke snapshot lookup failed");
             (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke session snapshot unavailable"})))
