@@ -14333,7 +14333,7 @@ pub(crate) async fn start_instrument_poke(
         Ok(value)=>value,Err(error)=>return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":error.to_string()}))),
     };
     document.insert("owner_uid",&owner);document.insert("session_key",&session_key);
-    let result=match s.paper_sessions.replace_one(doc!{"owner_uid":&owner,"session_key":&session_key},document,Some(mongodb::options::ReplaceOptions::builder().upsert(true).build())).await {
+    let result=match s.paper_sessions.replace_one(doc!{"owner_uid":&owner,"session_key":&session_key,"$or":[{"active":false},{"active":{"$exists":false}}]},document,Some(mongodb::options::ReplaceOptions::builder().upsert(true).build())).await {
         Ok(value)=>value,Err(error)=>{tracing::error!(%error,"instrument Poke start persistence failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"instrument Poke could not be persisted"})));}
     };
     if result.matched_count==0 && result.upserted_id.is_none() {
