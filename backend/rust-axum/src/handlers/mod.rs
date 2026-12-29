@@ -972,16 +972,22 @@ pub(crate) async fn persist_paper_account_checkpoint(
     // event watermark additionally serializes replicas. A stale worker cannot
     // overwrite a newer ledger after it has lost a race to another replica.
     let account_path = format!("accounts.{account_key}");
-    let watermark_filter = doc! {"$or": [
-        {format!("{account_path}.last_event_ts_ms"): {"$exists": false}},
-        {format!("{account_path}.last_event_ts_ms"): {"$lt": event.ts_ms}},
-        {format!("{account_path}.last_event_ts_ms"): event.ts_ms,
-            format!("{account_path}.last_event_id"): {"$lt": &event.event_id}},
-    ]};
+    let timestamp_path = format!("{account_path}.last_event_ts_ms");
+    let event_id_path = format!("{account_path}.last_event_id");
+    let mut missing_watermark = Document::new();
+    missing_watermark.insert(timestamp_path.clone(), doc! {"$exists": false});
+    let mut older_watermark = Document::new();
+    older_watermark.insert(timestamp_path.clone(), doc! {"$lt": event.ts_ms});
+    let mut same_time_older_id = Document::new();
+    same_time_older_id.insert(timestamp_path, event.ts_ms);
+    same_time_older_id.insert(event_id_path, doc! {"$lt": &event.event_id});
     let mut filter = doc! {"owner_uid": owner_uid, "session_key": "active",
         "cycle_id": &cycle_id, "active": true, "paused": {"$ne": true}};
-    filter.insert("$or", watermark_filter.get_array("$or")
-        .map_err(|error| format!("Poke event watermark filter is invalid: {error}"))?.clone());
+    filter.insert("$or", mongodb::bson::Bson::Array(vec![
+        mongodb::bson::Bson::Document(missing_watermark),
+        mongodb::bson::Bson::Document(older_watermark),
+        mongodb::bson::Bson::Document(same_time_older_id),
+    ]));
     let result = s.paper_sessions.update_one(
         filter,
         doc! {"$set": fields},
