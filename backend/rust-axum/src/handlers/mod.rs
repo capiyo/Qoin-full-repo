@@ -7011,6 +7011,7 @@ pub(crate) async fn ingest(
                         // Keep the checkpointed learner staged. If later event
                         // history/account persistence fails, the active cache is
                         // not advanced past an event that has not been committed.
+                        poke_staged_sessions.insert(owner_uid.clone(), checkpoint);
                     }
                     if let Ok(decision) = crate::adaptive_mechanics::evaluate_adaptive_tick_snapshot(
                         &entry.schema, &entry.learner, &tick,
