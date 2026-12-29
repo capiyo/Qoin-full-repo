@@ -14854,8 +14854,9 @@ pub(crate) async fn stop_instrument_poke(State(s):State<AppState>,headers:Header
 }
 )
             || symbol.contains("::") || venue.contains("::") { continue; }
-        let identity = format!("{}|{}|{}", venue, symbol, crate::scanner_hierarchy::scanner_instance_identity(&venue,&symbol));
-        let owner = format!("qoin-scanner-{}", &hex::encode(sha2::Sha256::digest(identity.as_bytes()))[..32]);
+        let scanner_id = child.get_str("scanner_id").unwrap_or_default();
+        if scanner_id.is_empty() { continue; }
+        let owner = format!("qoin-scanner-{scanner_id}");
         let session_key = format!("scanner:{venue}:{symbol}");
         let key = format!("{owner}|{venue}|{symbol}");
         if s.scanner_paper_sessions.lock().await.contains_key(&key) { continue; }
