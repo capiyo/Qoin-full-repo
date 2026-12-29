@@ -505,6 +505,10 @@ pub(crate) fn spawn_poke_worker_reconciler(s: AppState) {
                 tracing::warn!(error=%error, "Poke authoritative session reconciliation failed");
                 continue;
             }
+            if let Err(error) = reconcile_card_poke_session_cache(&s).await {
+                tracing::warn!(error=%error, "instrument-card Poke authoritative session reconciliation failed");
+                continue;
+            }
             let sessions = s.active_paper_sessions.lock().await.iter()
                 .map(|(owner_uid, paper)| (owner_uid.clone(), paper.clone()))
                 .collect::<Vec<_>>();
@@ -14333,6 +14337,37 @@ pub(crate) async fn restore_active_card_poke_sessions(s: &AppState) -> Result<us
     }
     Ok(count)
 }
+async fn reconcile_card_poke_session_cache(s: &AppState) -> Result<(), String> {
+    let mut cursor = s.paper_sessions.find(
+        doc! {"session_key":{"$regex":"^card:"},"owner_uid":{"$type":"string"}},
+        None,
+    ).await.map_err(|e| format!("instrument-card Poke reconciliation query failed: {e}"))?;
+    let mut authoritative = Vec::new();
+    while let Some(mut document) = cursor.try_next().await
+        .map_err(|e| format!("instrument-card Poke reconciliation cursor failed: {e}"))? {
+        let owner = document.get_str("owner_uid").map_err(|e| e.to_string())?.to_owned();
+        let session_key = document.get_str("session_key").map_err(|e| e.to_string())?.to_owned();
+        document.remove("_id"); document.remove("owner_uid"); document.remove("session_key");
+        let paper: PaperSession = mongodb::bson::from_document(document)
+            .map_err(|e| format!("instrument-card Poke reconciliation decode failed: {e}"))?;
+        let suffix = session_key.trim_start_matches("card:");
+        let mut parts = suffix.splitn(2, ':');
+        let venue = parts.next().unwrap_or_default();
+        let symbol = parts.next().unwrap_or_default();
+        authoritative.push((format!("{owner}|{venue}|{symbol}"), paper));
+    }
+    let mut sessions = s.card_poke_sessions.lock().await;
+    for (key, persisted) in authoritative {
+        let replace = match sessions.get(&key) {
+            None => true,
+            Some(current) => current.cycle_id_owned() != persisted.cycle_id_owned()
+                || !current.persisted_state_is_newer_than(&persisted),
+        };
+        if replace { sessions.insert(key, persisted); }
+    }
+    Ok(())
+}
+
 fn card_poke_response(session_id: &str, symbol: &str, venue: &str, paper: &PaperSession) -> serde_json::Value {
     let snapshot = paper.snapshot();
     serde_json::json!({
