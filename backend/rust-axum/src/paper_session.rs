@@ -294,6 +294,10 @@ struct PaperAccount {
     #[serde(default)] latest_adaptive_summary: Option<PokeAdaptiveDecisionSummary>,
     #[serde(default)] latest_adaptive_decision: Option<PokeAdaptiveDecisionReplay>,
     #[serde(default)] latest_adaptive_decision_ts_ms: Option<i64>,
+    // A timestamp alone is not an event identity: providers can emit distinct
+    // events with the same millisecond timestamp. Keep the exact source ID
+    // beside the compact replay so retries cannot borrow a sibling decision.
+    #[serde(default)] latest_adaptive_decision_event_id: Option<String>,
     #[serde(default)] last_adaptive_checkpoint_ts_ms: Option<i64>,
     #[serde(default)]
     last_adaptive_tick_event_time_ms: Option<i64>,
@@ -314,6 +318,7 @@ impl PaperAccount {
             adaptive_schema: None, adaptive_learner: None, adaptive_edge: None,
             adaptive_edge_history: Vec::new(), latest_adaptive_summary: None,
             latest_adaptive_decision: None, latest_adaptive_decision_ts_ms: None,
+            latest_adaptive_decision_event_id: None,
             last_adaptive_checkpoint_ts_ms: None, last_adaptive_tick_event_time_ms: None,
             last_adaptive_price: None,
         }
@@ -469,6 +474,7 @@ impl PaperAccount {
             temporal_confidence: decision.temporal.temporal_confidence,
         });
         self.latest_adaptive_decision_ts_ms = Some(tick.event_time_ms);
+        self.latest_adaptive_decision_event_id = Some(event.event_id.clone());
         self.last_adaptive_tick_event_time_ms = Some(tick.event_time_ms);
         if let Some(price) = price { self.last_adaptive_price = Some((event.ts_ms, price)); }
         Ok(Some(decision))
@@ -1007,7 +1013,9 @@ impl PaperSession {
         event: &MarketEvent,
     ) -> Option<crate::adaptive_mechanics::AdaptiveMechanicsDecision> {
         let account = self.accounts.get(&format!("{}::{}", event.venue, event.symbol))?;
-        if account.last_adaptive_tick_event_time_ms != Some(event.ts_ms) {
+        if account.last_adaptive_tick_event_time_ms != Some(event.ts_ms)
+            || account.latest_adaptive_decision_ts_ms != Some(event.ts_ms)
+            || account.latest_adaptive_decision_event_id.as_deref() != Some(event.event_id.as_str()) {
             return None;
         }
         account.latest_adaptive_decision.as_ref().filter(|decision| {
