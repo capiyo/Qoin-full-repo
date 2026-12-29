@@ -292,7 +292,7 @@ struct PaperAccount {
     #[serde(default)]
     adaptive_edge_history: Vec<crate::edge_lifecycle::EdgeLifecycleState>,
     #[serde(default)] latest_adaptive_summary: Option<PokeAdaptiveDecisionSummary>,
-    #[serde(default)] latest_adaptive_decision: Option<crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
+    #[serde(default)] latest_adaptive_decision: Option<PokeAdaptiveDecisionReplay>,
     #[serde(default)] latest_adaptive_decision_ts_ms: Option<i64>,
     #[serde(default)] last_adaptive_checkpoint_ts_ms: Option<i64>,
     #[serde(default)]
@@ -459,7 +459,7 @@ impl PaperAccount {
         self.adaptive_edge = Some(edge.clone());
         self.adaptive_edge_history.push(edge.clone());
         if self.adaptive_edge_history.len() > 128 { self.adaptive_edge_history.remove(0); }
-        self.latest_adaptive_decision = Some(decision.clone());
+        self.latest_adaptive_decision = Some(PokeAdaptiveDecisionReplay::from(&decision));
         self.latest_adaptive_summary = Some(PokeAdaptiveDecisionSummary {
             instrument_id: decision.instrument_id.clone(), venue_id: decision.venue_id.clone(), schema_fingerprint: decision.schema_fingerprint.clone(),
             action: decision.action.clone(), score: decision.score, edge_id: Some(edge.edge_id.clone()), edge_status: Some(edge.lifecycle_status.clone()),
@@ -801,6 +801,92 @@ impl PaperAccount {
     }
 }
 
+/// Compact, event-keyed replay payload for Poke. It keeps only fields
+/// required to reproduce the decision and paper execution after a retry;
+/// relationship matrices and other large diagnostic tensors stay in memory.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PokeAdaptiveDecisionReplay {
+    instrument_id: String,
+    venue_id: String,
+    schema_fingerprint: String,
+    feature_names: Vec<String>,
+    feature_values: Vec<Option<f64>>,
+    attended_features: Vec<f64>,
+    directional_contributions: Vec<f64>,
+    score: f64,
+    action: String,
+    reason: String,
+    warmup_complete: bool,
+    evidence_ready: bool,
+    directional_outcomes_matured: u64,
+    decision_eligible: bool,
+    decision_horizon_windows: u64,
+    edge_validity_horizon_windows: u64,
+    temporal_confidence: f64,
+}
+
+impl From<&crate::adaptive_mechanics::AdaptiveMechanicsDecision> for PokeAdaptiveDecisionReplay {
+    fn from(value: &crate::adaptive_mechanics::AdaptiveMechanicsDecision) -> Self {
+        Self {
+            instrument_id: value.instrument_id.clone(),
+            venue_id: value.venue_id.clone(),
+            schema_fingerprint: value.schema_fingerprint.clone(),
+            feature_names: value.feature_names.clone(),
+            feature_values: value.feature_values.clone(),
+            attended_features: value.attended_features.clone(),
+            directional_contributions: value.directional_contributions.clone(),
+            score: value.score,
+            action: value.action.clone(),
+            reason: value.reason.clone(),
+            warmup_complete: value.warmup_complete,
+            evidence_ready: value.evidence_readiness.ready,
+            directional_outcomes_matured: value.directional_outcomes_matured,
+            decision_eligible: value.temporal.decision_eligible,
+            decision_horizon_windows: value.temporal.decision_horizon_windows,
+            edge_validity_horizon_windows: value.temporal.edge_validity_horizon_windows,
+            temporal_confidence: value.temporal.temporal_confidence,
+        }
+    }
+}
+
+impl PokeAdaptiveDecisionReplay {
+    fn into_decision(self) -> crate::adaptive_mechanics::AdaptiveMechanicsDecision {
+        crate::adaptive_mechanics::AdaptiveMechanicsDecision {
+            instrument_id: self.instrument_id,
+            venue_id: self.venue_id,
+            schema_fingerprint: self.schema_fingerprint,
+            availability: vec![true; self.feature_names.len()],
+            coverage: 1.0,
+            feature_names: self.feature_names,
+            feature_values: self.feature_values,
+            attention: Vec::new(),
+            learned_relationships: Vec::new(),
+            attended_features: self.attended_features,
+            directional_contributions: self.directional_contributions,
+            directional_weights: Vec::new(),
+            directional_weight_observations: Vec::new(),
+            directional_outcomes_matured: self.directional_outcomes_matured,
+            learned_weighted_features: Vec::new(),
+            live_weighted_features: Vec::new(),
+            score: self.score,
+            action: self.action,
+            reason: self.reason,
+            warmup_complete: self.warmup_complete,
+            evidence_readiness: crate::adaptive_mechanics::EvidenceReadiness {
+                ready: self.evidence_ready,
+                ..Default::default()
+            },
+            temporal: crate::adaptive_mechanics::AdaptiveTemporalEstimate {
+                decision_eligible: self.decision_eligible,
+                decision_horizon_windows: self.decision_horizon_windows,
+                edge_validity_horizon_windows: self.edge_validity_horizon_windows,
+                temporal_confidence: self.temporal_confidence,
+                ..Default::default()
+            },
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PokeAdaptiveDecisionSummary {
     pub instrument_id: String,
@@ -924,10 +1010,10 @@ impl PaperSession {
         if account.last_adaptive_tick_event_time_ms != Some(event.ts_ms) {
             return None;
         }
-        account.latest_adaptive_decision.clone().filter(|decision| {
+        account.latest_adaptive_decision.as_ref().filter(|decision| {
             decision.instrument_id.eq_ignore_ascii_case(&event.symbol)
                 && decision.venue_id.eq_ignore_ascii_case(&event.venue)
-        })
+        }).map(PokeAdaptiveDecisionReplay::into_decision)
     }
 
     pub fn persisted_state_is_newer_than(&self, other: &Self) -> bool {
