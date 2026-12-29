@@ -9247,6 +9247,12 @@ pub(crate) async fn ingest(
                 }
             }
         }
+        if let Err(error) = process_card_poke_market_event(&s, &event, signal, &owned_worker_keys, &card_poke_adaptive_decisions).await {
+            tracing::error!(error=%error, venue=%event.venue, symbol=%event.symbol, "instrument-card Poke event checkpoint failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"instrument-card Poke event checkpoint failed","retryable":true,"checkpoint_persisted":checkpoint_persisted
+            })));
+        }
         for (owner_uid, cycle) in cycle_updates {
             if let Err(error) = persist_operating_cycle_observation(&s, &owner_uid, &cycle).await {
                 tracing::error!(error=%error,owner_uid=%owner_uid,
@@ -9338,12 +9344,6 @@ pub(crate) async fn ingest(
                     ),
                 }
             }
-        }
-        if let Err(error) = process_card_poke_market_event(&s, &event, signal, &owned_worker_keys, &card_poke_adaptive_decisions).await {
-            tracing::error!(error=%error, venue=%event.venue, symbol=%event.symbol, "instrument-card Poke event checkpoint failed");
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                "error":"instrument-card Poke event checkpoint failed","retryable":true,"checkpoint_persisted":checkpoint_persisted
-            })));
         }
     }
 
