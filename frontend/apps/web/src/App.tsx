@@ -415,6 +415,14 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
     void getQoinInstrumentPoke(pokeSymbol, pokeVenue).then((snapshot) => { if (active) setInstrumentPoke(snapshot); }).catch(() => undefined);
     return () => { active = false; };
   }, [item.demo, pokeSymbol, pokeVenue]);
+  useEffect(() => {
+    if (!instrumentPoke?.active || !pokeSymbol || !pokeVenue) return;
+    let active = true;
+    const refresh = () => { void getQoinInstrumentPoke(pokeSymbol, pokeVenue).then((snapshot) => { if (active) setInstrumentPoke(snapshot); }).catch(() => undefined); };
+    const interval = window.setInterval(refresh, 5000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, [instrumentPoke?.active, pokeSymbol, pokeVenue]);
+
   const runInstrumentPoke = async (action: "start" | "pause" | "resume" | "stop") => {
     if (instrumentPokeBusy || !pokeSymbol || !pokeVenue || item.demo) return;
     setInstrumentPokeBusy(true); setInstrumentPokeError("");
