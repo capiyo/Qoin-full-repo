@@ -7202,6 +7202,7 @@ pub(crate) async fn ingest(
                         for (session_key, staged) in &card_poke_staged_sessions {
                             if let Some(current) = sessions.get(session_key) {
                                 if current.cycle_id_owned() != staged.cycle_id_owned()
+                                    || current.is_paused() || !current.is_active()
                                     || current.persisted_state_is_newer_than(staged) { continue; }
                             }
                             sessions.insert(session_key.clone(), staged.clone());
@@ -14248,6 +14249,7 @@ async fn process_card_poke_market_event(
         let mut sessions = s.card_poke_sessions.lock().await;
         if let Some(current) = sessions.get(&key) {
             if current.cycle_id_owned() != paper.cycle_id_owned()
+                || current.is_paused() || !current.is_active()
                 || current.persisted_state_is_newer_than(&paper) { continue; }
         }
         sessions.insert(key, paper);
