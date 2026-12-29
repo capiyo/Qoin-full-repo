@@ -421,7 +421,12 @@ async fn reconcile_poke_session_cache(s: &AppState) -> Result<(), String> {
                     continue;
                 }
                 if let Some(old_cycle_id) = previous.cycle_id_owned() {
-                    if !same_generation || !paper.is_active() {
+                    // A pause is an authority change too. Without fencing the
+                    // old worker leases here, a different replica can keep
+                    // feeding Poke events after the authoritative session was
+                    // paused; ensure_poke_worker() returning false does not
+                    // stop an already-running local actor.
+                    if !same_generation || !paper.is_active() || paper.is_paused() {
                         stop_leases.push((owner_uid.clone(), old_cycle_id));
                     }
                 }
