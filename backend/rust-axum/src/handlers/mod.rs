@@ -6800,10 +6800,26 @@ pub(crate) async fn ingest(
         let cache_key = format!("{}:{}", event.venue, event.symbol);
         let cached_entry = s.adaptive_tick_cache.read().ok()
             .and_then(|cache| cache.get(&cache_key).cloned());
+        // The shared cache may already have claimed this event even though a
+        // previous request failed before Poke could durably stage its decision.
+        // Replay only that exact event for Poke owners whose session lacks it.
+        let poke_needs_adaptive_replay = {
+            let sessions = s.active_paper_sessions.lock().await;
+            sessions.iter().any(|(owner_uid, paper)| {
+                paper.instrument_worker_keys(owner_uid).iter().any(|key| {
+                    key.broker.eq_ignore_ascii_case(&event.venue)
+                        && key.instrument.eq_ignore_ascii_case(&event.symbol)
+                        && owned_worker_keys.contains(key)
+                }) && paper.adaptive_decision_for_event(&event).is_none()
+            })
+        };
         let skip_stale_tick = cached_entry.as_ref().is_some_and(|entry| {
-            event.ts_ms <= entry.checkpoint_updated_at_ms
+            (event.ts_ms <= entry.checkpoint_updated_at_ms
                 || event.ts_ms <= entry.last_tick_event_time_ms
-                || event.ts_ms < entry.cache_loaded_at_ms
+                || event.ts_ms < entry.cache_loaded_at_ms)
+                && !(poke_needs_adaptive_replay
+                    && event.ts_ms == entry.last_tick_event_time_ms
+                    && event.ts_ms > entry.checkpoint_updated_at_ms)
         });
         let cached = cached_entry.filter(|entry| {
             event.ts_ms >= entry.cache_loaded_at_ms
@@ -6938,9 +6954,11 @@ pub(crate) async fn ingest(
             // duplicate deliveries cannot both produce a tick preview.
             let tick_claimed = s.adaptive_tick_cache.write().ok()
                 .and_then(|mut cache| cache.get_mut(&cache_key).map(|current| {
-                    if event.ts_ms <= current.checkpoint_updated_at_ms
-                        || event.ts_ms <= current.last_tick_event_time_ms {
+                    if event.ts_ms <= current.checkpoint_updated_at_ms {
                         false
+                    } else if event.ts_ms <= current.last_tick_event_time_ms {
+                        poke_needs_adaptive_replay
+                            && event.ts_ms == current.last_tick_event_time_ms
                     } else {
                         current.last_tick_event_time_ms = event.ts_ms;
                         current.updated_at_ms = event.ts_ms;
