@@ -1159,7 +1159,7 @@ mod tests {
             instrument_id: instrument.into(), venue_id: venue.into(), schema_fingerprint: "test-schema".into(),
             feature_names: vec!["momentum".into()], feature_values: vec![Some(0.8)], availability: vec![true], coverage: 1.0,
             attention: vec![], learned_relationships: vec![], attended_features: vec![0.8],
-            directional_contributions: vec![], directional_weights: vec![],
+            directional_contributions: vec![0.9, -0.1], directional_weights: vec![],
             directional_weight_observations: vec![], directional_outcomes_matured: 12,
             learned_weighted_features: vec![], live_weighted_features: vec![],
             score: 0.9, action: action.into(), reason: "Poke-owned adaptive test decision".into(),
