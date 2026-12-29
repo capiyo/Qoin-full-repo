@@ -434,7 +434,10 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
         : action === "resume" ? await resumeQoinInstrumentPoke(pokeSymbol, pokeVenue)
         : await stopQoinInstrumentPoke(pokeSymbol, pokeVenue);
       setInstrumentPoke(snapshot);
-    } catch (error) { setInstrumentPokeError(error instanceof Error ? error.message : "Instrument Poke action failed."); }
+    } catch (error) {
+      setInstrumentPokeError(error instanceof Error ? error.message : "Instrument Poke action failed.");
+      void getQoinInstrumentPoke(pokeSymbol, pokeVenue).then(setInstrumentPoke).catch(() => undefined);
+    }
     finally { setInstrumentPokeBusy(false); }
   };
 
