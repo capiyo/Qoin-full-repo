@@ -725,8 +725,8 @@ impl BrokerAdapter for CTraderBrokerAdapter {
     async fn execution_reports(
         &self, owner_uid:&str, account_id:&str, broker_order_id:&str, from_ms:i64, to_ms:i64,
     )->Result<Vec<crate::broker_contract::BrokerExecutionReport>,ContractError>{
-        let account_numeric=account_id.parse::<u64>()
-            .map_err(|_|ContractError::InvalidAccount("cTrader account ID must be numeric".into()))?;
+        let account_numeric=account_id.parse::<i64>().ok().filter(|value|*value>0)
+            .ok_or_else(||ContractError::InvalidAccount("cTrader account ID must be a positive integer".into()))?;
         let order_numeric=broker_order_id.parse::<i64>()
             .ok().filter(|value|*value>0)
             .ok_or_else(||ContractError::InvalidOrder("cTrader broker order ID must be a positive integer".into()))?;
