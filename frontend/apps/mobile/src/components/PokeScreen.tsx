@@ -146,6 +146,9 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState("");
   const loaded = useRef(false);
+  // Ignore out-of-order polling responses so a delayed snapshot cannot undo
+  // a newer lifecycle transition or overwrite the current owner's state.
+  const refreshSequence = useRef(0);
   const authRequested = useRef(false);
   const requestAuth = useCallback(() => {
     if (authRequested.current) return;
@@ -154,11 +157,20 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
   }, [onAuthRequested]);
 
   const refresh = useCallback(async (hydrateForm: boolean) => {
-    const [nextCycle, nextPaper, nextHistory] = await Promise.all([
-      getQoinPokeConfig(),
-      getQoinPokeSession(),
-      getQoinPokeSessionHistory({ limit: 10 }),
-    ]);
+    const sequence = ++refreshSequence.current;
+    let result: [QoinOperatingCycleSnapshot, QoinPaperSessionSnapshot, PokeHistory];
+    try {
+      result = await Promise.all([
+        getQoinPokeConfig(),
+        getQoinPokeSession(),
+        getQoinPokeSessionHistory({ limit: 10 }),
+      ]);
+    } catch (error) {
+      if (sequence !== refreshSequence.current) return false;
+      throw error;
+    }
+    if (sequence !== refreshSequence.current) return false;
+    const [nextCycle, nextPaper, nextHistory] = result;
     setCycle(nextCycle);
     setPaper(nextPaper);
     setHistory(nextHistory);
@@ -179,6 +191,7 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
       setSelectedIndex(0);
       loaded.current = true;
     }
+    return true;
   }, [initialInstrument?.symbol, initialInstrument?.venue, initialInstrument?.quote_currency]);
 
   useEffect(() => {
@@ -202,7 +215,11 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
     };
     void load(true);
     const timer = setInterval(() => { if (active) void load(false); }, 5000);
-    return () => { active = false; clearInterval(timer); };
+    return () => {
+      active = false;
+      refreshSequence.current += 1;
+      clearInterval(timer);
+    };
   }, [refresh, requestAuth]);
 
   const paused = Boolean(cycle?.paused);
