@@ -1705,6 +1705,18 @@ mod tests {
         assert_eq!(evidence.available_at_ms, book.ts_ms);
         assert!(evidence.gross_directional_move_bps > 100.0);
         assert_eq!(learner.directional_weight_observations, vec![1]);
+
+        // The matured sample and its directional-weight observation are part
+        // of the owner-scoped durable account checkpoint, not transient UI data.
+        let restored: PaperSession =
+            serde_json::from_slice(&serde_json::to_vec(&session).unwrap()).unwrap();
+        let restored_learner = restored.accounts["venue-a::BTCUSDT"]
+            .adaptive_learner.as_ref().unwrap();
+        assert_eq!(restored_learner.directional_outcomes_matured, 1);
+        assert!(restored_learner.pending_directional_outcomes.is_empty());
+        assert_eq!(restored_learner.directional_weight_observations, vec![1]);
+        assert!(restored_learner.directional_outcome_evidence.iter()
+            .any(|sample| sample.decision_id == "poke-book-outcome-decision"));
     }
 
     #[test]
