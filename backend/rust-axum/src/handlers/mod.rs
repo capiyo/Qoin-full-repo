@@ -6409,11 +6409,9 @@ pub(crate) async fn ingest(
     let mut owned_worker_keys = Vec::new();
     let mut completed_worker_keys = Vec::new();
     for worker_key in &active_worker_keys {
-        if worker_key.account.starts_with("poke:")
-            && !s.instrument_workers.owns_worker_lease(worker_key).await
-        {
-            continue;
-        }
+        // feed_poke_provider_event performs the authoritative session + lease
+        // check itself. Avoid querying the same durable authority twice for
+        // every market event and every active Poke instrument.
         let activity = if worker_key.account.starts_with("poke:") {
             s.instrument_workers.feed_poke_provider_event(worker_key, event.clone()).await
         } else {
