@@ -3451,6 +3451,9 @@ pub(crate) async fn process_live_timing_exit_associations(
                                     "updated_at_ms": checked_at_ms,
                                     "next_attempt_after_ms": checked_at_ms.saturating_add(5_000),
                                     "reconciliation": "prior_close_settled_residual_position_confirmed",
+                                }, "$unset": {
+                                    "dispatch_lease_expires_at_ms": "",
+                                    "dispatch_claimed_at_ms": "",
                                 }},
                                 None,
                             ).await.map_err(|error| format!("Live timing residual close reservation failed: {error}"))?;
@@ -3493,6 +3496,9 @@ pub(crate) async fn process_live_timing_exit_associations(
                                                     "last_terminal_order_status": order_status,
                                                     "updated_at_ms": checked_at_ms,
                                                     "next_attempt_after_ms": checked_at_ms.saturating_add(5_000),
+                                                }, "$unset": {
+                                                    "dispatch_lease_expires_at_ms": "",
+                                                    "dispatch_claimed_at_ms": "",
                                                 }},
                                                 None,
                                             ).await.map_err(|error| format!("Live timing exit retry reservation failed: {error}"))?;
