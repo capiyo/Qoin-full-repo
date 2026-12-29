@@ -4,7 +4,7 @@ use crate::{models::{AppState, MarketEvent}, paper_session::{PaperAccountConfig,
 use futures_util::TryStreamExt;
 use mongodb::bson::{doc, Document};
 use mongodb::options::UpdateOptions;
-use std::{collections::HashSet, time::Duration};
+use std::{collections::{BTreeMap, HashSet}, time::Duration};
 
 fn quote_currency(symbol: &str) -> String {
     for quote in ["USDT", "USDC", "BUSD", "USD", "EUR", "GBP", "BTC", "ETH"] {
@@ -192,6 +192,7 @@ pub(crate) async fn process_market_event(
     event: &MarketEvent,
     signal: &Signal,
     owned_worker_keys: &[crate::instrument_workers::InstrumentWorkerKey],
+    adaptive_decisions: &BTreeMap<String, crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
 ) -> Result<(), String> {
     let matching = {
         let sessions = s.scanner_paper_sessions.lock().await;
@@ -206,7 +207,8 @@ pub(crate) async fn process_market_event(
         }).collect::<Vec<_>>()
     };
     for (key, owner, mut paper) in matching {
-        let adaptive = paper.adaptive_decision_for_event(event);
+        let adaptive = adaptive_decisions.get(&key).cloned()
+            .or_else(|| paper.adaptive_decision_for_event(event));
         let Some((decision, trade)) = paper.process_event_with_adaptive_decision(
             event, signal, &s.signal_strategy_version, adaptive.as_ref(),
         ) else { continue; };
