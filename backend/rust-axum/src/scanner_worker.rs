@@ -18,7 +18,7 @@ async fn scanner_archive_timing_contract(
     owner_uid: &str,
     broker_id: &str,
     account_id: &str,
-    instrument_id: &str,
+    worker_instrument: &str,
     edge: Option<&Document>,
     stop_sizing_verified: bool,
     now_ms: i64,
@@ -46,14 +46,14 @@ async fn scanner_archive_timing_contract(
         "owner_uid": owner_uid,
         "broker_id": broker_id,
         "account_id": account_id,
-        "instrument_id": instrument_id,
+        "instrument_id": worker_instrument,
     };
     let leases = database.collection::<Document>("instrument_worker_leases");
     let lease = match leases.find_one(doc! {
         "owner_uid": owner_uid,
         "broker_id": broker_id,
         "account_id": account_id,
-        "instrument_id": instrument_id,
+        "instrument_id": worker_instrument,
         "session_active": true,
         "session_paused": false,
         "lease_expires_at_ms": { "$gt": now_ms },
@@ -2416,7 +2416,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         &owner_uid,
                         owner_evidence.get_str("broker_id").unwrap_or_default(),
                         owner_evidence.get_str("account_id").unwrap_or_default(),
-                        &instrument_id,
+                        candidate.get_str("native_symbol").unwrap_or_default(),
                         adaptive_edge_lifecycle.as_ref(),
                         owner_evidence.get_bool("protective_stop_sizing_verified").unwrap_or(false)
                             && owner_evidence.get_bool("portfolio_risk_approved").unwrap_or(false)
