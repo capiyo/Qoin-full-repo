@@ -2947,14 +2947,18 @@ pub(crate) async fn restore_active_live_position_timing_associations(state: &App
 }
 
 fn live_timing_close_operation_is_settled(operation: Option<&Document>) -> bool {
-    operation.is_some_and(|operation|
+    operation.is_some_and(|operation| {
+        let details = operation.get_document("execution_reconciliation").ok();
         operation.get_str("status").ok() == Some("settled")
             && operation.get_str("reconciliation_status").ok() == Some("settled")
             && operation.get_str("accounting_status").ok() == Some("settled")
-            && operation.get_document("execution_reconciliation").ok()
-                .and_then(|details| details.get_str("accounting_status").ok())
-                == Some("settled")
-    )
+            && details.is_some_and(|details|
+                details.get_str("accounting_status").ok() == Some("settled")
+                    && details.get_bool("position_converged").ok() == Some(true)
+                    && details.get_i64("fill_count").is_ok_and(|count| count > 0)
+                    && details.get_document("settlement").is_ok_and(|settlement| !settlement.is_empty())
+            )
+    })
 }
 
 fn live_timing_absent_position_can_complete(operation: Option<&Document>) -> bool {
@@ -13351,7 +13355,10 @@ mod confirmed_live_timing_association_tests {
         let settled = doc! {
             "status":"settled", "reconciliation_status":"settled",
             "accounting_status":"settled",
-            "execution_reconciliation":{"accounting_status":"settled"}
+            "execution_reconciliation":{
+                "accounting_status":"settled","position_converged":true,
+                "fill_count":1_i64,"settlement":{"settlement_id":"test-settlement"}
+            }
         };
         let rejected = doc! { "status":"rejected", "reconciliation_status":"provider_rejected" };
         let unresolved = doc! { "status":"incomplete", "accounting_status":"pending" };
@@ -13366,7 +13373,10 @@ mod confirmed_live_timing_association_tests {
         let settled = doc! {
             "status":"settled", "reconciliation_status":"settled",
             "accounting_status":"settled",
-            "execution_reconciliation":{"accounting_status":"settled"}
+            "execution_reconciliation":{
+                "accounting_status":"settled","position_converged":true,
+                "fill_count":1_i64,"settlement":{"settlement_id":"test-settlement"}
+            }
         };
         let unresolved = doc! {
             "status":"incomplete", "reconciliation_status":"accounting_pending",
@@ -13394,12 +13404,38 @@ mod confirmed_live_timing_association_tests {
         let settled = doc! {
             "status":"settled", "reconciliation_status":"settled",
             "accounting_status":"settled",
-            "execution_reconciliation":{"accounting_status":"settled"}
+            "execution_reconciliation":{
+                "accounting_status":"settled","position_converged":true,
+                "fill_count":1_i64,"settlement":{"settlement_id":"test-settlement"}
+            }
         };
         assert!(!live_timing_close_operation_is_settled(None));
         assert!(!live_timing_close_operation_is_settled(Some(&pending)));
         assert!(!live_timing_close_operation_is_settled(Some(&provider_absent_only)));
         assert!(live_timing_close_operation_is_settled(Some(&settled)));
+        let missing_fill_evidence = doc! {
+            "status":"settled","reconciliation_status":"settled","accounting_status":"settled",
+            "execution_reconciliation":{
+                "accounting_status":"settled","position_converged":true,
+                "fill_count":0_i64,"settlement":{"settlement_id":"test"}
+            }
+        };
+        let missing_settlement_ledger = doc! {
+            "status":"settled","reconciliation_status":"settled","accounting_status":"settled",
+            "execution_reconciliation":{
+                "accounting_status":"settled","position_converged":true,"fill_count":1_i64
+            }
+        };
+        let unverified_position = doc! {
+            "status":"settled","reconciliation_status":"settled","accounting_status":"settled",
+            "execution_reconciliation":{
+                "accounting_status":"settled","position_converged":false,
+                "fill_count":1_i64,"settlement":{"settlement_id":"test"}
+            }
+        };
+        assert!(!live_timing_close_operation_is_settled(Some(&missing_fill_evidence)));
+        assert!(!live_timing_close_operation_is_settled(Some(&missing_settlement_ledger)));
+        assert!(!live_timing_close_operation_is_settled(Some(&unverified_position)));
     }
 
     #[test]
@@ -13436,7 +13472,10 @@ mod confirmed_live_timing_association_tests {
         let settled = doc! {
             "status":"settled", "reconciliation_status":"settled",
             "accounting_status":"settled",
-            "execution_reconciliation":{"accounting_status":"settled"}
+            "execution_reconciliation":{
+                "accounting_status":"settled","position_converged":true,
+                "fill_count":1_i64,"settlement":{"settlement_id":"test-settlement"}
+            }
         };
         assert!(!live_timing_prior_close_blocks_new_dispatch(None));
         assert!(live_timing_prior_close_blocks_new_dispatch(Some(&pending)));
