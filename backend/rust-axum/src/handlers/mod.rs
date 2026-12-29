@@ -6916,6 +6916,7 @@ pub(crate) async fn ingest(
     let mut card_poke_adaptive_decisions: BTreeMap<String, crate::adaptive_mechanics::AdaptiveMechanicsDecision> = BTreeMap::new();
     let mut card_poke_adaptive_checkpoints: Vec<(String, String, PaperSession)> = Vec::new();
     let mut card_poke_staged_sessions: BTreeMap<String, PaperSession> = BTreeMap::new();
+    let mut card_poke_event_error: Option<String> = None;
     // Stage Poke learner mutations off-cache until the corresponding account
     // event and its idempotent history records are durable in MongoDB.
     let mut poke_staged_sessions: BTreeMap<String, PaperSession> = BTreeMap::new();
@@ -9249,9 +9250,7 @@ pub(crate) async fn ingest(
         }
         if let Err(error) = process_card_poke_market_event(&s, &event, signal, &owned_worker_keys, &card_poke_adaptive_decisions).await {
             tracing::error!(error=%error, venue=%event.venue, symbol=%event.symbol, "instrument-card Poke event checkpoint failed");
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                "error":"instrument-card Poke event checkpoint failed","retryable":true,"checkpoint_persisted":checkpoint_persisted
-            })));
+            card_poke_event_error = Some(error);
         }
         for (owner_uid, cycle) in cycle_updates {
             if let Err(error) = persist_operating_cycle_observation(&s, &owner_uid, &cycle).await {
@@ -9361,6 +9360,14 @@ pub(crate) async fn ingest(
             }
             sessions.insert(owner_uid, staged);
         }
+    }
+
+    if card_poke_event_error.is_some() {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"instrument-card Poke event checkpoint failed",
+            "retryable":true,
+            "checkpoint_persisted":checkpoint_persisted
+        })));
     }
 
     decision_json = state_paced_live_decision_payload(decision_json);
