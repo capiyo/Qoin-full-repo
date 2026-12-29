@@ -1040,16 +1040,40 @@ pub(crate) async fn persist_poke_adaptive_checkpoint(
             fields.insert(format!("accounts.{account_key}.{field}"), value.clone());
         }
     }
+    let tick_path = format!("accounts.{account_key}.last_adaptive_tick_event_time_ms");
+    let mut missing_tick = Document::new();
+    missing_tick.insert(tick_path.clone(), doc! {"$exists": false});
+    let mut older_tick = Document::new();
+    older_tick.insert(tick_path.clone(), doc! {"$lt": event.ts_ms});
+    let mut filter = doc! {"owner_uid": owner_uid, "session_key": "active",
+        "cycle_id": &cycle_id, "active": true, "paused": {"$ne": true}};
+    filter.insert("$or", mongodb::bson::Bson::Array(vec![
+        mongodb::bson::Bson::Document(missing_tick),
+        mongodb::bson::Bson::Document(older_tick),
+    ]));
     let result = s.paper_sessions.update_one(
-        doc! {"owner_uid": owner_uid, "session_key": "active",
-            "cycle_id": &cycle_id, "active": true, "paused": {"$ne": true}},
+        filter,
         doc! {"$set": fields},
         None,
     ).await.map_err(|error| format!("Poke adaptive checkpoint persistence failed: {error}"))?;
-    if result.matched_count != 1 {
-        return Err("Poke adaptive checkpoint was fenced by a stop, pause or replacement".to_owned());
+    if result.matched_count == 1 {
+        return Ok(());
     }
-    Ok(())
+    // Reconcile an ambiguous retry by exact source identity. A later learner
+    // checkpoint is never accepted as proof that this event was persisted.
+    let stored = s.paper_sessions.find_one(
+        doc! {"owner_uid": owner_uid, "session_key": "active", "cycle_id": &cycle_id},
+        None,
+    ).await.map_err(|error| format!("Poke adaptive checkpoint reconciliation failed: {error}"))?;
+    let already_applied = stored.as_ref()
+        .and_then(|document| document.get_document("accounts").ok())
+        .and_then(|accounts| accounts.get_document(&account_key).ok())
+        .is_some_and(|account| {
+            account.get_i64("last_adaptive_tick_event_time_ms").ok() == Some(event.ts_ms)
+                && account.get_str("latest_adaptive_decision_event_id").ok() == Some(event.event_id.as_str())
+        });
+    if already_applied { return Ok(()); }
+    Err("Poke adaptive checkpoint was fenced by a newer tick or revoked session authority".to_owned())
 }
 
 pub(crate) async fn archive_paper_session(
