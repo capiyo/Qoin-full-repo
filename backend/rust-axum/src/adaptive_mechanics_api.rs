@@ -510,8 +510,20 @@ pub(super) async fn observe(
             if let Ok(state_document) = document.get_document("hierarchy_state") {
                 let bytes = mongodb::bson::to_vec(state_document)
                     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-                HierarchicalVectorLearner::restore(hierarchy_schema, &bytes)
-                    .map_err(|_| StatusCode::CONFLICT)?
+                match HierarchicalVectorLearner::restore(hierarchy_schema, &bytes) {
+                    Ok(state) => state,
+                    Err(_) => {
+                        let previous_schema_document = document.get_document("hierarchy_schema")
+                            .map_err(|_| StatusCode::CONFLICT)?.clone();
+                        let previous_schema = mongodb::bson::from_document::<HierarchicalVectorSchema>(
+                            previous_schema_document,
+                        ).map_err(|_| StatusCode::CONFLICT)?;
+                        let previous_state = HierarchicalVectorLearner::restore(&previous_schema, &bytes)
+                            .map_err(|_| StatusCode::CONFLICT)?;
+                        previous_state.migrate_to_schema(&previous_schema, hierarchy_schema)
+                            .map_err(|_| StatusCode::CONFLICT)?
+                    }
+                }
             } else {
                 HierarchicalVectorLearner::new(hierarchy_schema)
                     .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?
