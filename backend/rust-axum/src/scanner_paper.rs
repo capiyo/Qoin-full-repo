@@ -55,11 +55,20 @@ async fn reconcile(s: &AppState) -> Result<usize, String> {
     let now = chrono::Utc::now().timestamp_millis();
     let max_age = std::env::var("QOIN_GLOBAL_SCANNER_MAX_EVENT_AGE_MS").ok()
         .and_then(|v| v.parse::<i64>().ok()).unwrap_or(30_000).clamp(1_000, 3_600_000);
-    let mut cursor = s.database.collection::<Document>("global_market_scanners").find(
+    // AppHeader Poke is the authority that enables scanner-born paper trading.
+    // Discovery can run independently, but must not create simulated accounts until
+    // an authenticated owner has started the global Poke workflow.
+    let global_poke_active = s.active_paper_sessions.lock().await.values()
+        .any(|paper| paper.is_active());
+    let eligibility_filter = if global_poke_active {
         doc! {"node_type":"instrument_scanner","desired_state":"running","market_data_fresh":true,
             "last_event_ts_ms":{"$gte":now.saturating_sub(max_age),"$lte":now.saturating_add(5_000)},
-            "latest_signal_decision":{"$in":["BUY","SELL"]}},
-        None,
+            "latest_signal_decision":{"$in":["BUY","SELL"]}}
+    } else {
+        doc! {"node_type":"instrument_scanner","scanner_id":"__global_poke_not_active__"}
+    };
+    let mut cursor = s.database.collection::<Document>("global_market_scanners").find(
+        eligibility_filter, None,
     ).await.map_err(|e| format!("scanner paper eligibility query failed: {e}"))?;
     let mut eligible = HashSet::new();
     let mut created = 0usize;
