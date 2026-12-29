@@ -1079,6 +1079,13 @@ async fn persist_worker_state(
     if state.schema_version != 5 {
         return Err("unsupported worker checkpoint schema".to_owned());
     }
+    // The actor may have passed its command-boundary check just before a
+    // concurrent pause/stop. Re-read the owner-scoped durable authority at the
+    // persistence boundary as well; stale Poke state must never be checkpointed.
+    if key.account.starts_with("poke:")
+        && !poke_session_authority_is_active(database, key).await? {
+        return Err("Poke session authority was revoked before worker checkpoint".to_owned());
+    }
     if state.learned_weights.values().any(|weight| !weight.is_finite())
         || state.thresholds.values().any(|threshold| !threshold.is_finite()) {
         return Err("worker checkpoint contains non-finite learned values".to_owned());
@@ -1089,7 +1096,7 @@ async fn persist_worker_state(
         "account_id": &key.account, "instrument_id": &key.instrument,
         "lease_owner": lease_owner, "fencing_generation": fencing_generation,
         "lease_expires_at_ms": {"$gt": now_ms},
-        "session_active": {"$ne": false}};
+        "session_active": {"$ne": false}, "session_paused": {"$ne": true}};
     let renewed = database.collection::<Document>("instrument_worker_leases").update_one(
         lease_filter, doc! {"$set": {"heartbeat_at_ms": now_ms,
             "lease_expires_at_ms": now_ms.saturating_add(lease_duration_ms)}}, None,
