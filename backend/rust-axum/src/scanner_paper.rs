@@ -169,6 +169,12 @@ async fn reconcile(s: &AppState) -> Result<usize, String> {
         }
     }
     s.scanner_paper_sessions.lock().await.retain(|key, _| authoritative.contains(key));
+    let active_sessions = s.scanner_paper_sessions.lock().await.iter()
+        .map(|(key, paper)| (key.clone(), paper.clone())).collect::<Vec<_>>();
+    for (key, paper) in active_sessions {
+        let owner = key.split("|").next().unwrap_or_default();
+        crate::handlers::ensure_poke_worker_leases(s, owner, &paper).await?;
+    }
     Ok(created)
 }
 
