@@ -447,7 +447,7 @@ pub(super) async fn observe(
             filter = doc! { "_id": id };
         }
     }
-    let (mut relationships, expected_revision, is_new) = if let Some(document) = stored {
+    let (mut relationships, expected_revision, is_new) = if let Some(document) = stored.clone() {
         let state_document = document.get_document("relationship_state")
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
             .clone();
