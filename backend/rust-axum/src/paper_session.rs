@@ -2067,34 +2067,37 @@ mod tests {
         // says SELL. The simulated ledger must follow the owner-scoped Poke
         // decision, never the shared Live/baseline signal.
         let adaptive_sell = adaptive_decision("BTCUSDT", "venue-a", "sell");
-        session.process_event_with_adaptive_decision(
+        let (sell_record, _) = session.process_event_with_adaptive_decision(
             &event, &decision("buy"), "baseline-must-not-execute", Some(&adaptive_sell),
         ).unwrap();
+        assert_eq!(sell_record.action, "sell");
+        assert_eq!(sell_record.adaptive_decision.as_ref().unwrap().action, "sell");
         let snapshot = session.snapshot();
         let account = &snapshot.accounts[0];
         assert!(!account.has_open_position);
-        assert_eq!(account.latest_adaptive_decision.as_ref().unwrap().action, "sell");
         assert!(account.latest_order.is_none());
 
         let mut next_event = event(2_000, Some(99.9), Some(100.1));
         next_event.event_id = "poke-own-buy".into();
         let adaptive_buy = adaptive_decision("BTCUSDT", "venue-a", "buy");
-        session.process_event_with_adaptive_decision(
+        let (buy_record, _) = session.process_event_with_adaptive_decision(
             &next_event, &decision("wait"), "baseline-must-not-execute", Some(&adaptive_buy),
         ).unwrap();
+        assert_eq!(buy_record.action, "buy");
+        assert_eq!(buy_record.adaptive_decision.as_ref().unwrap().action, "buy");
         let snapshot = session.snapshot();
         let account = &snapshot.accounts[0];
         assert!(account.has_open_position);
-        assert_eq!(account.latest_adaptive_decision.as_ref().unwrap().action, "buy");
         assert_eq!(account.latest_order.as_ref().unwrap().status, "filled");
 
         // Even an otherwise executable baseline BUY is neutralized when the
         // Poke-owned decision is missing or cannot be independently replayed.
         let mut third_event = event(3_000, Some(99.9), Some(100.1));
         third_event.event_id = "poke-no-adaptive-decision".into();
-        session.process_event_with_adaptive_decision(
+        let (neutral_record, _) = session.process_event_with_adaptive_decision(
             &third_event, &decision("sell"), "baseline-must-not-execute", None,
         ).unwrap();
+        assert_eq!(neutral_record.action, "neutral");
         let snapshot = session.snapshot();
         let account = &snapshot.accounts[0];
         assert!(account.has_open_position);
