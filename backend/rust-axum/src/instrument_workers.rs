@@ -811,7 +811,19 @@ impl InstrumentWorkerSupervisor {
                 "cycle_id": cycle_id, "active": true, "paused": {"$ne": true}},
             None,
         ).await.map_err(|error| format!("Poke session authority lookup failed: {error}"))?;
-        Ok(session.is_some())
+        if session.is_none() {
+            return Ok(false);
+        }
+        // The operating-cycle document is an independent durable lifecycle
+        // fence. A pause can be committed there before the simulated ledger
+        // write finishes; checking both prevents another replica from feeding
+        // Poke events in that partial-commit window.
+        let cycle = database.collection::<Document>("operating_cycles").find_one(
+            doc! {"owner_uid": &key.owner, "cycle_id": "active",
+                "active": true, "paused": {"$ne": true}},
+            None,
+        ).await.map_err(|error| format!("Poke operating-cycle authority lookup failed: {error}"))?;
+        Ok(cycle.is_some())
     }
 
     pub async fn ensure_poke_worker(
@@ -912,6 +924,11 @@ impl InstrumentWorkerSupervisor {
     }
 
     pub async fn owns_worker_lease(&self, key: &InstrumentWorkerKey) -> bool {
+        if key.account.starts_with("poke:")
+            && !self.poke_session_is_active(key).await.unwrap_or(false)
+        {
+            return false;
+        }
         let identity = {
             let workers = self.workers.lock().await;
             let Some(worker) = workers.get(key) else { return false; };
