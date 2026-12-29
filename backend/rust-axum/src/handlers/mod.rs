@@ -2931,6 +2931,21 @@ fn live_timing_residual_retry_is_safe(operation: Option<&Document>, position_sti
     position_still_open && live_timing_close_operation_is_settled(operation)
 }
 
+fn live_timing_close_http_outcome(status: StatusCode) -> (&'static str, Option<&'static str>) {
+    if status == StatusCode::OK {
+        ("accepted_unconfirmed", None)
+    } else if status == StatusCode::NOT_FOUND {
+        // The close handler checks provider inventory before dispatch. A 404
+        // therefore means the position was already absent; it is not evidence
+        // that this timing instruction closed it.
+        ("completed", Some("closed_external"))
+    } else if status == StatusCode::CONFLICT || status.is_server_error() {
+        ("reconciliation_required", None)
+    } else {
+        ("rejected", None)
+    }
+}
+
 fn live_timing_exit_idempotency_key(
     owner: &str, broker: &str, account: &str, position_id: &str, edge_id: &str, retry: u64,
 ) -> String {
@@ -3641,15 +3656,7 @@ pub(crate) async fn process_live_timing_exit_associations(
         ).await;
         let http_status = response.status();
         let attempted_at_ms = chrono::Utc::now().timestamp_millis();
-        let next_status = if http_status == StatusCode::OK {
-            "accepted_unconfirmed"
-        } else if http_status == StatusCode::NOT_FOUND {
-            "completed"
-        } else if http_status == StatusCode::CONFLICT || http_status.is_server_error() {
-            "reconciliation_required"
-        } else {
-            "rejected"
-        };
+        let (next_status, terminal_lifecycle) = live_timing_close_http_outcome(http_status);
         instructions.update_one(
             instruction_filter.clone(),
             doc! { "$set": {
@@ -3660,13 +3667,22 @@ pub(crate) async fn process_live_timing_exit_associations(
             }},
             None,
         ).await.map_err(|error| format!("Live timing exit result persistence failed: {error}"))?;
-        if next_status == "completed" {
+        if let Some(lifecycle_status) = terminal_lifecycle {
+            instructions.update_one(
+                instruction_filter.clone(),
+                doc! { "$set": {
+                    "reconciliation": "provider_position_absent_before_close",
+                    "close_observation": "provider_position_absent_before_timing_dispatch",
+                }},
+                None,
+            ).await.map_err(|error| format!("Live timing absent-before-dispatch classification persistence failed: {error}"))?;
             associations.update_one(
                 doc! { "owner_uid": &owner, "broker_id": &broker, "account_id": &account,
                     "provider_position_id": &position_id, "lifecycle_status": "active" },
                 doc! { "$set": {
-                    "lifecycle_status": "closed_by_timing",
+                    "lifecycle_status": lifecycle_status,
                     "closed_at_ms": attempted_at_ms,
+                    "close_observation": "provider_position_absent_before_timing_dispatch",
                     "updated_at_ms": attempted_at_ms,
                 }},
                 None,
@@ -13206,6 +13222,26 @@ mod confirmed_live_timing_association_tests {
         assert!(!live_timing_close_operation_is_settled(Some(&pending)));
         assert!(!live_timing_close_operation_is_settled(Some(&provider_absent_only)));
         assert!(live_timing_close_operation_is_settled(Some(&settled)));
+    }
+
+    #[test]
+    fn missing_position_before_timing_dispatch_is_classified_as_external_close() {
+        assert_eq!(
+            live_timing_close_http_outcome(StatusCode::NOT_FOUND),
+            ("completed", Some("closed_external")),
+        );
+        assert_eq!(
+            live_timing_close_http_outcome(StatusCode::OK),
+            ("accepted_unconfirmed", None),
+        );
+        assert_eq!(
+            live_timing_close_http_outcome(StatusCode::CONFLICT),
+            ("reconciliation_required", None),
+        );
+        assert_eq!(
+            live_timing_close_http_outcome(StatusCode::BAD_REQUEST),
+            ("rejected", None),
+        );
     }
 
     #[test]
