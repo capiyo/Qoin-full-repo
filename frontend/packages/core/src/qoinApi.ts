@@ -2009,7 +2009,7 @@ export function pauseQoinPoke(): Promise<QoinOperatingCycleSnapshot> {
 export function resumeQoinPoke(): Promise<QoinOperatingCycleSnapshot> {
   return authenticatedQoinRequest("/api/v1/poke/resume", { method: "POST", body: JSON.stringify({}) });
 }
-export type QoinInstrumentPokeSnapshot = { session_id: string; symbol: string; venue: string; active: boolean; paused: boolean; cycle_id: string | null; account: QoinPaperAccountSnapshot | null; note: string };
+export type QoinInstrumentPokeSnapshot = { session_id: string | null; symbol: string; venue: string; active: boolean; paused: boolean; cycle_id: string | null; account: QoinPaperAccountSnapshot | null; note: string };
 export function getQoinInstrumentPoke(symbol: string, venue: string): Promise<QoinInstrumentPokeSnapshot> {
   const query = new URLSearchParams({ symbol, venue });
   return authenticatedQoinRequest("/api/v1/poke/instrument?" + query.toString());
