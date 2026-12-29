@@ -868,3 +868,26 @@ Evidence commit: `43fd207b90c75abd0ae35f1866d236b6ba2f9d92`. The provider quanti
 
 
 The immutable execution replay fingerprint now also has a regression assertion proving that adding/removing `provider_position_id` changes the fingerprint (`89eb89a75772be0e9fadb02ca2791c0ae3d97d43`). This is code-level test coverage, not a claim that the test has passed CI.
+
+
+## Native provider correlation and settled Live exit gate — 2026-12-28
+
+Provider fill association is fail-closed. `BrokerExecutionReport.provider_position_id` is copied only from an explicit provider-native identifier on the execution record; it is never inferred from symbol, order ID, client ID, deal ID, or side. Every relevant fill must carry the same ID and a fresh owner-authorized position inventory row must expose that exact ID.
+
+| Provider | Current evidence and association status |
+| --- | --- |
+| Exness | Deal execution has explicit `position_id`; association is supported only when all durable fills and fresh inventory agree. Missing IDs remain pending. |
+| Binance USD-M | User-trade history is authoritative; `positionId` is copied only if explicitly present. Position-risk inventory is symbol/position-side based. No symbol/side-derived identity; association remains pending without matching native evidence. |
+| Alpaca | Fill activity carries execution/order IDs, not a position ID. Order/position resources expose asset/symbol identity, not a fill-linked position ID. Adapter intentionally leaves `provider_position_id=None`; no asset/ticker/order mapping is promoted to a position ID. |
+| IG | Inventory exposes native `dealId`, but live order submission and authoritative execution history are not enabled. No association until a future fill-history path proves the exact deal ID. |
+| cTrader | Reconcile inventory exposes native `positionId`, but entry submission and authoritative execution history are not enabled. No association until a future fill-history path proves the exact position ID. |
+| Binance Spot | Spot balances are not position resources; no native position identity/inventory contract. Not eligible for Adaptive Timing position association. |
+| Binance COIN-M | Account authorization and live trading remain unsupported/research-only. Not eligible for Live association. |
+
+The Live timing supervisor now distinguishes provider inventory absence from financial completion. An absent position does not complete the instruction or close the association until the exact owner-scoped `broker_position_operations` record, reconciliation status, accounting status and embedded execution reconciliation all report `settled`. Otherwise it remains `reconciliation_required`.
+
+Before dispatching another close, the supervisor checks for another close operation on the exact owner/broker/account/provider-position identity. Any prior operation not terminally `settled` or `rejected` blocks dispatch. Initial and retry idempotency keys use deterministic SHA-256 over owner, broker, account, provider position, opening edge and retry ordinal, stable across processes and restart.
+
+The existing close reconciler remains responsible for provider order status, execution reports, provider quantity convergence, fill accounting and settlement ledgers. Position disappearance is not treated as a fill or settlement event. Quantity changes are provider observations until execution and settlement evidence reconcile them.
+
+Unit tests cover the settled-operation gate, provider absence with pending accounting, and deterministic idempotency key stability. The MongoDB identity/fencing/restart test remains ignored unless `QOIN_TEST_MONGODB_URI` points to a disposable database and has not been demonstrated passing. Simultaneous supervisor contention, full MongoDB lifecycle/settlement tests and live provider partial-close tests remain unverified. No full lifecycle completion claim is made until those integration tests pass. Implementation evidence: `755fb46b34acb066a2d75559c5649e5be49690a0`.
