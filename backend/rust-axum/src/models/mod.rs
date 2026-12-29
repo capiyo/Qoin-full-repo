@@ -152,6 +152,8 @@ pub(crate) struct AppState {
     pub(crate) investment_plans: Collection<Document>,
     pub(crate) active_cycles: Arc<Mutex<HashMap<String, OperatingCycle>>>,
     pub(crate) active_paper_sessions: Arc<Mutex<HashMap<String, PaperSession>>>,
+    /// Per-instrument card Poke ledgers, isolated by owner, canonical venue, and symbol.
+    pub(crate) card_poke_sessions: Arc<Mutex<HashMap<String, PaperSession>>>,
     pub(crate) instrument_workers: crate::instrument_workers::InstrumentWorkerSupervisor,
 }
 
