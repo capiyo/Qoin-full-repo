@@ -1997,6 +1997,68 @@ mod tests {
     }
 
     #[test]
+    fn complete_simulated_order_lifecycle_survives_restart_and_closes_position() {
+        let mut cfg = config();
+        cfg.notional_per_trade = 2.0;
+        let mut session = PaperSession::start("cycle-full-order-lifecycle".into(), &[cfg]).unwrap();
+
+        // Entry starts with constrained ask depth and is resumed from the
+        // serialized authoritative session before the remaining quantity fills.
+        let mut entry_first = event(1_000, Some(99.9), Some(100.1));
+        entry_first.ask_size = Some(0.01);
+        let (entry_partial, _) = session.process_event(&entry_first, &decision("buy"), "test-v1").unwrap();
+        let entry_order_id = entry_partial.order.as_ref().unwrap().order_id.clone();
+        assert_eq!(entry_partial.order.as_ref().unwrap().status, "partially_filled");
+        assert!(session.snapshot().accounts[0].has_open_position);
+
+        let encoded = serde_json::to_vec(&session).unwrap();
+        let mut restored: PaperSession = serde_json::from_slice(&encoded).unwrap();
+        let mut entry_final = event(2_000, Some(99.9), Some(100.1));
+        entry_final.ask_size = Some(0.02);
+        let (entry_filled, _) = restored.process_event(&entry_final, &decision("wait"), "test-v1").unwrap();
+        let entry_order = entry_filled.order.as_ref().unwrap();
+        assert_eq!(entry_order.order_id, entry_order_id);
+        assert_eq!(entry_order.status, "filled");
+        assert!(entry_order.filled_quantity.unwrap() > 0.0);
+        assert_eq!(entry_order.remaining_quantity, Some(0.0));
+
+        // Exit is also depth-limited. The first partial fill is checkpointed,
+        // then the same order identity is completed after another restart.
+        let mut exit_first = event(3_000, Some(101.0), Some(101.1));
+        exit_first.bid_size = Some(0.005);
+        let (exit_partial, partial_trade) = restored.process_event(&exit_first, &decision("sell"), "test-v1").unwrap();
+        let exit_order_id = exit_partial.order.as_ref().unwrap().order_id.clone();
+        assert_eq!(exit_partial.order.as_ref().unwrap().status, "partially_filled");
+        assert_eq!(partial_trade.unwrap().exit_reason, "partial_exit");
+
+        let encoded = serde_json::to_vec(&restored).unwrap();
+        let mut recovered: PaperSession = serde_json::from_slice(&encoded).unwrap();
+        let mut exit_final = event(4_000, Some(101.0), Some(101.1));
+        exit_final.bid_size = Some(1.0);
+        let (exit_filled, final_trade) = recovered.process_event(&exit_final, &decision("wait"), "test-v1").unwrap();
+        let exit_order = exit_filled.order.as_ref().unwrap();
+        assert_eq!(exit_order.order_id, exit_order_id);
+        assert_eq!(exit_order.status, "filled");
+        assert_eq!(exit_order.remaining_quantity, Some(0.0));
+        assert!(final_trade.is_some());
+
+        let snapshot = recovered.snapshot();
+        let account = &snapshot.accounts[0];
+        assert!(!account.has_open_position);
+        assert_eq!(account.entries, 1);
+        assert_eq!(account.exits, 1);
+        assert_eq!(account.wins + account.losses, 1);
+        assert_eq!(account.order_history.len(), 2);
+        assert!(account.order_history.iter().any(|order|
+            order.order_id == entry_order_id && order.status == "filled"));
+        assert!(account.order_history.iter().any(|order|
+            order.order_id == exit_order_id && order.status == "filled"));
+        assert!(account.fees_paid > 0.0);
+        assert!(account.realized_pnl.is_finite());
+        assert_eq!(snapshot.live_execution_enabled, false);
+    }
+
+    #[test]
     fn rejects_duplicate_and_overallocated_accounts() {
         assert!(PaperSession::start("cycle".into(), &[config(), config()]).is_err());
         let mut invalid = config(); invalid.notional_per_trade = 20_001.0;
