@@ -679,6 +679,10 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const loadedForUser = useRef<string | null>(null);
+  // Polls and lifecycle-triggered refreshes can overlap. Only the newest
+  // request may publish state, otherwise a slow old response can roll the UI
+  // back after a newer pause/resume/start operation has completed.
+  const refreshSequence = useRef(0);
   const locked = Boolean(cycle?.active || cycle?.paused);
   const form = accounts[selectedAccountIndex] ?? accounts[0] ?? createDefaultPokeAccount();
   const normalizedAccounts = useMemo(() => accounts.map(normalizePokeAccount), [accounts]);
@@ -699,23 +703,35 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
   }, []);
 
   const refresh = useCallback(async () => {
-    const [nextCycle, nextPaper, nextHistory] = await Promise.all([
-      getQoinPokeConfig(), getQoinPokeSession(), getQoinPokeSessionHistory({ limit: 10 }),
-    ]);
+    const sequence = ++refreshSequence.current;
+    let result: [QoinOperatingCycleSnapshot, QoinPaperSessionSnapshot, { decisions: Record<string, unknown>[]; trades: Record<string, unknown>[] }];
+    try {
+      result = await Promise.all([
+        getQoinPokeConfig(), getQoinPokeSession(), getQoinPokeSessionHistory({ limit: 10 }),
+      ]);
+    } catch (error) {
+      if (sequence !== refreshSequence.current) return false;
+      throw error;
+    }
+    if (sequence !== refreshSequence.current) return false;
+    const [nextCycle, nextPaper, nextHistory] = result;
     setCycle(nextCycle); setPaper(nextPaper); setPokeHistory(nextHistory);
     hydrate(nextCycle);
     loadedForUser.current = accountKey;
+    return true;
   }, [accountKey, hydrate]);
 
   useEffect(() => {
     if (!authenticated) return;
     let active = true;
     const load = async () => {
+      const sequence = ++refreshSequence.current;
       try {
-        const [nextCycle, nextPaper, nextHistory] = await Promise.all([
+        const result = await Promise.all([
           getQoinPokeConfig(), getQoinPokeSession(), getQoinPokeSessionHistory({ limit: 10 }),
         ]);
-        if (!active) return;
+        if (!active || sequence !== refreshSequence.current) return;
+        const [nextCycle, nextPaper, nextHistory] = result;
         setCycle(nextCycle); setPaper(nextPaper); setPokeHistory(nextHistory);
         if (loadedForUser.current !== accountKey) {
           hydrate(nextCycle);
@@ -723,12 +739,18 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
         }
         setStatus("");
       } catch (error) {
-        if (active) setStatus(error instanceof Error ? error.message : "Poke status unavailable.");
+        if (active && sequence === refreshSequence.current) {
+          setStatus(error instanceof Error ? error.message : "Poke status unavailable.");
+        }
       }
     };
     void load();
     const timer = window.setInterval(() => { void load(); }, 5000);
-    return () => { active = false; window.clearInterval(timer); };
+    return () => {
+      active = false;
+      refreshSequence.current += 1;
+      window.clearInterval(timer);
+    };
   }, [authenticated, accountKey, hydrate]);
 
   const updateAccount = <K extends keyof QoinPaperAccountConfig,>(key: K, value: QoinPaperAccountConfig[K]) => {
