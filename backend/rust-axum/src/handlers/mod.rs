@@ -453,12 +453,23 @@ async fn reconcile_poke_session_cache(s: &AppState) -> Result<(), String> {
 
     {
         for (owner_uid, cycle) in authoritative_cycles {
-            if let Some(previous) = local_cycles.get(&owner_uid) {
+            let after = cycle.snapshot();
+            let changed = if let Some(previous) = local_cycles.get(&owner_uid) {
                 let before = previous.snapshot();
-                let after = cycle.snapshot();
-                if before.started_at_ms == after.started_at_ms
-                    && before.active == after.active && before.paused == after.paused {
-                    continue;
+                before.started_at_ms != after.started_at_ms
+                    || before.active != after.active || before.paused != after.paused
+            } else {
+                true
+            };
+            if changed && (!after.active || after.paused) {
+                // The operating cycle is an independent authority record. It
+                // can be paused before the paper-session document is updated;
+                // fence actors immediately instead of waiting for the paper
+                // cache to reflect the same transition.
+                if let Some(paper) = local_papers.get(&owner_uid) {
+                    if let Some(cycle_id) = paper.cycle_id_owned() {
+                        stop_leases.push((owner_uid.clone(), cycle_id));
+                    }
                 }
             }
             local_cycles.insert(owner_uid, cycle);
