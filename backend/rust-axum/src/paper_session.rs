@@ -2074,7 +2074,7 @@ mod tests {
         let account = &snapshot.accounts[0];
         assert!(!account.has_open_position);
         assert_eq!(account.latest_adaptive_decision.as_ref().unwrap().action, "sell");
-        assert_eq!(account.latest_order, None);
+        assert!(account.latest_order.is_none());
 
         let mut next_event = event(2_000, Some(99.9), Some(100.1));
         next_event.event_id = "poke-own-buy".into();
