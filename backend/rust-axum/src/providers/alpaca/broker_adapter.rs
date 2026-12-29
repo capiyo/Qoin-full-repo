@@ -158,6 +158,15 @@ impl AlpacaBrokerAdapter {
         value.as_array().cloned().ok_or_else(|| ContractError::Broker("Alpaca open orders response was not an array".into()))
     }
 
+    fn native_position_asset_id_for_order(
+        order: &Value, expected_order_id: &str,
+    ) -> Result<String, ContractError> {
+        if Self::text(order, &["id"]).as_deref() != Some(expected_order_id) {
+            return Err(ContractError::Broker("Alpaca order lookup identity did not match requested execution order".into()));
+        }
+        Self::native_position_asset_id(order)
+    }
+
     fn native_position_asset_id(value: &Value) -> Result<String, ContractError> {
         Self::text(value, &["asset_id"])
             .filter(|id| !id.trim().is_empty() && id.len() <= 128)
@@ -676,10 +685,7 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
         let order = self.request(
             &session, Method::GET, &format!("/v2/orders/{broker_order_id}"), &[], None, false,
         ).await?;
-        if Self::text(&order, &["id"]).as_deref() != Some(broker_order_id) {
-            return Err(ContractError::Broker("Alpaca order lookup identity did not match requested execution order".into()));
-        }
-        let provider_position_id = Self::native_position_asset_id(&order)?;
+        let provider_position_id = Self::native_position_asset_id_for_order(&order, broker_order_id)?;
         let mut cumulative=Decimal::ZERO;
         let mut reports=Vec::with_capacity(matching.len());
         for activity in matching{
