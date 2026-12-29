@@ -532,11 +532,27 @@ pub(super) async fn observe(
         return Err(StatusCode::BAD_REQUEST);
     };
 
+    // Feed the same hierarchy snapshot into the existing adaptive decision learner.
+    // A missing feeder aggregate leaves the canonical mainstream observation untouched.
+    let mut effective_snapshot = request.snapshot.clone();
+    if let Some((_, _, hierarchy_snapshot)) = hierarchy_result.as_ref() {
+        for mainstream in &hierarchy_snapshot.mainstreams {
+            if let Some(observation) = effective_snapshot.variables.iter_mut()
+                .find(|observation| observation.key == mainstream.key)
+            {
+                if let Some(direction) = mainstream.directional_value {
+                    observation.value = Some(direction.clamp(-1.0, 1.0));
+                    observation.quality = mainstream.coverage.clamp(0.0, 1.0);
+                }
+            }
+        }
+    }
+
     let config = request.config.unwrap_or_default();
     let decision = evaluate_adaptive_snapshot(
         &schema,
         &relationships,
-        &request.snapshot,
+        &effective_snapshot,
         &config,
     ).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
 
@@ -575,7 +591,7 @@ pub(super) async fn observe(
             });
             relationships.record_directional_decision(
                 &schema,
-                &request.snapshot,
+                &effective_snapshot,
                 &decision,
                 &edge_id,
                 request.reference_price.unwrap_or_default(),
@@ -590,8 +606,8 @@ pub(super) async fn observe(
     };
 
     // Decision first, observation second: a window can never train its own signal.
-    if request.snapshot.variables.iter().any(|item| item.value.is_some() && item.quality > 0.0) {
-        relationships.observe_window(&schema, &request.snapshot)
+    if effective_snapshot.variables.iter().any(|item| item.value.is_some() && item.quality > 0.0) {
+        relationships.observe_window(&schema, &effective_snapshot)
             .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
     }
 
