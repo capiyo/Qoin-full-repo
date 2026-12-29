@@ -14296,7 +14296,7 @@ async fn persist_card_poke_event_session(
 
 pub(crate) async fn restore_active_card_poke_sessions(s: &AppState) -> Result<usize, String> {
     let mut cursor = s.paper_sessions.find(
-        doc! {"session_key":{"$regex":"^card:"},"owner_uid":{"$type":"string"}},
+        doc! {"session_key":{"$regex":"^card:"},"active":true,"owner_uid":{"$type":"string"}},
         None,
     ).await.map_err(|e| format!("instrument Poke recovery query failed: {e}"))?;
     let mut restored = Vec::new();
@@ -14334,7 +14334,7 @@ pub(crate) async fn restore_active_card_poke_sessions(s: &AppState) -> Result<us
 }
 async fn reconcile_card_poke_session_cache(s: &AppState) -> Result<(), String> {
     let mut cursor = s.paper_sessions.find(
-        doc! {"session_key":{"$regex":"^card:"},"owner_uid":{"$type":"string"}},
+        doc! {"session_key":{"$regex":"^card:"},"active":true,"owner_uid":{"$type":"string"}},
         None,
     ).await.map_err(|e| format!("instrument-card Poke reconciliation query failed: {e}"))?;
     let mut authoritative = Vec::new();
@@ -14394,7 +14394,11 @@ pub(crate) async fn get_instrument_poke(
             Ok(value)=>value,Err(error)=>{tracing::error!(%error,"instrument Poke state decode failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"instrument Poke state invalid"}))); }
         }
     } else { PaperSession::default() };
-    s.card_poke_sessions.lock().await.insert(key.clone(),paper.clone());
+    {
+        let mut sessions = s.card_poke_sessions.lock().await;
+        if paper.is_active() || paper.is_paused() { sessions.insert(key.clone(), paper.clone()); }
+        else { sessions.remove(&key); }
+    }
     (StatusCode::OK,Json(card_poke_response(&key,&symbol,&venue,&paper)))
 }
 pub(crate) async fn start_instrument_poke(
@@ -14445,7 +14449,7 @@ pub(crate) async fn start_instrument_poke(
     if let Err(error)=ensure_poke_worker_leases(&s,&owner,&paper).await {
         let mut stopped=paper.clone();stopped.stop();
         let _=persist_card_poke_session(&s,&owner,&session_key,&stopped,false).await;
-        s.card_poke_sessions.lock().await.insert(key.clone(),stopped);
+        s.card_poke_sessions.lock().await.remove(&key);
         tracing::error!(%error,"instrument Poke worker leases unavailable");
         return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"instrument Poke workers could not be leased"})));
     }
@@ -14485,7 +14489,11 @@ async fn control_instrument_poke(
         tracing::error!(%error,"instrument Poke worker fencing failed");
         return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"instrument Poke workers could not be fenced"})));
     }
-    s.card_poke_sessions.lock().await.insert(key.clone(),paper.clone());
+    {
+        let mut sessions = s.card_poke_sessions.lock().await;
+        if paper.is_active() || paper.is_paused() { sessions.insert(key.clone(), paper.clone()); }
+        else { sessions.remove(&key); }
+    }
     (StatusCode::OK,Json(card_poke_response(&key,&symbol,&venue,&paper)))
 }
 pub(crate) async fn pause_instrument_poke(State(s):State<AppState>,headers:HeaderMap,Json(request):Json<InstrumentPokeRequest>)->impl IntoResponse {
