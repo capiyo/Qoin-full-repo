@@ -350,6 +350,10 @@ jobs:
           test "$public_strategy_write_status" = "405"
           curl -fsS -X PUT http://127.0.0.1:8081/internal/strategy -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data-binary @/tmp/strategy-updated.json >/tmp/strategy-put.json
           jq -e '.status == "legacy_strategy_updated" and .legacy_only == true and .applies_to_active_vector_engine == false and .strategy.version == "edge-map-ci-smoke-v2" and .live_trading == false' /tmp/strategy-put.json
+          # Stop both Axum replicas so the restart assertion proves that
+          # durable Poke recovery does not depend on another surviving process.
+          kill "$AXUM_REPLICA_PID" 2>/dev/null || true
+          wait "$AXUM_REPLICA_PID" 2>/dev/null || true
           kill "$AXUM_PID"
           wait "$AXUM_PID" 2>/dev/null || true
           ./target/debug/qoin-flow-engine >/tmp/qoin-axum-restarted.log 2>&1 &
