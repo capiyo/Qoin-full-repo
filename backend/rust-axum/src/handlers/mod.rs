@@ -13593,6 +13593,82 @@ mod confirmed_live_timing_association_tests {
             .find_one(identity, None).await.unwrap().unwrap();
         assert_eq!(restored.get_i64("association_fencing_generation").unwrap(), 2);
         assert_eq!(restored.get_str("opening_edge_id").unwrap(), "edge-a");
+
+        // Two independent supervisor replicas contend for one dispatch lease.
+        // Only one can move the pending instruction into dispatching.
+        let instructions = database.collection::<Document>("live_timing_exit_instructions");
+        instructions.insert_one(doc! {
+            "_id":"owner-a|exness|account-a|provider-position-1|edge-a",
+            "owner_uid":"owner-a","broker_id":"exness","account_id":"account-a",
+            "provider_position_id":"provider-position-1","opening_edge_id":"edge-a",
+            "idempotency_key":"qoin-timing-exit-stable","status":"pending","attempts":0_i64
+        }, None).await.unwrap();
+        let claim_at = chrono::Utc::now().timestamp_millis();
+        let claim_tasks = (0..2).map(|replica| {
+            let collection = instructions.clone();
+            tokio::spawn(async move {
+                collection.update_one(
+                    doc! {
+                        "_id":"owner-a|exness|account-a|provider-position-1|edge-a",
+                        "status":"pending",
+                        "$or":[
+                            {"dispatch_lease_expires_at_ms":{"$lte":claim_at}},
+                            {"dispatch_lease_expires_at_ms":{"$exists":false}}
+                        ]
+                    },
+                    doc! { "$set":{
+                        "status":"dispatching",
+                        "dispatch_lease_owner":format!("replica-{replica}"),
+                        "dispatch_claimed_at_ms":claim_at,
+                        "dispatch_lease_expires_at_ms":claim_at + 30_000
+                    }, "$inc":{"attempts":1_i64} },
+                    None,
+                ).await.unwrap().matched_count
+            })
+        }).collect::<Vec<_>>();
+        let mut claim_winners = 0_u64;
+        for task in claim_tasks { claim_winners += task.await.unwrap(); }
+        assert_eq!(claim_winners,1,"only one replica may reserve a timing close dispatch");
+        assert!(instructions.insert_one(doc! {
+            "_id":"owner-a|exness|account-a|provider-position-1|edge-a",
+            "status":"pending"
+        }, None).await.is_err(),"duplicate timing exits must reuse the durable identity");
+
+        // Simulate a crashed replica: a successor can take over only after the
+        // persisted lease expires, preserving the same idempotency key.
+        let takeover_at = claim_at + 30_001;
+        let takeover = instructions.update_one(
+            doc! {
+                "_id":"owner-a|exness|account-a|provider-position-1|edge-a",
+                "status":"dispatching",
+                "dispatch_lease_expires_at_ms":{"$lte":takeover_at}
+            },
+            doc! { "$set":{
+                "dispatch_lease_owner":"replica-recovery",
+                "dispatch_claimed_at_ms":takeover_at,
+                "dispatch_lease_expires_at_ms":takeover_at + 30_000
+            }},
+            None,
+        ).await.unwrap();
+        assert_eq!(takeover.matched_count,1);
+        let after_restart = restarted_client.database(&database_name)
+            .collection::<Document>("live_timing_exit_instructions")
+            .find_one(doc!{"_id":"owner-a|exness|account-a|provider-position-1|edge-a"},None)
+            .await.unwrap().unwrap();
+        assert_eq!(after_restart.get_str("idempotency_key").unwrap(),"qoin-timing-exit-stable");
+        assert_eq!(after_restart.get_str("dispatch_lease_owner").unwrap(),"replica-recovery");
+
+        // The checkpoint fallback is callable with no worker actor/lease and
+        // no scanner state. Missing timing state fails closed for risk reduction.
+        let worker_supervisor = crate::instrument_workers::InstrumentWorkerSupervisor::new_with_database(
+            restarted_client.database(&database_name),
+        );
+        let worker_key = crate::instrument_workers::InstrumentWorkerKey {
+            owner:"owner-a".into(), broker:"exness".into(),
+            account:"account-a".into(), instrument:"EURUSD".into(),
+        };
+        assert!(worker_supervisor.timing_exit_required_from_checkpoint(&worker_key,60_000).await.unwrap());
+
         restarted_client.database(&database_name).drop(None).await.unwrap();
     }
 
