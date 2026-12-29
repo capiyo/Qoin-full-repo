@@ -4,7 +4,7 @@
 //! OAuth grant. Execution remains fail-closed.
 use crate::broker_contract::{
     AssetClass, BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities, BrokerOrderReceipt,
-    BrokerPositionSnapshot, BrokerQuote, ContractError, InstrumentSpec, NormalizedOrder, OrderSide,
+    BrokerPositionSnapshot, BrokerExecutionReport, BrokerQuote, ContractError, InstrumentSpec, NormalizedOrder, OrderSide,
 };
 use async_trait::async_trait;
 use mongodb::bson::doc;
@@ -45,6 +45,84 @@ fn ig_asset_class(instrument_type: &str) -> Option<AssetClass> {
         "COMMODITIES" => Some(AssetClass::Commodity),
         _ => None,
     }
+}
+
+fn ig_execution_report_from_confirmation(
+    account_id: &str,
+    deal_reference: &str,
+    payload: &serde_json::Value,
+    from_ms: i64,
+    to_ms: i64,
+) -> Result<Vec<BrokerExecutionReport>, ContractError> {
+    if account_id.trim().is_empty() || deal_reference.trim().is_empty()
+        || from_ms < 0 || to_ms < from_ms
+    {
+        return Err(ContractError::InvalidOrder("IG execution confirmation identity or time window is invalid".into()));
+    }
+    if payload.get("dealReference").and_then(serde_json::Value::as_str) != Some(deal_reference) {
+        return Err(ContractError::InvalidOrder("IG deal confirmation returned a different deal reference".into()));
+    }
+    if payload.get("dealStatus").and_then(serde_json::Value::as_str) == Some("REJECTED") {
+        return Ok(Vec::new());
+    }
+    if payload.get("dealStatus").and_then(serde_json::Value::as_str) != Some("ACCEPTED")
+        || payload.get("status").and_then(serde_json::Value::as_str) != Some("OPENED")
+    {
+        return Err(ContractError::Unsupported(
+            "IG confirmation is not one accepted OPENED deal; fill-to-position association remains pending".into()
+        ));
+    }
+    let deal_id = payload.get("dealId").and_then(serde_json::Value::as_str)
+        .filter(|value| !value.trim().is_empty() && value.len() <= 128)
+        .ok_or_else(|| ContractError::Unsupported("IG accepted confirmation omitted its native dealId; association remains pending".into()))?;
+    let direction = payload.get("direction").and_then(serde_json::Value::as_str)
+        .ok_or_else(|| ContractError::Broker("IG accepted deal confirmation omitted direction".into()))?;
+    let side = match direction {
+        "BUY" => OrderSide::Buy,
+        "SELL" => OrderSide::Sell,
+        _ => return Err(ContractError::Broker("IG accepted deal confirmation has an unknown direction".into())),
+    };
+    let epic = payload.get("epic").and_then(serde_json::Value::as_str)
+        .filter(|value| !value.trim().is_empty() && value.len() <= 30)
+        .ok_or_else(|| ContractError::Broker("IG accepted deal confirmation omitted its market epic".into()))?;
+    let quantity = IgBrokerAdapter::parse_price(payload.get("size"))
+        .filter(|value| *value > Decimal::ZERO)
+        .ok_or_else(|| ContractError::Broker("IG accepted deal confirmation omitted a positive executed size".into()))?;
+    let price = IgBrokerAdapter::parse_price(payload.get("level"))
+        .filter(|value| *value > Decimal::ZERO)
+        .ok_or_else(|| ContractError::Broker("IG accepted deal confirmation omitted a positive execution level".into()))?;
+    let event_time_ms = payload.get("date").and_then(serde_json::Value::as_str)
+        .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
+        .map(|value| value.timestamp_millis())
+        .filter(|value| *value > 0)
+        .ok_or_else(|| ContractError::Broker("IG accepted deal confirmation omitted a valid RFC3339 execution date".into()))?;
+    if event_time_ms < from_ms || event_time_ms > to_ms {
+        return Ok(Vec::new());
+    }
+    if let Some(affected) = payload.get("affectedDeals").and_then(serde_json::Value::as_array) {
+        if affected.len() != 1
+            || affected[0].get("dealId").and_then(serde_json::Value::as_str) != Some(deal_id)
+            || affected[0].get("status").and_then(serde_json::Value::as_str) != Some("OPENED")
+        {
+            return Err(ContractError::Unsupported(
+                "IG confirmation affects multiple or different deals; one-to-one opening position identity is not proven".into()
+            ));
+        }
+    }
+    Ok(vec![BrokerExecutionReport {
+        broker_id: "ig".into(),
+        account_id: account_id.into(),
+        broker_order_id: deal_reference.into(),
+        execution_id: deal_id.into(),
+        cumulative_quantity: quantity,
+        last_fill_quantity: quantity,
+        last_fill_price: price,
+        fee_amount: None,
+        fee_currency: None,
+        realized_pnl: None,
+        provider_position_id: Some(deal_id.into()),
+        event_time_ms,
+    }])
 }
 
 fn ig_verified_capabilities() -> BrokerCapabilities {
@@ -794,6 +872,18 @@ impl BrokerAdapter for IgBrokerAdapter {
             instrument_id:instrument_id.into(), bid, ask, observed_at_ms:timestamp })
     }
 
+    async fn execution_reports(
+        &self, owner_uid:&str, account_id:&str, broker_order_id:&str, from_ms:i64, to_ms:i64,
+    ) -> Result<Vec<BrokerExecutionReport>,ContractError> {
+        if broker_order_id.trim().is_empty() || broker_order_id.len() > 128 {
+            return Err(ContractError::InvalidOrder("IG deal reference is invalid".into()));
+        }
+        let payload = self.get_for_account(
+            owner_uid, account_id, &format!("/confirms/{broker_order_id}"), "1", &[],
+        ).await?;
+        ig_execution_report_from_confirmation(account_id, broker_order_id, &payload, from_ms, to_ms)
+    }
+
     async fn required_margin_account_currency(&self, _owner_uid:&str, _order:&NormalizedOrder, _reference_price:Decimal) -> Result<Decimal,ContractError> {
         Err(ContractError::Unsupported("IG margin calculation is not yet implemented".into()))
     }
@@ -805,6 +895,62 @@ impl BrokerAdapter for IgBrokerAdapter {
     }
     async fn cancel_order(&self, _owner_uid:&str, _account_id:&str, _broker_order_id:&str) -> Result<BrokerOrderReceipt,ContractError> {
         Err(ContractError::Unsupported("IG order cancellation is not yet implemented".into()))
+    }
+}
+
+#[cfg(test)]
+mod ig_native_execution_correlation_tests {
+    use super::*;
+
+    fn confirmation() -> serde_json::Value {
+        serde_json::json!({
+            "dealReference":"reference-1",
+            "dealId":"native-deal-1",
+            "dealStatus":"ACCEPTED",
+            "status":"OPENED",
+            "direction":"BUY",
+            "epic":"CS.D.EURUSD.CFD.IP",
+            "size":0.5,
+            "level":1.08,
+            "date":"2026-12-28T12:00:00Z",
+            "affectedDeals":[{"dealId":"native-deal-1","status":"OPENED"}]
+        })
+    }
+
+    #[test]
+    fn ig_confirmation_copies_native_deal_id_only_for_one_accepted_open() {
+        let report = ig_execution_report_from_confirmation(
+            "account-1", "reference-1", &confirmation(), 1_700_000_000_000, 1_800_000_000_000,
+        ).unwrap().pop().unwrap();
+        assert_eq!(report.provider_position_id.as_deref(), Some("native-deal-1"));
+        assert_eq!(report.execution_id, "native-deal-1");
+        assert_eq!(report.broker_order_id, "reference-1");
+        assert_eq!(report.last_fill_quantity, Decimal::new(5, 1));
+    }
+
+    #[test]
+    fn ig_confirmation_fails_closed_for_missing_identity_mismatch_and_multiple_affected_deals() {
+        let mut value = confirmation();
+        value.as_object_mut().unwrap().remove("dealId");
+        assert!(matches!(
+            ig_execution_report_from_confirmation("account-1","reference-1",&value,1,2),
+            Err(ContractError::Unsupported(_))
+        ));
+        let value = confirmation();
+        assert!(ig_execution_report_from_confirmation("account-1","other-reference",&value,1,2).is_err());
+        let mut value = confirmation();
+        value["affectedDeals"] = serde_json::json!([
+            {"dealId":"native-deal-1","status":"OPENED"},
+            {"dealId":"native-deal-2","status":"OPENED"}
+        ]);
+        assert!(matches!(
+            ig_execution_report_from_confirmation("account-1","reference-1",&value,1,2_000_000_000_000),
+            Err(ContractError::Unsupported(_))
+        ));
+        let mut value = confirmation();
+        value["dealStatus"] = serde_json::json!("REJECTED");
+        assert!(ig_execution_report_from_confirmation("account-1","reference-1",&value,1,2_000_000_000_000)
+            .unwrap().is_empty());
     }
 }
 
