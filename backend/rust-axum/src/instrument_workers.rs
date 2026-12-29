@@ -1401,18 +1401,18 @@ async fn poke_session_authority_is_active(
 }
 
 async fn worker_lease_is_current(
-    runtime: &crate::AppState,
+    database: &Database,
     key: &InstrumentWorkerKey,
     lease_owner: &str,
     fencing_generation: i64,
 ) -> bool {
     if key.account.starts_with("poke:")
-        && !poke_session_authority_is_active(&runtime.database, key).await.unwrap_or(false)
+        && !poke_session_authority_is_active(database, key).await.unwrap_or(false)
     {
         return false;
     }
     let now_ms = chrono::Utc::now().timestamp_millis();
-    runtime.database.collection::<Document>("instrument_worker_leases").find_one(
+    database.collection::<Document>("instrument_worker_leases").find_one(
         doc! {"owner_uid": &key.owner, "broker_id": &key.broker,
             "account_id": &key.account, "instrument_id": &key.instrument,
             "lease_owner": lease_owner, "fencing_generation": fencing_generation,
@@ -1488,7 +1488,7 @@ async fn run_worker(
                     })();
                     if let Ok((spec, quote, scanner_lease_owner)) = parsed {
                         let worker_lease_owned = worker_lease_is_current(
-                            runtime, &key, &lease_owner_for_checkpoint, fencing_generation,
+                            &runtime.database, &key, &lease_owner_for_checkpoint, fencing_generation,
                         ).await;
                         let lease_owned = worker_lease_owned && crate::scanner_hierarchy::account_instrument_child_lease_is_owned(
                             &runtime.database, &key.owner, &key.broker, &key.account, &key.instrument, &scanner_lease_owner,
@@ -1627,8 +1627,8 @@ async fn run_worker(
                 let _ = reply.send(result);
             }
             WorkerCommand::ProviderActivityEvent { event, reply } => {
-                if let Some(runtime) = runtime.as_ref() {
-                    if !worker_lease_is_current(runtime, &key, &lease_owner_for_checkpoint, fencing_generation).await {
+                if let Some(database) = database.as_ref() {
+                    if !worker_lease_is_current(database, &key, &lease_owner_for_checkpoint, fencing_generation).await {
                         let _ = reply.send(Err("instrument worker lease is no longer active".to_owned()));
                         break;
                     }
@@ -1769,10 +1769,10 @@ async fn run_worker(
                 // Eligibility is derived from this exact worker's matured,
                 // direction-specific edge evidence. Never accept caller-supplied
                 // scores/costs as a substitute for verified outcome records.
-                let lease_ok = if let Some(runtime) = runtime.as_ref() {
-                    worker_lease_is_current(runtime, &key, &lease_owner_for_checkpoint, fencing_generation).await
+                let lease_ok = if let Some(database) = database.as_ref() {
+                    worker_lease_is_current(database, &key, &lease_owner_for_checkpoint, fencing_generation).await
                 } else {
-                    database.is_none()
+                    true
                 };
                 let now_ms = chrono::Utc::now().timestamp_millis();
                 let heartbeat_ok = if state.open_trade.is_some() {
