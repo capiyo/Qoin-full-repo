@@ -2909,6 +2909,27 @@ pub(crate) async fn restore_active_live_position_timing_associations(state: &App
     Ok(restored)
 }
 
+fn live_timing_close_operation_is_settled(operation: Option<&Document>) -> bool {
+    operation.is_some_and(|operation|
+        operation.get_str("status").ok() == Some("settled")
+            && operation.get_str("reconciliation_status").ok() == Some("settled")
+            && operation.get_str("accounting_status").ok() == Some("settled")
+            && operation.get_document("execution_reconciliation").ok()
+                .and_then(|details| details.get_str("accounting_status").ok())
+                == Some("settled")
+    )
+}
+
+fn live_timing_exit_idempotency_key(
+    owner: &str, broker: &str, account: &str, position_id: &str, edge_id: &str, retry: u64,
+) -> String {
+    use sha2::Digest;
+    let identity = format!("{owner}|{broker}|{account}|{position_id}|{edge_id}|{retry}");
+    let digest = sha2::Sha256::digest(identity.as_bytes());
+    let digest_hex = digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+    format!("qoin-timing-exit-{}", &digest_hex[..40])
+}
+
 /// Poll broker-confirmed opening-edge associations and dispatch a durable,
 /// idempotent reduce-only close when the owning instrument worker requires
 /// timing risk reduction. Accepted closes remain unconfirmed until provider
@@ -3162,11 +3183,9 @@ pub(crate) async fn process_live_timing_exit_associations(
             if !required {
                 continue;
             }
-            use sha2::Digest;
-            let identity = format!("{owner}|{broker}|{account}|{position_id}|{edge_id}");
-            let digest = sha2::Sha256::digest(identity.as_bytes());
-            let digest_hex = digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
-            let idempotency_key = format!("qoin-timing-exit-{}", &digest_hex[..40]);
+            let idempotency_key = live_timing_exit_idempotency_key(
+                &owner, &broker, &account, &position_id, &edge_id, 0,
+            );
             instructions.update_one(
                 instruction_filter.clone(),
                 doc! { "$setOnInsert": {
@@ -3259,14 +3278,7 @@ pub(crate) async fn process_live_timing_exit_associations(
                         "account_id": &account, "position_id": &position_id,
                     }, None).await
                     .map_err(|error| format!("Live timing close settlement lookup failed: {error}"))?;
-                let settled = close_operation.as_ref().is_some_and(|operation|
-                    operation.get_str("status").ok() == Some("settled")
-                        && operation.get_str("reconciliation_status").ok() == Some("settled")
-                        && operation.get_str("accounting_status").ok() == Some("settled")
-                        && operation.get_document("execution_reconciliation").ok()
-                            .and_then(|details| details.get_str("accounting_status").ok())
-                            == Some("settled")
-                );
+                let settled = live_timing_close_operation_is_settled(close_operation.as_ref());
                 if !settled {
                     instructions.update_one(
                         instruction_filter,
@@ -3348,11 +3360,10 @@ pub(crate) async fn process_live_timing_exit_associations(
                                             == Some("provider_rejected");
                                         let attempts = instruction.get_i64("attempts").unwrap_or(1);
                                         if rejection_reconciled && attempts < 3 {
-                                            use sha2::Digest;
-                                            let identity = format!("{owner}|{broker}|{account}|{position_id}|{edge_id}|{}", attempts + 1);
-                                            let digest = sha2::Sha256::digest(identity.as_bytes());
-                                            let digest_hex = digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
-                                            let next_key = format!("qoin-timing-exit-{}", &digest_hex[..40]);
+                                            let next_key = live_timing_exit_idempotency_key(
+                                                &owner, &broker, &account, &position_id, &edge_id,
+                                                (attempts + 1) as u64,
+                                            );
                                             instructions.update_one(
                                                 instruction_filter,
                                                 doc! { "$set": {
@@ -13037,6 +13048,37 @@ mod confirmed_live_timing_association_tests {
         assert_eq!(exact_provider_position_id_for_reports(&[report(None, "f-1")]), None);
         assert_eq!(exact_provider_position_id_for_reports(&[]), None);
         assert_eq!(exact_provider_position_id_for_reports(&[report(Some(" "), "f-1")]), None);
+    }
+
+    #[test]
+    fn close_instruction_requires_execution_and_settlement_confirmation() {
+        let pending = doc! {
+            "status":"incomplete", "reconciliation_status":"accounting_pending",
+            "accounting_status":"pending",
+            "execution_reconciliation":{"accounting_status":"pending"}
+        };
+        let provider_absent_only = doc! {
+            "status":"incomplete", "reconciliation_status":"confirmed_closed",
+            "accounting_status":"pending",
+            "execution_reconciliation":{"accounting_status":"pending"}
+        };
+        let settled = doc! {
+            "status":"settled", "reconciliation_status":"settled",
+            "accounting_status":"settled",
+            "execution_reconciliation":{"accounting_status":"settled"}
+        };
+        assert!(!live_timing_close_operation_is_settled(None));
+        assert!(!live_timing_close_operation_is_settled(Some(&pending)));
+        assert!(!live_timing_close_operation_is_settled(Some(&provider_absent_only)));
+        assert!(live_timing_close_operation_is_settled(Some(&settled)));
+    }
+
+    #[test]
+    fn timing_exit_idempotency_is_stable_and_scoped_to_edge_and_retry() {
+        let first = live_timing_exit_idempotency_key("owner", "broker", "account", "position", "edge", 0);
+        assert_eq!(first, live_timing_exit_idempotency_key("owner", "broker", "account", "position", "edge", 0));
+        assert_ne!(first, live_timing_exit_idempotency_key("owner", "broker", "account", "position", "other-edge", 0));
+        assert_ne!(first, live_timing_exit_idempotency_key("owner", "broker", "account", "position", "edge", 1));
     }
 
     #[test]
