@@ -23,7 +23,7 @@ import {
   type QoinPaperSessionSnapshot,
 } from "@qoin/core";
 
-type Props = { onAuthRequested: () => void };
+type Props = { onAuthRequested: () => void; initialInstrument?: { symbol: string; venue: string; quote_currency?: string } };
 type PokeHistory = { decisions: Record<string, unknown>[]; trades: Record<string, unknown>[] };
 type FieldProps = {
   label: string;
@@ -132,7 +132,7 @@ function validAccount(account: QoinPaperAccountConfig): boolean {
     && (account.activity_threshold == null || (Number.isFinite(account.activity_threshold) && account.activity_threshold > 0));
 }
 
-export default function PokeScreen({ onAuthRequested }: Props) {
+export default function PokeScreen({ onAuthRequested, initialInstrument }: Props) {
   const [cycle, setCycle] = useState<QoinOperatingCycleSnapshot | null>(null);
   const [paper, setPaper] = useState<QoinPaperSessionSnapshot | null>(null);
   const [history, setHistory] = useState<PokeHistory | null>(null);
@@ -166,11 +166,19 @@ export default function PokeScreen({ onAuthRequested }: Props) {
       setEvaluation(String(nextCycle.config.weight_evaluation_minutes));
       setSessionMinutes(String(nextCycle.config.session_minutes));
       const savedAccounts = nextCycle.config.paper_accounts;
-      setForms(savedAccounts.length ? savedAccounts.map(saved => ({ ...initialAccount(), ...saved })) : [initialAccount()]);
+      const seed = initialInstrument ? {
+        ...initialAccount(),
+        symbol: initialInstrument.symbol.trim().toUpperCase(),
+        venue: initialInstrument.venue.trim().toLowerCase(),
+        quote_currency: (initialInstrument.quote_currency ?? "").trim().toUpperCase(),
+      } : initialAccount();
+      // Keep saved Poke account choices authoritative. Only seed the card's
+      // selected instrument when this owner has not configured Poke accounts.
+      setForms(savedAccounts.length ? savedAccounts.map(saved => ({ ...initialAccount(), ...saved })) : [seed]);
       setSelectedIndex(0);
       loaded.current = true;
     }
-  }, []);
+  }, [initialInstrument?.symbol, initialInstrument?.venue, initialInstrument?.quote_currency]);
 
   useEffect(() => {
     let active = true;
