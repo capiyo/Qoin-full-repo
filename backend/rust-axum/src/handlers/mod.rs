@@ -2931,7 +2931,10 @@ fn live_timing_residual_retry_is_safe(operation: Option<&Document>, position_sti
     position_still_open && live_timing_close_operation_is_settled(operation)
 }
 \nfn live_timing_close_operation_allows_fresh_retry(operation: Option<&Document>) -> bool {
-    operation.is_some_and(|operation|
+    // No ledger row means the close handler failed before durable reservation,
+    // so it could not have sent a provider request. A persisted operation is
+    // retryable only for states that prove no close remains in flight.
+    operation.is_none_or(|operation|
         matches!(
             operation.get_str("status").unwrap_or_default(),
             "accounting_snapshot_unavailable" | "rejected"
@@ -2948,10 +2951,12 @@ fn live_timing_close_http_outcome(status: StatusCode) -> (&'static str, Option<&
         // therefore means the position was already absent; it is not evidence
         // that this timing instruction closed it.
         ("completed", Some("closed_external"))
-    } else if status == StatusCode::CONFLICT || status.is_server_error() {
-        ("reconciliation_required", None)
     } else {
-        ("rejected", None)
+        // All other failures need reconciliation: some (for example auth or
+        // preflight failures) have no operation row, while a provider rejection
+        // has a durable no-fill row. The reconciliation path distinguishes them
+        // before rotating to another idempotency key.
+        ("reconciliation_required", None)
     }
 }
 
@@ -3450,9 +3455,46 @@ pub(crate) async fn process_live_timing_exit_associations(
                 }
                 let idempotency_key = instruction.get_str("idempotency_key").unwrap_or_default();
                 let operations = state.database.collection::<Document>("broker_position_operations");
-                if let Ok(Some(operation)) = operations.find_one(doc! {
+                let prior_operation = operations.find_one(doc! {
                     "owner_uid": &owner, "idempotency_key": idempotency_key,
-                }, None).await {
+                }, None).await;
+                if matches!(&prior_operation, Ok(None)) {
+                    if live_timing_close_operation_allows_fresh_retry(None) {
+                        let attempts = instruction.get_i64("attempts").unwrap_or(1);
+                        if attempts < 3 {
+                            let next_key = live_timing_exit_idempotency_key(
+                                &owner, &broker, &account, &position_id, &edge_id,
+                                (attempts + 1) as u64,
+                            );
+                            instructions.update_one(
+                                instruction_filter,
+                                doc! { "$set": {
+                                    "status": "pending",
+                                    "idempotency_key": next_key,
+                                    "updated_at_ms": checked_at_ms,
+                                    "next_attempt_after_ms": checked_at_ms.saturating_add(5_000),
+                                    "reconciliation": "no_close_operation_reserved_provider_request_not_sent",
+                                }, "$unset": {
+                                    "dispatch_lease_expires_at_ms": "",
+                                    "dispatch_claimed_at_ms": "",
+                                }},
+                                None,
+                            ).await.map_err(|error| format!("Live timing unreserved close retry persistence failed: {error}"))?;
+                        } else {
+                            instructions.update_one(
+                                instruction_filter,
+                                doc! { "$set": {
+                                    "status": "reconciliation_required",
+                                    "reconciliation": "maximum_unreserved_close_retries_reached",
+                                    "updated_at_ms": checked_at_ms,
+                                }},
+                                None,
+                            ).await.map_err(|error| format!("Live timing unreserved retry limit persistence failed: {error}"))?;
+                        }
+                    }
+                    continue;
+                }
+                if let Ok(Some(operation)) = prior_operation {
                     // These ledger states prove that no close remains in flight:
                     // accounting_snapshot_unavailable is recorded before dispatch,
                     // while rejected is a definitive no-fill rejection. Rotate the
@@ -13339,7 +13381,11 @@ mod confirmed_live_timing_association_tests {
         );
         assert_eq!(
             live_timing_close_http_outcome(StatusCode::BAD_REQUEST),
-            ("rejected", None),
+            ("reconciliation_required", None),
+        );
+        assert_eq!(
+            live_timing_close_http_outcome(StatusCode::FORBIDDEN),
+            ("reconciliation_required", None),
         );
     }
 
@@ -13356,7 +13402,7 @@ mod confirmed_live_timing_association_tests {
                 &doc! { "status": status }
             )));
         }
-        assert!(!live_timing_close_operation_allows_fresh_retry(None));
+        assert!(live_timing_close_operation_allows_fresh_retry(None));
     }
 
     #[test]
