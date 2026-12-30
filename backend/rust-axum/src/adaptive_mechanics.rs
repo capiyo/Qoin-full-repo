@@ -2145,6 +2145,20 @@ fn update_cross_variable_dependencies(
                             dependency.improvement_score = 0.0;
                         }
                     }
+                } else if dependency.active {
+                    // A candidate that can no longer produce a valid held-out
+                    // comparison (constant source or perfect baseline) is not
+                    // supported by current evidence and counts as a failed pass.
+                    dependency.failed_validation_passes =
+                        dependency.failed_validation_passes.saturating_add(1);
+                    dependency.last_validation_at_ms = Some(event_time_ms);
+                    if dependency.failed_validation_passes >= CROSS_VARIABLE_DEACTIVATION_FAILURES {
+                        dependency.active = false;
+                        dependency.signed_influence = 0.0;
+                        dependency.intercept = 0.0;
+                        dependency.normalized_weight = 0.0;
+                        dependency.improvement_score = 0.0;
+                    }
                 }
             }
         }
