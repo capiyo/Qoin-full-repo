@@ -545,20 +545,20 @@ pub async fn persist_position_close_settlement(
     summary.insert("_id", format!("{}|{}", identity.owner_uid, idempotency_key));
     summary.insert("owner_uid", &identity.owner_uid);
     summary.insert("idempotency_key", idempotency_key);
-    summary.insert("opening_account_mechanics_decision_id", identity.opening_account_mechanics_decision_id.clone());
-    summary.insert("opening_account_risk_plan_id", identity.opening_account_risk_plan_id.clone());
-    summary.insert("opening_schema_fingerprint", identity.opening_schema_fingerprint.clone());
-    summary.insert("opening_edge_id", identity.opening_edge_id.clone());
-    summary.insert("opening_edge_generation", identity.opening_edge_generation);
-    summary.insert("opening_session_generation", identity.opening_session_generation);
-    summary.insert("opening_worker_fencing_generation", identity.opening_worker_fencing_generation);
-    summary.insert("association_fencing_generation", identity.association_fencing_generation);
+    summary.insert("opening_account_mechanics_decision_id", identity.opening_account_mechanics_decision_id.as_ref().map(|value| mongodb::bson::Bson::String(value.clone())).unwrap_or(mongodb::bson::Bson::Null));
+    summary.insert("opening_account_risk_plan_id", identity.opening_account_risk_plan_id.as_ref().map(|value| mongodb::bson::Bson::String(value.clone())).unwrap_or(mongodb::bson::Bson::Null));
+    summary.insert("opening_schema_fingerprint", identity.opening_schema_fingerprint.as_ref().map(|value| mongodb::bson::Bson::String(value.clone())).unwrap_or(mongodb::bson::Bson::Null));
+    summary.insert("opening_edge_id", identity.opening_edge_id.as_ref().map(|value| mongodb::bson::Bson::String(value.clone())).unwrap_or(mongodb::bson::Bson::Null));
+    summary.insert("opening_edge_generation", identity.opening_edge_generation.map(mongodb::bson::Bson::Int64).unwrap_or(mongodb::bson::Bson::Null));
+    summary.insert("opening_session_generation", identity.opening_session_generation.map(mongodb::bson::Bson::Int64).unwrap_or(mongodb::bson::Bson::Null));
+    summary.insert("opening_worker_fencing_generation", identity.opening_worker_fencing_generation.map(mongodb::bson::Bson::Int64).unwrap_or(mongodb::bson::Bson::Null));
+    summary.insert("association_fencing_generation", identity.association_fencing_generation.map(mongodb::bson::Bson::Int64).unwrap_or(mongodb::bson::Bson::Null));
     summary.insert("record_type", "position_close_settlement");
     match settlement_collection.insert_one(summary.clone(), None).await {
         Ok(_) => Ok(()),
         Err(error) => {
             let existing = settlement_collection.find_one(doc! {
-                "owner_uid": owner_uid,
+                "owner_uid": &identity.owner_uid,
                 "idempotency_key": idempotency_key,
             }, None).await.map_err(|lookup| AccountingError::Persistence(lookup.to_string()))?;
             match existing {
