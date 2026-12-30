@@ -746,6 +746,11 @@ impl AdaptiveRelationshipState {
             || hierarchy.instrument_id != schema.instrument_id
             || hierarchy.venue_id != schema.venue_id
             || learner.schema_fingerprint != hierarchy.fingerprint
+            || learner.feeder_keys != hierarchy.mainstreams.iter()
+                .flat_map(|mainstream| mainstream.feeders.iter().map(|feeder| feeder.key.clone()))
+                .collect::<Vec<_>>()
+            || learner.mainstream_keys != hierarchy.mainstreams.iter()
+                .map(|mainstream| mainstream.key.clone()).collect::<Vec<_>>()
         {
             return Err("provider feeder learning state identity is invalid".into());
         }
