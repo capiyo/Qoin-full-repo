@@ -167,8 +167,9 @@ type HierarchyFeederView = {
   directional_value:number|null; quality:number; learned_influence:number; source:string;
   event_time_ms?:number; available_at_ms?:number;
 };
+type HierarchyMainstreamView = { key:string; normalized_value:number|null; directional_value:number|null; coverage:number; feeder_keys:string[] };
 type AdaptiveReplayDecision = QoinVectorDecision & {
-  hierarchy?:{normalized_snapshot?:{event_time_ms?:number;feeders:HierarchyFeederView[];layer_keys:string[];all_layer_relationships:number[][]}}|null;
+  hierarchy?:{normalized_snapshot?:{event_time_ms?:number;feeders:HierarchyFeederView[];mainstreams:HierarchyMainstreamView[];layer_keys:string[];all_layer_relationships:number[][]}}|null;
   feature_names?:string[];
   feature_values?:Array<number|null>;
   attention?:number[][];
@@ -365,15 +366,27 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     const base=buildMechanicsFrame(visibleDecision,mechanicsProfile);
     const adaptive=visibleDecision as AdaptiveReplayDecision|null;
     const positions=adaptive?.variable_positions??adaptive?.adaptive_v2?.variable_positions;
-    if(!positions)return base;
-    return {...base,vectors:base.vectors.map(vector=>{
+    const hierarchy=adaptive?.hierarchy?.normalized_snapshot;
+    const layerIndex=new Map((hierarchy?.layer_keys??[]).map((key,index)=>[key,index]));
+    const matrix=hierarchy?.all_layer_relationships??[];
+    const hierarchyWires:Array<{from:string;to:string;weight:number}>=[];
+    for(let left=0;left<(hierarchy?.mainstreams.length??0);left++){
+      for(let right=left+1;right<(hierarchy?.mainstreams.length??0);right++){
+        const a=hierarchy!.mainstreams[left],b=hierarchy!.mainstreams[right];
+        const ai=layerIndex.get("mainstream:"+a.key),bi=layerIndex.get("mainstream:"+b.key);
+        const weight=ai!=null&&bi!=null?matrix[ai]?.[bi]:undefined;
+        if(typeof weight==="number"&&Number.isFinite(weight))hierarchyWires.push({from:a.key,to:b.key,weight});
+      }
+    }
+    const positioned=positions?{...base,vectors:base.vectors.map(vector=>{
       const position=positions[vector.name];
       if(!position||!Number.isFinite(position.x)||!Number.isFinite(position.y))return vector;
       const origin={x:Math.max(0,Math.min(1,position.x)),y:Math.max(0,Math.min(1,position.y))};
       const length=vector.magnitude==null?0:Math.max(0,Math.min(1,Math.abs(vector.magnitude)))*0.18;
       const end=vector.direction==null?origin:{x:origin.x+Math.cos(vector.direction)*length,y:origin.y+Math.sin(vector.direction)*length};
       return {...vector,origin,end};
-    })};
+    })}:base;
+    return hierarchyWires.length?{...positioned,wires:hierarchyWires}:positioned;
   },[visibleDecision,mechanicsProfile]);
   const displayFrame=useMemo(()=>getMechanicsMotionFrame(motion.current,clock()),[frameTick,frame]);
   const selected=selection.selectedId?frame.vectors.find(v=>v.name===selection.selectedId)??null:null;
