@@ -4436,6 +4436,19 @@ mod causal_dependency_promotion_tests {
         let checkpoint = learner.serialize_checkpoint().unwrap();
         let restored = AdaptiveRelationshipState::restore_checkpoint(&schema, &checkpoint).unwrap();
         assert_eq!(restored, learner);
+
+        let mut legacy_v1: serde_json::Value = serde_json::from_slice(&checkpoint).unwrap();
+        legacy_v1["variable_registry_version"] = serde_json::json!(1);
+        if let Some(dependencies) = legacy_v1["cross_variable_dependencies"].as_array_mut() {
+            for dependency in dependencies {
+                dependency.as_object_mut().unwrap().remove("intercept");
+            }
+        }
+        let migrated_v1 = AdaptiveRelationshipState::restore_checkpoint(
+            &schema, &serde_json::to_vec(&legacy_v1).unwrap(),
+        ).unwrap();
+        assert_eq!(migrated_v1.variable_registry_version, ADAPTIVE_VARIABLE_REGISTRY_VERSION);
+
         let next_index = 40;
         let next_target = (39.0 * 0.37).sin() * 0.8;
         let next = window(&schema, next_index, next_target);
