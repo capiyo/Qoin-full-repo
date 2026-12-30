@@ -2273,8 +2273,23 @@ export type QoinTradingSession = {
   last_error?: string | null;
 };
 
+export type QoinLiveAccountExecutionSession = {
+  owner_uid: string;
+  broker_id: string;
+  account_id: string;
+  instrument_id: string;
+  session_state: "active" | "paused" | "stopped" | "emergency_stopped" | string;
+  session_generation?: number;
+  last_account_decision_id?: string;
+  edge_id?: string;
+  schema_fingerprint?: string;
+  last_seen_at_ms?: number;
+  updated_at_ms?: number;
+};
+
 export type QoinTradingSessionsResponse = {
   items: QoinTradingSession[];
+  account_sessions?: QoinLiveAccountExecutionSession[];
   server_authoritative: true;
 };
 
