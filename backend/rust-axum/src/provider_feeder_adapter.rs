@@ -347,6 +347,35 @@ pub(crate) async fn mature_edge_outcome_for_workflows(
     Ok(matured)
 }
 
+/// Persist this Poke session's own pending and matured edge labels into
+/// its own hierarchy checkpoint. No label is borrowed from the global Live learner.
+pub(crate) async fn sync_poke_workflow_outcomes(
+    collection: &Collection<Document>,
+    workflow_id: &str,
+    instrument_id: &str,
+    venue_id: &str,
+    session: &crate::paper_session::PaperSession,
+    event: &MarketEvent,
+) -> Result<(), String> {
+    if let Some((edge_id, decision_ts_ms)) =
+        session.adaptive_edge_outcome_identity_for_event(event) {
+        let queued = queue_edge_outcome_for_observed_workflows(
+            collection, instrument_id, venue_id, workflow_id, decision_ts_ms, &edge_id,
+        ).await?;
+        if queued != 1 {
+            return Err(format!("Poke edge {edge_id} queued into {queued} hierarchy checkpoints; expected exactly one"));
+        }
+    }
+    for (edge_id, decision_ts_ms, available_at_ms, signed_net_outcome)
+        in session.adaptive_matured_edge_outcomes_for_event(event) {
+        mature_edge_outcome_for_workflows(
+            collection, instrument_id, venue_id, workflow_id, &edge_id,
+            decision_ts_ms, available_at_ms, signed_net_outcome,
+        ).await?;
+    }
+    Ok(())
+}
+
 /// Build one point-in-time observation per schema feeder from provider-reduced
 /// market state. Unsupported source contracts are rejected, not silently
 /// populated with a similarly named or duplicated value.
