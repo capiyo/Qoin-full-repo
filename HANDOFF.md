@@ -950,3 +950,12 @@ Refactor the existing live `handlers::ingest` path so each active `InstrumentWor
 - 8744f90ee9dd959d65e326958dada6f426631bb1 extends the account-checkpoint regression test to start an isolated worker, persist its checkpoint and assert that the worker bus emits the matching account identity and non-authorized decision.
 - The Rust test remains UNTESTED. Workflow runs for the previous source commit were still queued or cancelled when inspected; no passing job logs are available. Re-run/inspect exact-head CI after the next source push.
 - Remaining work is unchanged: remove or safely quarantine the shared mutable live learner/cache path, make checkpoint migration and completed-bar concurrency account-specific, and integrate worker decisions into the matching scanner/Live entry-hold-exit-heartbeat lifecycle without allowing entry-only gates to block exits.
+
+
+### Worker checkpoint persistence schema correction — UNTESTED
+
+- Source inspection found that worker-state migration and InstrumentWorkerState::default use schema version 6, while persist_worker_state still rejected every state except version 5. That would prevent the new account Adaptive Mechanics checkpoint from being durably saved.
+- cda1468f629520e8ab34163e1489ff0078e06473 corrects the persistence guard to accept schema version 6.
+- cebe a03cabdbc3ed020cb77f9d7f2abae894dd98 (full commit SHA: cebe a03cabdbc3ed020cb77f9d7f2abae894dd98) updates the legacy migration regression assertion from version 5 to version 6.
+- Exact-head CI runs for cebe a03cabdbc3ed020cb77f9d7f2abae894dd98 were queued/pending at inspection: Rust workspace 52803046857, Axum-Drogon MongoDB integration 52803047116, engine checks 52803047611, live workspace 52803046882, React Native 52803046927, container build 52803047002, broker integration 52803046995 and production smoke 52803046860. No passing logs available; all code and tests remain UNTESTED.
+- Continue with account-keyed live cache/checkpoint migration and integration. Do not infer that the schema guard correction has passed CI.
