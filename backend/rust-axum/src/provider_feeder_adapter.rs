@@ -164,6 +164,7 @@ pub(crate) async fn observe_and_persist(
     if let Some(document) = stored.as_ref() {
         if document.get_i64("last_event_ts_ms").ok() == Some(event.ts_ms)
             && document.get_str("last_event_id").ok() == Some(event.event_id.as_str())
+            && document.get_str("schema_fingerprint").ok() == Some(schema.fingerprint.as_str())
         {
             let snapshot = document.get_document("latest_snapshot")
                 .map_err(|e| format!("hierarchy idempotency snapshot missing: {e}"))?;
