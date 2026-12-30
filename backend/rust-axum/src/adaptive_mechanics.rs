@@ -671,6 +671,10 @@ impl AdaptiveRelationshipState {
             }
             entry.feeders = next_feeders;
             entry.aggregation_rule = "normalized_weighted_mean".into();
+            if !entry.feeders.is_empty() {
+                entry.normalization = "hierarchical_weighted_normalized_projection".into();
+                entry.update_path = "provider_feeder_aggregation".into();
+            }
         }
         self.variable_registry = next_registry;
         Ok(())
@@ -1669,10 +1673,12 @@ fn registry_matches_schema(
             && (-1.0..=1.0).contains(&entry.signed_influence)
             && entry.aggregation_rule == "normalized_weighted_mean"
             && entry.measurement_scale == "signed_unit_interval"
-            && entry.normalization == "provider_normalized_identity"
+            && (entry.normalization == "provider_normalized_identity"
+                || entry.normalization == "hierarchical_weighted_normalized_projection")
             && entry.missing_policy == "preserve_none"
             && entry.invalid_policy == "reject_non_finite_or_out_of_range"
-            && entry.update_path == "provider_observation"
+            && (entry.update_path == "provider_observation"
+                || entry.update_path == "provider_feeder_aggregation")
             && entry.causal_timestamp == "available_at_ms"
             && entry.stale_after_ms.is_none_or(|age| age > 0)
             && {
