@@ -94,6 +94,7 @@ pub struct FeederMeasurement {
 pub struct NormalizedFeeder {
     pub key: String,
     pub mainstream_key: String,
+    #[serde(default)]
     pub status: FeederStatus,
     pub normalized_value: Option<f64>,
     /// Signed projection around 0.5; separate from the [0,1] measurement.
