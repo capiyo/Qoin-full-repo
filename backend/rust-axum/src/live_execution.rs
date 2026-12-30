@@ -2460,6 +2460,7 @@ pub(crate) async fn dispatch_state_paced_order(
     let mut approval_document = doc! {
         "owner_uid": &owner_uid,
         "decision_id": &decision_id,
+        "account_mechanics_decision_id": &submission.account_mechanics_decision_id,
         "client_order_id": &submission.order.client_order_id,
         "broker_id": &broker_id,
         "account_id": &account_id,
@@ -2481,6 +2482,9 @@ pub(crate) async fn dispatch_state_paced_order(
         approval_document.insert("adaptive_pattern_key", edge.relationship_fingerprint.clone());
         approval_document.insert("adaptive_model_version", edge.model_version.clone());
         approval_document.insert("adaptive_instrument_id", submission.order.instrument_id.clone());
+        approval_document.insert("account_edge_id", edge.edge_id.clone());
+        approval_document.insert("account_edge_generation", edge.generation);
+        approval_document.insert("account_edge_relationship_fingerprint", edge.relationship_fingerprint.clone());
     }
     if let Err(error) = approval_collection.insert_one(approval_document, None).await {
         tracing::error!(error=%error, owner_uid=%owner_uid, client_order_id=%submission.order.client_order_id,
@@ -2537,7 +2541,23 @@ pub(crate) async fn dispatch_state_paced_order(
     let response_status = response.status();
     let (response_parts, response_body) = response.into_parts();
     let response_bytes = axum::body::to_bytes(response_body, 1_048_576).await.unwrap_or_default();
-    let audit_payload: serde_json::Value = serde_json::from_slice(&response_bytes).unwrap_or(serde_json::Value::Null);
+    let mut audit_payload: serde_json::Value = serde_json::from_slice(&response_bytes)
+        .unwrap_or_else(|_| serde_json::json!({}));
+    if !audit_payload.is_object() {
+        audit_payload = serde_json::json!({});
+    }
+    if let Some(object) = audit_payload.as_object_mut() {
+        object.insert("account_mechanics_decision_id".into(),
+            serde_json::json!(submission.account_mechanics_decision_id));
+        if let Some(edge) = adaptive_edge_link.as_ref() {
+            object.insert("account_edge_id".into(), serde_json::json!(edge.edge_id));
+            object.insert("account_edge_generation".into(), serde_json::json!(edge.generation));
+            object.insert("account_edge_relationship_fingerprint".into(),
+                serde_json::json!(edge.relationship_fingerprint));
+            object.insert("account_edge_model_version".into(), serde_json::json!(edge.model_version));
+            object.insert("account_edge_direction".into(), serde_json::json!(edge.direction));
+        }
+    }
     let audit_status = if response_status.is_success() { "submitted" }
         else if audit_payload.get("reconciliation_required").and_then(serde_json::Value::as_bool) == Some(true) { "reconciliation_required" }
         else { "rejected" };
