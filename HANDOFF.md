@@ -1301,10 +1301,10 @@ Complete the account session/position lifecycle and remaining order reconciliati
 
 ## Account hierarchy, tick and completed-window learning decoupled from shared caches — 2026-12-30 — UNTESTED
 
-- `a1c1e90` builds each live account's hierarchy schema from canonical instrument metadata and observes provider events into its own full-key hierarchy checkpoint independently of adaptive_tick_cache.
-- `a1c1e90` builds account Mechanics windows from the account hierarchy snapshot and immutable provider spread observations; completed-window account decisions no longer reuse the shared adaptive_mechanics_runtime_states snapshot.
-- `a1c1e90` advances each account's tick learner from an account hierarchy tick, not the shared adaptive_tick_cache. The legacy shared-cache account tick loop was removed.
-- `a1c1e90` evaluates account windows using the account checkpoint's own last_window_end_ms and fixed Mechanics window cadence; it no longer requires shared state-paced boundary closure/configuration. Duplicate completed-window detection is separate from per-tick last_decision_at_ms.
+- Direct commits on master now build each live account's hierarchy schema from canonical instrument metadata and observe provider events into its own full-key hierarchy checkpoint independently of adaptive_tick_cache.
+- Account Mechanics windows are built only from account hierarchy snapshots and immutable provider spread observations; completed-window decisions no longer reuse the shared adaptive_mechanics_runtime_states snapshot.
+- Each account's tick learner advances from its own hierarchy tick, not the shared adaptive_tick_cache. The legacy shared-cache account tick loop was removed.
+- Account windows use the account checkpoint's own last_window_end_ms and do not require shared state-paced boundary closure/configuration. Duplicate completed-window detection is separate from per-tick last_decision_at_ms.
 - `1b5a402886bced42cef5089b2e5dbeb159c1e5c2` queues hierarchy outcome labels against each account's own eligible edge ID and removes the old account outcome queue that was gated by the shared global edge/action.
 - Account decision maps retain the latest persisted account decision between new windows, so web/mobile consumers do not clear account state on non-decision ticks.
 - No builds/tests/compilers/formatters/scripts/CI were run. These changes remain UNTESTED.
