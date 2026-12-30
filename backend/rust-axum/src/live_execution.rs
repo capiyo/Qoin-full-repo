@@ -1746,6 +1746,8 @@ fn summarize_close_execution_reports(
     reports: &[crate::broker_contract::BrokerExecutionReport],
     broker_id: &str,
     account_id: &str,
+    instrument_id: &str,
+    position_id: &str,
     broker_order_id: &str,
     from_ms: i64,
     to_ms: i64,
@@ -1756,6 +1758,8 @@ fn summarize_close_execution_reports(
     for report in reports {
         if !report.broker_id.eq_ignore_ascii_case(broker_id)
             || report.account_id != account_id
+            || report.instrument_id != instrument_id
+            || report.provider_position_id.as_deref() != Some(position_id)
             || report.broker_order_id != broker_order_id
             || report.execution_id.trim().is_empty()
             || report.event_time_ms < from_ms
@@ -1916,7 +1920,9 @@ pub(crate) async fn get_position_operation(
                                                 ).await {
                                                     Ok(reports)=>{
                                                         match summarize_close_execution_reports(
-                                                            &reports,&broker_id,&account_id,&receipt.broker_order_id,from_ms,to_ms
+                                                            &reports,&broker_id,&account_id,
+                                                            &pre_close_position.instrument_id,&position_id,
+                                                            &receipt.broker_order_id,from_ms,to_ms
                                                         ) {
                                                             Ok(filled)=>{
                                                                 let requested=if operation.get_str("volume").ok()==Some("all") {
@@ -3610,15 +3616,15 @@ mod tests {
         let second = report("deal-2", 1_200, "0.06", "0.04");
         let reports = vec![first.clone(), second.clone()];
         assert_eq!(
-            summarize_close_execution_reports(&reports, "test-broker", "account-1", "9001", 1_000, 1_300).unwrap(),
+            summarize_close_execution_reports(&reports, "test-broker", "account-1", "EURUSD", "position-1", "9001", 1_000, 1_300).unwrap(),
             Decimal::new(10, 2)
         );
         assert!(summarize_close_execution_reports(&reports, "test-broker", "another-account", "9001", 1_000, 1_300).is_err());
         assert!(summarize_close_execution_reports(&reports, "test-broker", "account-1", "9001", 1_150, 1_300).is_err());
         let duplicate = vec![first.clone(), first];
-        assert!(summarize_close_execution_reports(&duplicate, "test-broker", "account-1", "9001", 1_000, 1_300).is_err());
+        assert!(summarize_close_execution_reports(&duplicate, "test-broker", "account-1", "EURUSD", "position-1", "9001", 1_000, 1_300).is_err());
         let out_of_order = vec![second.clone(), report("deal-3", 1_150, "0.01", "0.10")];
-        assert!(summarize_close_execution_reports(&out_of_order, "test-broker", "account-1", "9001", 1_000, 1_300).is_err());
+        assert!(summarize_close_execution_reports(&out_of_order, "test-broker", "account-1", "EURUSD", "position-1", "9001", 1_000, 1_300).is_err());
     }
 
 
