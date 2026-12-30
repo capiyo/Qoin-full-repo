@@ -600,4 +600,59 @@ mod tests {
         let bad=FeederMeasurement{key:"ewma".into(),raw_value:Some(1.0),quality:1.0,source:"market:ewma".into(),event_time_ms:1100,available_at_ms:1100,status:FeederStatus::Available};
         assert!(l.observe(&s,1000,&[bad]).is_err());
     }
+    #[test]
+    fn replay_is_identical_with_and_without_mid_sequence_restart() {
+        fn run(restart_at: Option<usize>) -> (Vec<(HierarchicalVectorSnapshot, String)>, Vec<u8>) {
+            let schema = schema();
+            let mut learner = HierarchicalVectorLearner::new(&schema).unwrap();
+            let mut decisions = Vec::new();
+            let mut pending = Vec::<(String, i64, f64)>::new();
+            for index in 0..12usize {
+                let ts = 1_000 + index as i64 * 1_000;
+                let phase = index as f64 / 3.0;
+                let measurements = vec![
+                    FeederMeasurement { key: "ewma".into(), raw_value: Some(phase.sin()), quality: 1.0,
+                        source: "market:ewma".into(), event_time_ms: ts - 10, available_at_ms: ts - 10,
+                        status: FeederStatus::Available },
+                    FeederMeasurement { key: "atr".into(), raw_value: Some(phase.cos()), quality: 0.9,
+                        source: "market:atr".into(), event_time_ms: ts - 10, available_at_ms: ts - 10,
+                        status: FeederStatus::Available },
+                    FeederMeasurement { key: "depth".into(), raw_value: Some((phase / 4.0).sin()), quality: 0.8,
+                        source: "book:depth".into(), event_time_ms: ts - 10, available_at_ms: ts - 10,
+                        status: FeederStatus::Available },
+                ];
+                let snapshot = learner.observe(&schema, ts, &measurements).unwrap();
+                let direction = snapshot.market_directional_value.unwrap_or(0.0);
+                let decision = if direction > 0.05 { "buy" } else if direction < -0.05 { "sell" } else { "hold" };
+                decisions.push((snapshot, decision.to_owned()));
+
+                if let Some((edge_id, decision_ts, predicted)) = pending.pop() {
+                    let realized = if direction >= predicted { 1.0 } else { -1.0 };
+                    assert!(learner.mature_edge_outcome(&schema, &edge_id, decision_ts, ts, realized).unwrap());
+                }
+                let edge_id = format!("edge-{index}");
+                let values = learner.feeder_keys.iter().filter_map(|key| {
+                    decisions.last().and_then(|(snap, _)| snap.feeders.iter()
+                        .find(|feeder| &feeder.key == key).and_then(|feeder| feeder.normalized_value)
+                        .map(|value| (key.clone(), value)))
+                }).collect::<BTreeMap<_, _>>();
+                if !values.is_empty() {
+                    learner.queue_edge_outcome(&edge_id, ts, values).unwrap();
+                    pending.push((edge_id, ts, direction));
+                }
+                if restart_at == Some(index + 1) {
+                    let bytes = learner.checkpoint().unwrap();
+                    learner = HierarchicalVectorLearner::restore(&schema, &bytes).unwrap();
+                }
+            }
+            (decisions, learner.checkpoint().unwrap())
+        }
+
+        let first = run(None);
+        let second = run(None);
+        let restarted = run(Some(6));
+        assert_eq!(first, second, "same event sequence must replay byte-for-byte");
+        assert_eq!(first, restarted, "mid-sequence checkpoint recovery must preserve decisions and learner state");
+    }
+
 }
