@@ -267,10 +267,12 @@ pub(crate) async fn queue_edge_outcome_for_observed_workflows(
             .map_err(|e| format!("hierarchy workflow identity missing: {e}"))?;
         let fingerprint = document.get_str("schema_fingerprint")
             .map_err(|e| format!("hierarchy schema fingerprint missing: {e}"))?;
+        let last_event_id = document.get_str("last_event_id")
+            .map_err(|e| format!("hierarchy last event identity missing: {e}"))?;
         let result = collection.update_one(doc! {
             "workflow_id": workflow_id, "instrument_id": instrument_id,
             "venue_id": venue_id, "schema_fingerprint": fingerprint,
-            "last_event_ts_ms": decision_ts_ms,
+            "last_event_ts_ms": decision_ts_ms, "last_event_id": last_event_id,
         }, doc! { "$set": { "learner": learner_doc, "updated_at_ms": chrono::Utc::now().timestamp_millis() } }, None)
             .await.map_err(|e| format!("hierarchy pending outcome persistence failed: {e}"))?;
         if result.matched_count != 1 {
@@ -323,9 +325,14 @@ pub(crate) async fn mature_edge_outcome_for_workflows(
             .map_err(|e| format!("hierarchy workflow identity missing during maturity: {e}"))?;
         let fingerprint = document.get_str("schema_fingerprint")
             .map_err(|e| format!("hierarchy schema fingerprint missing during maturity: {e}"))?;
+        let last_event_ts_ms = document.get_i64("last_event_ts_ms")
+            .map_err(|e| format!("hierarchy last event time missing during maturity: {e}"))?;
+        let last_event_id = document.get_str("last_event_id")
+            .map_err(|e| format!("hierarchy last event identity missing during maturity: {e}"))?;
         let result = collection.update_one(doc! {
             "workflow_id": workflow_id, "instrument_id": instrument_id,
             "venue_id": venue_id, "schema_fingerprint": fingerprint,
+            "last_event_ts_ms": last_event_ts_ms, "last_event_id": last_event_id,
             "learner.pending_outcomes": { "$elemMatch": {
                 "edge_id": edge_id, "decision_ts_ms": decision_ts_ms,
             }},
@@ -342,6 +349,8 @@ pub(crate) async fn mature_edge_outcome_for_workflows(
         // already matured and must not train the same sample again.
         if result.matched_count == 1 {
             matured += 1;
+        } else {
+            return Err("hierarchy checkpoint changed during outcome maturity; retry the causal event".into());
         }
     }
     Ok(matured)
