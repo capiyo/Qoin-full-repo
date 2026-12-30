@@ -1195,7 +1195,44 @@ mod tests {
         let s=schema(); let mut l=HierarchicalVectorLearner::new(&s).unwrap();
         let bad=FeederMeasurement{key:"ewma".into(),raw_value:Some(1.0),quality:1.0,source:"market:ewma".into(),event_time_ms:1100,available_at_ms:1100,status:FeederStatus::Available};
         assert!(l.observe(&s,1000,&[bad]).is_err());
+        let valid = vec![
+            FeederMeasurement{key:"ewma".into(),raw_value:Some(0.2),quality:1.0,source:"market:ewma".into(),event_time_ms:900,available_at_ms:900,status:FeederStatus::Available},
+            FeederMeasurement{key:"atr".into(),raw_value:Some(0.3),quality:1.0,source:"market:atr".into(),event_time_ms:900,available_at_ms:900,status:FeederStatus::Available},
+            FeederMeasurement{key:"depth".into(),raw_value:Some(0.4),quality:1.0,source:"book:depth".into(),event_time_ms:900,available_at_ms:900,status:FeederStatus::Available},
+        ];
+        l.observe(&s, 1000, &valid).unwrap();
+        assert!(l.observe(&s, 1000, &valid).is_err(),
+            "an identical completed-bar timestamp must not be counted twice");
     }
+    #[test]
+    fn stale_invalid_and_missing_feeders_never_enter_relationship_training_features() {
+        let s = schema();
+        let mut learner = HierarchicalVectorLearner::new(&s).unwrap();
+        let snapshot = learner.observe(&s, 10_000, &[
+            FeederMeasurement { key:"ewma".into(), raw_value:Some(0.7), quality:1.0,
+                source:"market:ewma".into(), event_time_ms:9_900, available_at_ms:9_900,
+                status:FeederStatus::Available },
+            FeederMeasurement { key:"atr".into(), raw_value:None, quality:0.0,
+                source:"market:atr".into(), event_time_ms:9_000, available_at_ms:9_000,
+                status:FeederStatus::Stale },
+            FeederMeasurement { key:"depth".into(), raw_value:None, quality:0.0,
+                source:"book:depth".into(), event_time_ms:9_900, available_at_ms:9_900,
+                status:FeederStatus::Invalid },
+        ]).unwrap();
+        assert_eq!(snapshot.feeders.iter().find(|f| f.key == "ewma").unwrap().normalized_value.is_some(), true);
+        assert_eq!(snapshot.feeders.iter().find(|f| f.key == "atr").unwrap().status, FeederStatus::Stale);
+        assert_eq!(snapshot.feeders.iter().find(|f| f.key == "depth").unwrap().status, FeederStatus::Invalid);
+        let captured = snapshot.feeders.iter()
+            .filter_map(|feeder| feeder.normalized_value.map(|value| (feeder.key.clone(), value)))
+            .collect::<BTreeMap<_, _>>();
+        assert_eq!(captured.len(), 1);
+        assert!(captured.contains_key("ewma"));
+        learner.queue_edge_outcome("quality-edge", 10_000, captured).unwrap();
+        learner.mature_edge_outcome(&s, "quality-edge", 10_000, 10_100, 0.8).unwrap();
+        assert_eq!(learner.feeder_relationships["ewma->atr"].training.count, 0);
+        assert_eq!(learner.feeder_relationships["atr->ewma"].training.count, 0);
+    }
+
     #[test]
     fn direct_mainstream_without_feeders_remains_a_first_class_network_node() {
         let mut schema = schema();
