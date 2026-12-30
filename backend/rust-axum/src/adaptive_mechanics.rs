@@ -12,6 +12,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_ADAPTIVE_VARIABLES: usize = 128;
 pub const ADAPTIVE_VARIABLE_REGISTRY_VERSION: u32 = 1;
+pub const MAX_CROSS_VARIABLE_DEPENDENCIES: usize = 2_048;
+pub const MAX_CROSS_VARIABLE_SAMPLES: usize = 48;
+pub const MIN_CROSS_VARIABLE_SAMPLES: usize = 32;
+pub const CROSS_VARIABLE_DEACTIVATION_FAILURES: u8 = 3;
 pub const ADAPTIVE_WINDOW_DURATION_MS: i64 = 5 * 60 * 1_000;
 pub const ADAPTIVE_MECHANICS_MODEL_VERSION: &str = "qoin-adaptive-temporal-v1";
 
@@ -484,6 +488,33 @@ pub struct AdaptiveVariableRegistryEntry {
     pub learning_observations: u64,
 }
 
+/// One causal training sample: source and no-link baseline are read from the
+/// previous completed bar; target is observed only on the current completed bar.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CrossVariableDependencySample {
+    pub source_value: f64,
+    pub previous_target_value: f64,
+    pub target_value: f64,
+    pub event_time_ms: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CrossVariableDependencyState {
+    pub source_key: String,
+    pub target_key: String,
+    pub samples: Vec<CrossVariableDependencySample>,
+    pub active: bool,
+    pub signed_influence: f64,
+    pub normalized_weight: f64,
+    pub improvement_score: f64,
+    pub baseline_validation_mse: f64,
+    pub linked_validation_mse: f64,
+    pub validation_samples: u64,
+    pub validation_passes: u64,
+    pub failed_validation_passes: u8,
+    pub last_validation_at_ms: Option<i64>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AdaptiveRelationshipState {
     /// Immutable identity of this learner. Persisted identity prevents accidental
@@ -500,6 +531,13 @@ pub struct AdaptiveRelationshipState {
     /// Versioned, persisted registry aligned to variable_keys.
     #[serde(default)]
     pub variable_registry: Vec<AdaptiveVariableRegistryEntry>,
+    /// Persisted previous completed-bar vector used by causal dependency links.
+    #[serde(default)]
+    pub last_completed_values: Vec<Option<f64>>,
+    #[serde(default)]
+    pub last_completed_at_ms: Option<i64>,
+    #[serde(default)]
+    pub cross_variable_dependencies: Vec<CrossVariableDependencyState>,
     pub observations: u64,
     /// Outcome-trained coefficients aligned to variable_keys. Initialized from
     /// research priors and updated only after a forward return is observable.
@@ -583,6 +621,9 @@ impl AdaptiveRelationshipState {
             variable_keys: schema.variables.iter().map(|item| item.key.clone()).collect(),
             variable_registry_version: ADAPTIVE_VARIABLE_REGISTRY_VERSION,
             variable_registry,
+            last_completed_values: vec![None; n],
+            last_completed_at_ms: None,
+            cross_variable_dependencies: Vec::new(),
             observations: 0,
             directional_weights: schema.variables.iter().map(|item| item.prior_directional_weight).collect(),
             directional_weight_observations: vec![0; n],
