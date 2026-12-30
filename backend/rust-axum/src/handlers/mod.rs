@@ -14141,6 +14141,15 @@ mod state_paced_decision_view_tests {
     }
 
     #[test]
+    fn account_decision_query_pattern_matches_provider_symbol_aliases() {
+        let pattern = canonical_account_instrument_regex("FX:EUR_USD").unwrap();
+        assert!(pattern.starts_with("^(?:[^:]+:)?E"));
+        assert!(pattern.ends_with("D$"));
+        assert!(canonical_account_instrument_regex("BTC-USDT").unwrap().contains("B[^A-Za-z0-9]*T"));
+        assert!(canonical_account_instrument_regex(":::").is_none());
+    }
+
+    #[test]
     fn completed_bar_closes_update_price_features_without_fabricating_trades() {
         let mut state = SymbolState {
             symbol: "AAPL".into(),
