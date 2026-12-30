@@ -1113,3 +1113,18 @@ Make the account worker own the full adaptive edge lifecycle and temporal learne
 ### Exact next action
 
 Continue with per-account completed-window edge lifecycle. Add an optional `EdgeLifecycleState` to `AdaptiveMechanicsWorkerCheckpoint`, migrate and validate it against the exact worker key/schema, advance it only from a completed account-specific Adaptive Mechanics window and persist its real edge ID, relationship fingerprint, generation, direction and eligibility in the immutable account decision record. Then make live dispatch consume those real account-local lifecycle fields and match account-local Adaptive Timing patterns. Do not synthesize edge identity from an arbitrary decision timestamp. Keep generic shared learner/cache diagnostic-only, preserve reduce-only exits and exact leases, and add multi-account replay/restart tests without running any build/test/script/CI.
+
+
+## Account-local completed-window edge lifecycle and timing isolation — 2026-12-30 — UNTESTED
+
+- `a4e3fb2a8c0b6a1479de2fa9d4a4ddac573a5ff4` extends `AdaptiveMechanicsWorkerCheckpoint` with a serde-compatible optional `EdgeLifecycleState`; restore validation checks exact worker instrument, venue and schema identity.
+- `e78dd7971fcf026c8c74292a1772889763f6ddeb` advances the existing edge lifecycle transition function from account-scoped completed-window Mechanics decisions and persists the real edge state/eligibility with the account decision. Tick records and completed-window records use separate deterministic IDs and source labels.
+- `1baf3fe29469c9fa9bd2603a21778146ee56a19a` routes completed provider windows through each active funded-account worker's own hierarchy snapshot and Adaptive Mechanics checkpoint; it replaces the earlier tick-only account decision in the per-window decision map.
+- `22def29e05819014cbd43fd8491c7588c66ecb13` corrects the completed-window decision record's timestamp to use the completed snapshot cutoff.
+- `cd0bad2c06b3c018f2edd6ad5768cb9ab96da046` changes Live dispatch to require a real persisted account-local edge lifecycle in `DECISION_ELIGIBLE` state, matching the exact account decision, schema, instrument, venue, direction, generation and freshness. The shared market signal snapshot is not consulted for account edge authorization.
+- `687839ae79b30d09bc5a59606c9606b52dee3716` removes the remaining path that attached the shared instrument learner's timing prediction to funded-account worker timing state. Account workers now fail closed until their own outcome-trained timing prediction exists.
+- No builds, tests, compilers, formatters, scripts or CI were run. Every change above is UNTESTED.
+
+### Exact next implementation action
+
+Complete account-local outcome supervision and timing predictions. For each completed account Mechanics window, persist the account's own prequential directional prediction with exact edge ID, decision time, reference price and label horizon in the worker checkpoint. Mature it only from a later provider observation/bar for that exact owner/broker/account/instrument; update that worker's `AdaptiveRelationshipState.temporal_calibration` and `AdaptiveTimingState`, then persist account-local `TimingPredictionDraft`/outcome evidence using the real account edge ID and relationship fingerprint. Ensure no shared learner samples or edge outcomes enter that path. After account-local timing passes, finish account-keying the state-paced position/session lifecycle and wire account-specific decision/position state to scanner, Live API, Poke and web/mobile consumers. Add same-instrument multi-account restart/replay, label maturity, lease-loss and reduce-only-exit tests. Do not run builds/tests/scripts/CI.
