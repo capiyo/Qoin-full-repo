@@ -6596,6 +6596,70 @@ async fn persist_worker_adaptive_mechanics_decision(
     Ok(decision)
 }
 
+async fn persist_worker_adaptive_mechanics_tick_decision(
+    state: &AppState,
+    worker_key: &crate::instrument_workers::InstrumentWorkerKey,
+    schema: &crate::adaptive_mechanics::AdaptiveVariableSchema,
+    hierarchy_schema: &crate::adaptive_vector_hierarchy::HierarchicalVectorSchema,
+    hierarchy_snapshot: &crate::adaptive_vector_hierarchy::HierarchicalVectorSnapshot,
+    tick: &crate::adaptive_mechanics::AdaptiveTickSnapshot,
+) -> Result<crate::adaptive_mechanics::AdaptiveMechanicsDecision, String> {
+    use crate::adaptive_mechanics::{evaluate_adaptive_tick_snapshot, AdaptiveMechanicsConfig, AdaptiveRelationshipState};
+    use crate::instrument_workers::{adaptive_mechanics_workflow_id, AdaptiveMechanicsWorkerCheckpoint};
+    worker_key.validate().map_err(str::to_owned)?;
+    if hierarchy_snapshot.event_time_ms != tick.event_time_ms
+        || hierarchy_snapshot.instrument_id != worker_key.instrument
+        || hierarchy_snapshot.venue_id != schema.venue_id
+        || tick.instrument_id != schema.instrument_id
+        || tick.venue_id != schema.venue_id
+        || worker_key.instrument != schema.instrument_id
+    { return Err("account worker tick or hierarchy identity mismatch".into()); }
+    if !state.instrument_workers.owns_worker_lease(worker_key).await {
+        return Err("account Adaptive Mechanics worker lease is not owned".into());
+    }
+    let worker = state.instrument_workers.snapshot(worker_key).await
+        .map_err(|error| format!("account worker snapshot unavailable: {error}"))?;
+    let mut relationship_state = match worker.state.adaptive_mechanics {
+        Some(checkpoint) => {
+            checkpoint.validate_for_worker(worker_key)?;
+            if checkpoint.schema.schema_fingerprint == schema.schema_fingerprint {
+                if checkpoint.last_decision_at_ms == Some(tick.event_time_ms) {
+                    return checkpoint.last_decision
+                        .ok_or_else(|| "account tick decision checkpoint is missing".to_owned());
+                }
+                if checkpoint.last_decision_at_ms.is_some_and(|last| last > tick.event_time_ms) {
+                    return Err("account Adaptive Mechanics tick is out of order".into());
+                }
+                checkpoint.relationship_state.normalized_for_schema(schema)?
+            } else {
+                checkpoint.relationship_state.migrate_to_schema(&checkpoint.schema, schema)?
+            }
+        }
+        None => AdaptiveRelationshipState::new(schema)?,
+    };
+    relationship_state.register_provider_feeders(schema, hierarchy_schema)?;
+    relationship_state.sync_provider_feeder_snapshot_weights(schema, hierarchy_schema, hierarchy_snapshot)?;
+    relationship_state.observe_provider_feeder_snapshot(schema, hierarchy_schema, hierarchy_snapshot)?;
+    let decision = evaluate_adaptive_tick_snapshot(
+        schema, &relationship_state, tick, &AdaptiveMechanicsConfig::default(),
+    ).map_err(|error| format!("account Adaptive Mechanics tick evaluation failed: {error}"))?;
+    relationship_state.observe_tick(schema, tick)
+        .map_err(|error| format!("account Adaptive Mechanics tick observation failed: {error}"))?;
+    let checkpoint = AdaptiveMechanicsWorkerCheckpoint {
+        owner_uid: worker_key.owner.clone(),
+        broker_id: worker_key.broker.clone(),
+        account_id: worker_key.account.clone(),
+        worker_instrument_id: worker_key.instrument.clone(),
+        schema: schema.clone(),
+        relationship_state,
+        last_decision: Some(decision.clone()),
+        last_decision_at_ms: Some(tick.event_time_ms),
+        hierarchy_workflow_id: adaptive_mechanics_workflow_id(worker_key),
+    };
+    state.instrument_workers.set_adaptive_mechanics_checkpoint(worker_key, checkpoint).await?;
+    Ok(decision)
+}
+
 pub(crate) async fn ingest(
     State(s): State<AppState>,
     headers: HeaderMap,
@@ -6978,6 +7042,7 @@ pub(crate) async fn ingest(
     let mut account_hierarchy_snapshots = std::collections::HashMap::<
         String, crate::adaptive_vector_hierarchy::HierarchicalVectorSnapshot,
     >::new();
+    let mut account_adaptive_decisions = BTreeMap::<String, serde_json::Value>::new();
     let mut poke_adaptive_decisions: BTreeMap<String, crate::adaptive_mechanics::AdaptiveMechanicsDecision> = BTreeMap::new();
     let mut poke_adaptive_checkpoints: Vec<(String, PaperSession)> = Vec::new();
     let mut card_poke_adaptive_decisions: BTreeMap<String, crate::adaptive_mechanics::AdaptiveMechanicsDecision> = BTreeMap::new();
@@ -7380,6 +7445,71 @@ pub(crate) async fn ingest(
                             "error":"provider hierarchy snapshot missing for Poke tick",
                             "event_persisted":false
                         })));
+                    }
+                    // Each active live account worker advances its own learner
+                    // from its exact account-scoped provider hierarchy snapshot.
+                    for (workflow, worker_key) in &live_account_workflows {
+                        let Some(account_hierarchy) = account_hierarchy_snapshots.get(workflow) else {
+                            tracing::error!(workflow=%workflow, "account hierarchy snapshot is missing");
+                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                "error":"account hierarchy snapshot missing",
+                                "event_persisted":false,
+                                "decision_generated":false
+                            })));
+                        };
+                        if account_hierarchy.event_time_ms != tick.event_time_ms
+                            || account_hierarchy.instrument_id != entry.instrument_id
+                            || account_hierarchy.venue_id != entry.venue_id
+                            || !account_hierarchy.mainstreams.iter().map(|item| item.key.as_str())
+                                .eq(entry.schema.variables.iter().map(|item| item.key.as_str()))
+                        {
+                            tracing::error!(workflow=%workflow, "account hierarchy snapshot identity or registry mismatch");
+                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                "error":"account hierarchy snapshot identity or registry mismatch",
+                                "event_persisted":false,
+                                "decision_generated":false
+                            })));
+                        }
+                        let mut account_tick = tick.clone();
+                        account_tick.variables = account_hierarchy.mainstreams.iter().map(|mainstream| {
+                            let source_time = account_hierarchy.feeders.iter()
+                                .filter(|feeder| feeder.mainstream_key == mainstream.key
+                                    && feeder.normalized_value.is_some())
+                                .map(|feeder| feeder.event_time_ms)
+                                .max().unwrap_or(account_hierarchy.event_time_ms);
+                            crate::adaptive_mechanics::AdaptiveVariableObservation {
+                                key: mainstream.key.clone(),
+                                value: mainstream.directional_value,
+                                quality: if mainstream.directional_value.is_some() {
+                                    mainstream.coverage.clamp(0.0, 1.0)
+                                } else { 0.0 },
+                                source: entry.schema.variables.iter()
+                                    .find(|definition| definition.key == mainstream.key)
+                                    .map(|definition| definition.source.clone()).unwrap_or_default(),
+                                event_time_ms: source_time,
+                                available_at_ms: account_hierarchy.event_time_ms,
+                            }
+                        }).collect();
+                        match persist_worker_adaptive_mechanics_tick_decision(
+                            &s, worker_key, &entry.schema, &hierarchy_schema,
+                            account_hierarchy, &account_tick,
+                        ).await {
+                            Ok(decision) => {
+                                account_adaptive_decisions.insert(
+                                    workflow.clone(),
+                                    serde_json::to_value(decision).unwrap_or(serde_json::Value::Null),
+                                );
+                            }
+                            Err(error) => {
+                                tracing::error!(workflow=%workflow, %error,
+                                    "account-scoped Adaptive Mechanics decision failed closed");
+                                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                    "error":"account-scoped Adaptive Mechanics decision unavailable",
+                                    "event_persisted":false,
+                                    "decision_generated":false
+                                })));
+                            }
+                        }
                     }
                     // Each owner-scoped Poke account maintains its own learner,
                     // matured outcome queue, edge lifecycle and timing calibration.
@@ -9931,6 +10061,7 @@ pub(crate) async fn ingest(
         "decision":decision_json,
         "market_vector":market_vector_value,
         "adaptive_tick_evaluation":adaptive_tick_evaluation,
+        "account_adaptive_decisions":account_adaptive_decisions,
         "market_vector_persisted":market_vector_persisted,
         "checkpoint_persisted":checkpoint_persisted,
         "v2_relationship_discovery":{
@@ -9948,6 +10079,7 @@ pub(crate) async fn ingest(
         "state":snapshot,
         "decision":decision_json,
         "adaptive_tick_evaluation":adaptive_tick_evaluation,
+        "account_adaptive_decisions":account_adaptive_decisions,
         "market_vector_persisted":market_vector_persisted,
         "event_persisted":false,
         "state_persisted":true,
