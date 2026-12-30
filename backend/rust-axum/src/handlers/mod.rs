@@ -7533,9 +7533,14 @@ pub(crate) async fn ingest(
                                 let mut decision_payload =
                                     serde_json::to_value(decision).unwrap_or(serde_json::Value::Null);
                                 decision_payload["hierarchy"] = serde_json::json!({
+                                    "schema_fingerprint": hierarchy_schema.fingerprint,
+                                    "feeder_count": account_hierarchy.feeders.len(),
+                                    "mainstream_count": account_hierarchy.mainstreams.len(),
+                                    "layer_keys": account_hierarchy.layer_keys,
                                     "normalized_snapshot": account_hierarchy,
                                     "source": "account_scoped_provider_hierarchy",
-                                    "persisted": true
+                                    "persisted": true,
+                                    "persisted_in_same_account_checkpoint": true
                                 });
                                 account_adaptive_decisions.insert(workflow.clone(), decision_payload);
                             }
