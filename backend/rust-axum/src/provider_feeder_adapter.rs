@@ -322,9 +322,13 @@ pub(crate) async fn queue_edge_outcome_for_observed_workflows(
         let existing = learner.pending_outcomes.iter().find(|sample|
             sample.edge_id == edge_id && sample.decision_ts_ms == decision_ts_ms);
         if let Some(existing) = existing {
-            if existing.feeder_values != feeder_values || existing.mainstream_values != mainstream_values {
+            if existing.feeder_values != feeder_values
+                || (!existing.mainstream_values.is_empty() && existing.mainstream_values != mainstream_values) {
                 return Err("edge decision already queued with a different hierarchical vector".into());
             }
+            // A pre-mainstream-network checkpoint may contain the original
+            // feeder vector only. Keep that historical label idempotent rather
+            // than rewriting the decision with newly introduced coordinates.
             // Count an identical durable sample as successfully queued so an
             // event retry is idempotent rather than reported as missing.
             queued += 1;
