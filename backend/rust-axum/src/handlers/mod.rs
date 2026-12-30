@@ -7212,7 +7212,7 @@ pub(crate) async fn ingest(
                 if let Ok((_, window_view)) = crate::state_paced_backtest::adaptive_profile_window(
                     &event, &market_snapshot, entry.profile.clone(), &entry.instrument_id, &entry.venue_id,
                 ) {
-                    let tick = crate::adaptive_mechanics::AdaptiveTickSnapshot {
+                    let mut tick = crate::adaptive_mechanics::AdaptiveTickSnapshot {
                         instrument_id: window_view.instrument_id,
                         venue_id: window_view.venue_id,
                         event_time_ms: window_view.event_time_cutoff_ms,
@@ -7220,6 +7220,55 @@ pub(crate) async fn ingest(
                         spread_bps: window_view.spread_bps,
                         spread_age_ms: window_view.spread_age_ms,
                     };
+                    if let Some(hierarchy_value) = hierarchy_snapshot_for_decision.as_ref() {
+                        let hierarchy = match serde_json::from_value::<
+                            crate::adaptive_vector_hierarchy::HierarchicalVectorSnapshot
+                        >(hierarchy_value.clone()) {
+                            Ok(value) if value.event_time_ms == tick.event_time_ms
+                                && value.instrument_id == tick.instrument_id
+                                && value.venue_id == tick.venue_id => value,
+                            Ok(_) => {
+                                tracing::error!(symbol=%event.symbol,
+                                    "provider hierarchy snapshot identity mismatch for Poke tick");
+                                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                    "error":"provider hierarchy snapshot identity mismatch for Poke tick",
+                                    "event_persisted":false
+                                })));
+                            }
+                            Err(error) => {
+                                tracing::error!(error=%error, symbol=%event.symbol,
+                                    "provider hierarchy snapshot decode failed for Poke tick");
+                                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                    "error":"provider hierarchy snapshot decode failed for Poke tick",
+                                    "event_persisted":false
+                                })));
+                            }
+                        };
+                        tick.variables = hierarchy.mainstreams.iter().map(|mainstream| {
+                            let source_time = hierarchy.feeders.iter()
+                                .filter(|feeder| feeder.mainstream_key == mainstream.key
+                                    && feeder.normalized_value.is_some())
+                                .map(|feeder| feeder.event_time_ms)
+                                .max().unwrap_or(hierarchy.event_time_ms);
+                            crate::adaptive_mechanics::AdaptiveVariableObservation {
+                                key: mainstream.key.clone(),
+                                value: mainstream.directional_value,
+                                quality: if mainstream.directional_value.is_some() {
+                                    mainstream.coverage.clamp(0.0, 1.0)
+                                } else { 0.0 },
+                                source: format!("provider_feeder_hierarchy:{}", hierarchy.instrument_id),
+                                event_time_ms: source_time,
+                                available_at_ms: hierarchy.event_time_ms,
+                            }
+                        }).collect();
+                    } else {
+                        tracing::error!(symbol=%event.symbol,
+                            "provider hierarchy snapshot missing for Poke tick");
+                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                            "error":"provider hierarchy snapshot missing for Poke tick",
+                            "event_persisted":false
+                        })));
+                    }
                     // Each owner-scoped Poke account maintains its own learner,
                     // matured outcome queue, edge lifecycle and timing calibration.
                     // This is deliberately separate from the shared Live learner.
