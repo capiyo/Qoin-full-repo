@@ -910,7 +910,7 @@ pub(crate) async fn get_live_positions(
     }
     match state.broker_accounts.find_one(doc! {
         "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
-        "account_type":"live","status":"active","account_verified":true,
+        "account_type":"live","status":"active","account_verified":true,"account_verified":true,
         "provider_account_healthy":true
     },None).await {
         Ok(Some(_)) => {},
