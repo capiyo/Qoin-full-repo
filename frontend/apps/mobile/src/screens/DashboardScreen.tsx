@@ -73,8 +73,8 @@ export function DashboardScreen() {
     setPokeMessage("");
     try {
       await saveQoinPokeConfig({
-        observation_minutes: 5,
-        weight_evaluation_minutes: 60,
+        minimum_observations: 30,
+        minimum_signal_evaluations: 8,
         session_minutes: 0,
         mode: "paper",
         paper_accounts: [{
