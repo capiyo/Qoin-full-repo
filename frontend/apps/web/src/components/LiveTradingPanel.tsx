@@ -57,6 +57,10 @@ function statePacedSymbolFor(symbol: string): string {
   return symbol.trim().toUpperCase().split(":").pop()?.replace(/_EXNESS$/, "") ?? "";
 }
 
+function canonicalInstrumentId(value: string): string {
+  return value.trim().toUpperCase().split(":").pop()?.replace(/[^A-Z0-9]/g, "") ?? "";
+}
+
 export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
   const [open, setOpen] = useState(false);
   const [accounts, setAccounts] = useState<QoinBrokerAccount[]>([]);
@@ -201,7 +205,7 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
         const accountDecision = Object.values(response.account_adaptive_decisions ?? {}).find((item) =>
           item.broker_id?.toLowerCase() === selectedAccount.broker_id.toLowerCase()
           && item.account_id === selectedAccount.account_id
-          && item.instrument_id?.toUpperCase() === orderInstrumentId.toUpperCase()
+          && canonicalInstrumentId(item.instrument_id ?? "") === canonicalInstrumentId(orderInstrumentId)
         );
         const action = accountDecision?.action?.toUpperCase();
         if (active) {
