@@ -293,10 +293,6 @@ impl HierarchicalVectorLearner {
                 feeder_keys:m.feeders.iter().map(|f|f.key.clone()).collect() });
         }
         let values = mainstreams.iter().map(|m|m.directional_value).collect::<Vec<_>>();
-        let n=values.len();
-        for i in 0..n { if let Some(x)=values[i] { for j in 0..n { if let Some(y)=values[j] {
-            self.mainstream_pairs[i*n+j].observe(x,y);
-        }}}}
         // The market coordinate is a quality-weighted aggregate of available
         // mainstream directional values. It remains unavailable when none exist.
         let market_weight = mainstreams.iter().filter(|mainstream| mainstream.directional_value.is_some())
@@ -305,13 +301,36 @@ impl HierarchicalVectorLearner {
             Some(mainstreams.iter().filter_map(|mainstream| mainstream.directional_value
                 .map(|value| value * mainstream.coverage)).sum::<f64>() / market_weight)
         };
+        let available_mainstream_count = mainstreams.iter()
+            .filter(|mainstream| mainstream.directional_value.is_some()).count();
+        let market_quality = if available_mainstream_count == 0 { 0.0 }
+            else { (market_weight / available_mainstream_count as f64).clamp(0.0,1.0) };
+        let n=values.len();
+        for i in 0..n {
+            if let Some(x)=values[i].filter(|_| mainstreams[i].coverage >= 0.25) {
+                for j in 0..n {
+                    if let Some(y)=values[j].filter(|_| mainstreams[j].coverage >= 0.25) {
+                        self.mainstream_pairs[i*n+j].observe(x,y);
+                    }
+                }
+            }
+        }
         let mut layer_values = normalized.iter().map(|f| f.directional_value)
             .chain(values.iter().copied()).collect::<Vec<_>>();
+        let mut layer_qualities = normalized.iter().map(|f| f.quality)
+            .chain(mainstreams.iter().map(|m|m.coverage)).collect::<Vec<_>>();
         layer_values.push(market_value);
+        layer_qualities.push(market_quality);
         let layer_n = layer_values.len();
-        for i in 0..layer_n { if let Some(x)=layer_values[i] { for j in 0..layer_n {
-            if let Some(y)=layer_values[j] { self.layer_pairs[i*layer_n+j].observe(x,y); }
-        }}}
+        for i in 0..layer_n {
+            if let Some(x)=layer_values[i].filter(|_| layer_qualities[i] >= 0.25) {
+                for j in 0..layer_n {
+                    if let Some(y)=layer_values[j].filter(|_| layer_qualities[j] >= 0.25) {
+                        self.layer_pairs[i*layer_n+j].observe(x,y);
+                    }
+                }
+            }
+        }
         self.observations=self.observations.saturating_add(1);
         self.last_event_time_ms=Some(event_time_ms);
         let relationships=(0..n).map(|i|(0..n).map(|j|self.mainstream_pairs[i*n+j].correlation()).collect()).collect();
