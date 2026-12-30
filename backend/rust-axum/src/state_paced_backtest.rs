@@ -1385,7 +1385,7 @@ fn decision_from_boundary(
                         hierarchy_snapshot.as_ref(),
                     ) {
                         let feeder_values = hierarchy.feeders.iter().filter_map(|feeder|
-                            feeder.normalized_value.map(|value| (feeder.key.clone(), value))
+                            (feeder.quality >= 0.25).then(|| feeder.normalized_value.map(|value| (feeder.key.clone(), value))).flatten()
                         ).collect::<std::collections::BTreeMap<_, _>>();
                         if feeder_values.is_empty() {
                             return Err("eligible adaptive backtest edge has no available feeder coordinates".to_owned());
