@@ -1142,3 +1142,16 @@ Complete account-local outcome supervision and timing predictions. For each comp
 ### Exact next implementation action
 
 Finish durable account-local timing outcome maturity and position/session identity. Trace the worker timing prediction outbox through its later-bar outcome maturation and ensure the exact account timing checkpoint receives only its own fills/price labels. Confirm the timing learner can validate a prediction whose edge ID came from that account's EdgeLifecycleState, and persist/restore that association under the full worker key. Then replace remaining generic `live:{venue}:{symbol}` state-paced session/position ownership with durable full-key account sessions (owner/broker/account/instrument), with lease fencing and recovery, and ensure account entry/exit decisions use the account session while generic market state is diagnostic only. Preserve independent reduce-only exits, hard-risk exits, risk checks, idempotency, reconciliation and phone-disconnect continuity. Wire scanner/Poke/API/frontend consumers and add same-instrument multi-account restart/replay tests. No builds/tests/scripts/CI.
+
+
+## Account-scoped timing outbox and order idempotency — 2026-12-30 — UNTESTED
+
+- `63fd1458a6f47a55c9044760029e1578107dd3ce` creates timing drafts from the exact account checkpoint's persisted edge, directional sample, calibration, completed activity-bar sequence, spread, provider commission and historical slippage. The shared instrument timing learner no longer supplies funded-account timing drafts.
+- `fe52cd675ad07a421055ec87957fe51ab2f1bef1` requires fresh spread age and finite spread evidence before account directional labels or timing drafts are staged.
+- `2665f508a04fc013fa95a5e40f4e089cadc32a47` adds a backend-owned account Mechanics decision ID to the live submission record; API clients cannot supply it.
+- `321a7792d06e8ad27fd52071188702205ea89025` binds each new live order's client-order ID and idempotency lookup to the exact account Mechanics decision, allowing one owner to act on the same market decision independently through separate broker accounts without colliding on the shared market decision ID.
+- These changes are UNTESTED. No builds/tests/compilers/formatters/scripts/CI were run.
+
+### Exact next implementation action
+
+Trace the actual order persistence and reconciliation consumers of `BrokerOrderSubmission` and verify the new `account_mechanics_decision_id` is stored and propagated through order intents, provider client IDs, fills, close/reduce-only operations, reconciliation and audit. Ensure unique indexes and all retries use the account-scoped decision identity while preserving the generic market decision as provenance. Then inspect the global `state_paced_sessions` and `state_paced_decisions` consumers: remove shared mutable session/position ownership from account execution by adding durable full-key owner/broker/account/instrument live session checkpoints, lease/fencing checks, account-specific entry/exit lifecycle and reconnect recovery. Keep generic market diagnostics non-authoritative. Finish scanner, Live API, Poke and web/mobile consumer wiring; add multi-account same-instrument idempotency/restart/reconciliation tests. Do not run builds/tests/scripts/CI.
