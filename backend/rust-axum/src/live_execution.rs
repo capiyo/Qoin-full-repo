@@ -2249,6 +2249,33 @@ pub(crate) async fn dispatch_state_paced_order(
             "dispatch_started":false
         }))).into_response();
     }
+    let account_session_proof = if submission.order.reduce_only {
+        None
+    } else {
+        let worker_key = crate::instrument_workers::InstrumentWorkerKey {
+            owner: owner_uid.clone(),
+            broker: broker_id.clone(),
+            account: account_id.to_owned(),
+            instrument: submission.order.instrument_id.clone(),
+        };
+        let scanner_owner = submission.scanner_lease_owner.as_deref().unwrap_or_default();
+        let scanner_generation = submission.scanner_lease_generation.unwrap_or_default();
+        match persist_account_execution_session(
+            &state, &worker_key, &submission.account_mechanics_decision_id,
+            scanner_owner, scanner_generation, now_ms,
+        ).await {
+            Ok(proof) => Some((worker_key, proof)),
+            Err(error) => {
+                tracing::error!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id,
+                    account_id=%account_id, instrument=%submission.order.instrument_id,
+                    "durable account execution session could not be persisted");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"the exact account live execution session could not be persisted",
+                    "dispatch_started":false
+                }))).into_response();
+            }
+        }
+    };
     // Only explicitly live accounts may cross the live-money dispatch boundary.
     // Testnet, paper and demo environments remain separate simulation environments.
     let mapped_account_filter = doc! {
@@ -2782,6 +2809,25 @@ pub(crate) async fn dispatch_state_paced_order(
             Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
                 "error":error,
                 "dispatch_started":false
+            }))).into_response(),
+        }
+    }
+    if let Some((worker_key, (worker_lease_owner, worker_fencing_generation))) =
+        account_session_proof.as_ref() {
+        match account_execution_session_is_current(
+            &state, worker_key, &submission.account_mechanics_decision_id,
+            submission.scanner_lease_owner.as_deref().unwrap_or_default(),
+            submission.scanner_lease_generation.unwrap_or_default(),
+            worker_lease_owner, *worker_fencing_generation,
+            chrono::Utc::now().timestamp_millis(),
+        ).await {
+            Ok(true) => {}
+            Ok(false) => return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error":"exact account execution session or worker fencing lease changed before broker dispatch",
+                "dispatch_started":false
+            }))).into_response(),
+            Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":error,"dispatch_started":false
             }))).into_response(),
         }
     }
