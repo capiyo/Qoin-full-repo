@@ -6546,6 +6546,7 @@ async fn persist_worker_adaptive_mechanics_decision(
     hierarchy_schema: &crate::adaptive_vector_hierarchy::HierarchicalVectorSchema,
     hierarchy_snapshot: &crate::adaptive_vector_hierarchy::HierarchicalVectorSnapshot,
     snapshot: &crate::adaptive_mechanics::AdaptiveWindowSnapshot,
+    reference_price: Option<f64>,
 ) -> Result<crate::adaptive_mechanics::AdaptiveMechanicsDecision, String> {
     use crate::adaptive_mechanics::{evaluate_adaptive_snapshot, AdaptiveMechanicsConfig, AdaptiveRelationshipState};
     use crate::instrument_workers::{adaptive_mechanics_workflow_id, AdaptiveMechanicsWorkerCheckpoint};
@@ -6585,18 +6586,63 @@ async fn persist_worker_adaptive_mechanics_decision(
     relationship_state.observe_provider_feeder_snapshot(schema, hierarchy_schema, hierarchy_snapshot)?;
     let effective_snapshot = adaptive_window_with_hierarchy(schema, snapshot, hierarchy_snapshot)
         .map_err(|error| format!("worker Adaptive Mechanics hierarchy window invalid: {error}"))?;
+    if let Some(price) = reference_price.filter(|price| price.is_finite() && *price > 0.0) {
+        relationship_state.mature_directional_outcomes(
+            schema, snapshot.event_time_cutoff_ms, price,
+        ).map_err(|error| format!("account directional outcome maturity failed: {error}"))?;
+    }
     let decision = evaluate_adaptive_snapshot(
         schema, &relationship_state, &effective_snapshot, &AdaptiveMechanicsConfig::default(),
     ).map_err(|error| format!("worker Adaptive Mechanics evaluation failed: {error}"))?;
-    relationship_state.observe_window(schema, &effective_snapshot)
-        .map_err(|error| format!("worker Adaptive Mechanics window update failed: {error}"))?;
     let edge_lifecycle = crate::edge_lifecycle::advance_edge_with_calibration(
-        previous_edge_lifecycle,
+        previous_edge_lifecycle.clone(),
         &effective_snapshot,
         &decision,
         AdaptiveMechanicsConfig::default().minimum_coverage,
         &relationship_state.temporal_calibration,
     ).map_err(|error| format!("account Adaptive Mechanics edge lifecycle failed: {error}"))?;
+
+    if let Some(previous) = previous_edge_lifecycle.as_ref().filter(|previous|
+        edge_lifecycle.superseded_transition.is_some()
+            || (matches!(edge_lifecycle.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED")
+                && !matches!(previous.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED"))
+    ) {
+        let outcome = match (previous.decision_eligible_at_ms, previous.first_deterioration_at_ms) {
+            (Some(eligible), Some(deteriorated)) if eligible <= deteriorated => "timely",
+            (Some(_), None) => "timely",
+            (Some(_), Some(_)) | (None, Some(_)) => "late",
+            (None, None) => "unpromoted",
+        };
+        let scale_outcomes = previous.scales.iter().map(|scale| (
+            scale.name.clone(),
+            outcome == "timely" && scale.maturity >= 0.5 && scale.confidence >= 0.35,
+        )).collect::<Vec<_>>();
+        relationship_state.record_completed_edge(
+            previous.first_detectable_at_ms,
+            previous.first_mature_at_ms,
+            previous.peak_strength_at_ms,
+            snapshot.event_time_cutoff_ms,
+            previous.maximum_strength,
+            if edge_lifecycle.superseded_transition.is_some() { 1.0 } else { edge_lifecycle.decay_progression },
+            previous.decision_eligible_at_ms,
+            previous.first_deterioration_at_ms,
+            &scale_outcomes,
+        ).map_err(|error| format!("account temporal edge outcome calibration failed: {error}"))?;
+    }
+
+    if decision.evidence_readiness.ready
+        && matches!(decision.action.as_str(), "buy" | "sell")
+    {
+        if let Some(price) = reference_price.filter(|price| price.is_finite() && *price > 0.0) {
+            let horizon_ms = crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS
+                .saturating_mul(decision.temporal.decision_horizon_windows.clamp(1, 288) as i64);
+            relationship_state.record_directional_decision(
+                schema, &effective_snapshot, &decision, &edge_lifecycle.edge_id, price, horizon_ms,
+            ).map_err(|error| format!("account directional decision staging failed: {error}"))?;
+        }
+    }
+    relationship_state.observe_window(schema, &effective_snapshot)
+        .map_err(|error| format!("worker Adaptive Mechanics window update failed: {error}"))?;
     let edge_execution_eligible = edge_lifecycle.execution_eligible(snapshot.event_time_cutoff_ms);
     let checkpoint = AdaptiveMechanicsWorkerCheckpoint {
         owner_uid: worker_key.owner.clone(),
@@ -8495,6 +8541,12 @@ pub(crate) async fn ingest(
                                                     match persist_worker_adaptive_mechanics_decision(
                                                         &s, worker_key, &schema, &hierarchy_schema,
                                                         account_hierarchy, &account_snapshot,
+                                                        event.price.filter(|_| event.event_type == "trade")
+                                                            .or_else(|| snapshot.last_price.filter(|price|
+                                                                price.is_finite() && *price > 0.0
+                                                                    && snapshot.last_price_ts_ms.is_some_and(|timestamp|
+                                                                        timestamp <= event.ts_ms
+                                                                            && event.ts_ms.saturating_sub(timestamp) <= 30_000))),
                                                     ).await {
                                                         Ok(account_decision) => {
                                                             let worker_snapshot = match s.instrument_workers.snapshot(worker_key).await {
