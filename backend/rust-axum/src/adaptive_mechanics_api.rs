@@ -679,11 +679,10 @@ pub(super) async fn observe(
         }
     }
 
-    // Decision first, observation second: a window can never train its own signal.
-    if effective_snapshot.variables.iter().any(|item| item.value.is_some() && item.quality > 0.0) {
-        relationships.observe_window(&schema, &effective_snapshot)
-            .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
-    }
+    // Decision first, observation second: every completed bar advances causal
+    // chronology, including an all-missing bar. Missing values remain None.
+    relationships.observe_window(&schema, &effective_snapshot)
+        .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
 
     // Lifecycle status mirrors the same evidence result returned to live and backtest callers.
     let lifecycle_status = if schema.variables.is_empty() {
