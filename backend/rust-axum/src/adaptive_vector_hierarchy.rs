@@ -239,7 +239,7 @@ impl HierarchicalVectorLearner {
             let expected_source = schema.mainstreams.iter().flat_map(|mainstream| mainstream.feeders.iter())
                 .find(|feeder| feeder.key.as_str() == o.key.as_str()).map(|feeder| feeder.source.as_str());
             if expected_source != Some(o.source.as_str())
-                || (o.status == FeederStatus::Unsupported && !o.source.starts_with("unavailable:"))
+                || (o.status == FeederStatus::Unsupported) != o.source.starts_with("unavailable:")
                 || (o.status == FeederStatus::Stale && o.event_time_ms >= event_time_ms)
                 || o.source.trim().is_empty() || !o.quality.is_finite() || !(0.0..=1.0).contains(&o.quality)
                 || o.event_time_ms <= 0 || o.event_time_ms > event_time_ms
