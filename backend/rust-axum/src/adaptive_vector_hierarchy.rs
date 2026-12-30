@@ -1299,6 +1299,57 @@ mod tests {
     }
 
     #[test]
+    fn feeder_relationship_replay_is_identical_across_checkpoint_restart() {
+        let s = schema();
+        let mut continuous = HierarchicalVectorLearner::new(&s).unwrap();
+        let mut resumed = continuous.clone();
+        for index in 0..100_i64 {
+            let edge_id = format!("replay-link-{index}");
+            let a = if index % 2 == 0 { 0.9 } else { 0.1 };
+            let b = if index % 3 == 0 { 0.9 } else { 0.1 };
+            let outcome = if a > 0.5 { 0.9 } else { -0.9 };
+            let values = BTreeMap::from([("ewma".to_owned(), a), ("atr".to_owned(), b)]);
+            for learner in [&mut continuous, &mut resumed] {
+                learner.queue_edge_outcome(&edge_id, 20_000 + index, values.clone()).unwrap();
+                learner.mature_edge_outcome(&s, &edge_id, 20_000 + index, 20_001 + index, outcome).unwrap();
+            }
+            if index == 49 {
+                resumed = HierarchicalVectorLearner::restore(&s, &resumed.checkpoint().unwrap()).unwrap();
+            }
+        }
+        assert_eq!(continuous, resumed);
+        assert_eq!(continuous.feeder_relationships["ewma->atr"].status, "active");
+    }
+
+    #[test]
+    fn relationship_updates_only_affect_the_next_completed_bar() {
+        let s = schema();
+        let mut learner = HierarchicalVectorLearner::new(&s).unwrap();
+        let first = learner.observe(&s, 1_000, &[
+            FeederMeasurement { key:"ewma".into(), raw_value:Some(0.9), quality:1.0,
+                source:"market:ewma".into(), event_time_ms:900, available_at_ms:900,
+                status:FeederStatus::Available },
+            FeederMeasurement { key:"atr".into(), raw_value:Some(0.9), quality:1.0,
+                source:"market:atr".into(), event_time_ms:900, available_at_ms:900,
+                status:FeederStatus::Available },
+            FeederMeasurement { key:"depth".into(), raw_value:None, quality:0.0,
+                source:"book:depth".into(), event_time_ms:900, available_at_ms:900,
+                status:FeederStatus::Missing },
+        ]).unwrap();
+        let original_target = first.feeders.iter().find(|feeder| feeder.key == "atr")
+            .unwrap().interconnected_value.unwrap();
+        learner.queue_edge_outcome("next-bar-link", 1_000, BTreeMap::from([
+            ("ewma".to_owned(), 0.9), ("atr".to_owned(), 0.9),
+        ])).unwrap();
+        // One label is insufficient to activate a link; this also verifies
+        // that the immutable first snapshot is never retroactively rewritten.
+        learner.mature_edge_outcome(&s, "next-bar-link", 1_000, 1_100, 0.9).unwrap();
+        assert_eq!(first.feeders.iter().find(|feeder| feeder.key == "atr")
+            .unwrap().interconnected_value, Some(original_target));
+        assert_eq!(learner.feeder_relationships["ewma->atr"].status, "candidate");
+    }
+
+    #[test]
     fn mainstream_relationships_include_direct_only_nodes_and_apply_after_maturity() {
         let mut s = schema();
         s.fingerprint = "mainstream-link-direct-v1".into();
