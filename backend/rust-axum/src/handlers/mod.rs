@@ -6632,6 +6632,8 @@ async fn persist_worker_adaptive_mechanics_decision(
 
     if decision.evidence_readiness.ready
         && matches!(decision.action.as_str(), "buy" | "sell")
+        && effective_snapshot.spread_bps.is_some_and(|spread| spread.is_finite() && spread >= 0.0)
+        && effective_snapshot.spread_age_ms.is_some_and(|age| (0..=30_000).contains(&age))
     {
         if let Some(price) = reference_price.filter(|price| price.is_finite() && *price > 0.0) {
             let horizon_ms = crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS
@@ -8610,7 +8612,9 @@ pub(crate) async fn ingest(
                                                                             let worker_close_price = timing.and_then(|state| state.last_bar_close_price)
                                                                                 .filter(|price| price.is_finite() && *price > 0.0);
                                                                             let spread_bps = account_snapshot.spread_bps
-                                                                                .filter(|spread| spread.is_finite() && *spread >= 0.0);
+                                                                                .filter(|spread| spread.is_finite() && *spread >= 0.0)
+                                                                                .filter(|_| account_snapshot.spread_age_ms
+                                                                                    .is_some_and(|age| (0..=30_000).contains(&age)));
                                                                             if let (Some(timing), Some(worker_close_price), Some(spread_bps)) =
                                                                                 (timing, worker_close_price, spread_bps)
                                                                             {
