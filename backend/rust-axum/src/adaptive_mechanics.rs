@@ -1124,8 +1124,10 @@ impl AdaptiveRelationshipState {
         schema: &AdaptiveVariableSchema,
     ) -> Result<Self, String> {
         let old_n = self.variable_keys.len();
-        if !self.variable_registry.is_empty() && !registry_matches_schema(&self.variable_registry, old_schema) {
-            return Err("persisted variable registry does not match the old schema".into());
+        if !self.variable_registry.is_empty()
+            && (self.variable_registry_version != ADAPTIVE_VARIABLE_REGISTRY_VERSION
+                || !registry_matches_schema(&self.variable_registry, old_schema)) {
+            return Err("persisted variable registry version or schema does not match the old schema".into());
         }
         let old_schema_keys = old_schema.variables.iter()
             .map(|definition| definition.key.clone()).collect::<Vec<_>>();
@@ -3407,10 +3409,21 @@ mod authoritative_variable_registry_tests {
         let schema = discover_adaptive_schema(&metadata, &capabilities).unwrap();
         let learner = AdaptiveRelationshipState::new(&schema).unwrap();
         assert!(learner.variable_registry.iter().all(|entry| entry.normalized_weight == 0.0));
+        let mut legacy: serde_json::Value = serde_json::from_slice(&learner.serialize_checkpoint().unwrap()).unwrap();
+        legacy.as_object_mut().unwrap().remove("variable_registry");
+        legacy.as_object_mut().unwrap().remove("variable_registry_version");
+        let migrated = AdaptiveRelationshipState::restore_checkpoint(&schema, &serde_json::to_vec(&legacy).unwrap()).unwrap();
+        assert_eq!(migrated.variable_registry_version, ADAPTIVE_VARIABLE_REGISTRY_VERSION);
+        assert_eq!(migrated.variable_registry.len(), schema.variables.len());
+
         let mut value: serde_json::Value = serde_json::from_slice(&learner.serialize_checkpoint().unwrap()).unwrap();
         value["variable_registry"][0]["normalized_weight"] = serde_json::json!(0.25);
         let corrupt = serde_json::to_vec(&value).unwrap();
         assert!(AdaptiveRelationshipState::restore_checkpoint(&schema, &corrupt).is_err());
+
+        let mut bad_version: serde_json::Value = serde_json::from_slice(&learner.serialize_checkpoint().unwrap()).unwrap();
+        bad_version["variable_registry_version"] = serde_json::json!(0);
+        assert!(AdaptiveRelationshipState::restore_checkpoint(&schema, &serde_json::to_vec(&bad_version).unwrap()).is_err());
     }
 }
 
