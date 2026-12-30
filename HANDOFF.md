@@ -1103,3 +1103,13 @@ Complete the account-scoped entry lifecycle end-to-end. Trace how account-specif
 ### Exact next implementation action
 
 Make the account worker own the full adaptive edge lifecycle and temporal learner, rather than passing a synthetic account decision ID into the existing timing eligibility gate. Reuse the existing `EdgeLifecycleState` transition function with the exact account worker's completed-window Adaptive Mechanics decision, relationship state, schema fingerprint and account-local outcome queue. Persist edge lifecycle and timing prediction/outcome state in the worker's existing fenced Mongo checkpoint. Route only the owning account's validated edge ID/fingerprint/direction into `timing_entry_eligible_for_pattern`; do not borrow the global `market_signal_snapshots` edge. Add restart/replay and two-account same-instrument tests. Then continue account-keying the state-paced session/position lifecycle and update scanner, Poke and web/mobile decision consumers. No builds, tests, compilers, scripts or CI.
+
+
+## Worker lease fencing for account decision persistence — 2026-12-30 — UNTESTED
+
+- `4ece7fe65ac0705db42e7bd0bec46c105db24a31` adds an explicit exact-key worker lease check to the completed-window Adaptive Mechanics decision helper, matching the per-tick helper. An expired or unowned worker cannot publish an account decision.
+- No tests/builds/compilers/formatters/scripts/CI were run. The change is UNTESTED.
+
+### Exact next action
+
+Continue with per-account completed-window edge lifecycle. Add an optional `EdgeLifecycleState` to `AdaptiveMechanicsWorkerCheckpoint`, migrate and validate it against the exact worker key/schema, advance it only from a completed account-specific Adaptive Mechanics window and persist its real edge ID, relationship fingerprint, generation, direction and eligibility in the immutable account decision record. Then make live dispatch consume those real account-local lifecycle fields and match account-local Adaptive Timing patterns. Do not synthesize edge identity from an arbitrary decision timestamp. Keep generic shared learner/cache diagnostic-only, preserve reduce-only exits and exact leases, and add multi-account replay/restart tests without running any build/test/script/CI.
