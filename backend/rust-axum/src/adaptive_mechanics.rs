@@ -527,12 +527,11 @@ impl AdaptiveRelationshipState {
     pub fn new(schema: &AdaptiveVariableSchema) -> Result<Self, AdaptiveMechanicsError> {
         let n = schema.variables.len();
         if n > MAX_ADAPTIVE_VARIABLES { return Err(AdaptiveMechanicsError::SchemaTooLarge); }
-        let prior_total = schema.variables.iter()
-            .map(|item| item.prior_directional_weight.abs()).sum::<f64>();
+        // Independent variable weights start from an explicit equal-weight
+        // aggregation prior. Signed influence remains a separate coefficient.
+        let equal_variable_weight = if n > 0 { 1.0 / n as f64 } else { 0.0 };
         let variable_registry = schema.variables.iter().map(|item| {
-            let normalized_weight = if prior_total > 0.0 {
-                item.prior_directional_weight.abs() / prior_total
-            } else { 0.0 };
+            let normalized_weight = equal_variable_weight;
             AdaptiveVariableRegistryEntry {
                 key: item.key.clone(),
                 source: item.source.clone(),
@@ -641,9 +640,8 @@ impl AdaptiveRelationshipState {
             }
         }
         self.observations=self.observations.checked_add(1).ok_or(AdaptiveMechanicsError::InvalidSnapshot)?;
-        for entry in &mut self.variable_registry {
-            if values.get(schema.variables.iter().position(|definition| definition.key == entry.key).unwrap_or(usize::MAX))
-                .is_some_and(Option::is_some) {
+        for (entry, value) in self.variable_registry.iter_mut().zip(&values) {
+            if value.is_some() {
                 entry.learning_observations = entry.learning_observations.saturating_add(1);
             }
         }
@@ -700,9 +698,8 @@ impl AdaptiveRelationshipState {
             }
         }
         self.observations = self.observations.saturating_add(1);
-        for entry in &mut self.variable_registry {
-            if values.get(schema.variables.iter().position(|definition| definition.key == entry.key).unwrap_or(usize::MAX))
-                .is_some_and(Option::is_some) {
+        for (entry, value) in self.variable_registry.iter_mut().zip(&values) {
+            if value.is_some() {
                 entry.learning_observations = entry.learning_observations.saturating_add(1);
             }
         }
@@ -1493,6 +1490,7 @@ fn registry_matches_schema(
             && entry.feeders[0].source == definition.source
             && entry.feeders[0].normalized_weight == 1.0
             && entry.feeders[0].normalized_weight.is_finite()
+            && (0.0..=1.0).contains(&entry.feeders[0].normalized_weight)
             && (0.0..=1.0).contains(&entry.normalized_weight)
             && entry.signed_influence.is_finite()
             && (-1.0..=1.0).contains(&entry.signed_influence)
