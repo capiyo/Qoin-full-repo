@@ -258,6 +258,9 @@ pub(crate) async fn queue_edge_outcome_for_observed_workflows(
             if existing.feeder_values != feeder_values {
                 return Err("edge decision already queued with a different feeder vector".into());
             }
+            // Count an identical durable sample as successfully queued so an
+            // event retry is idempotent rather than reported as missing.
+            queued += 1;
             continue;
         }
         learner.queue_edge_outcome(edge_id, decision_ts_ms, feeder_values)?;
