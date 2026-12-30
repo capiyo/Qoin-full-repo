@@ -2659,3 +2659,56 @@ mod poke_provider_event_tests {
         assert_eq!(state.adaptive_timing.as_ref().unwrap().last_bar_sequence, 1);
     }
 }
+
+
+#[cfg(test)]
+mod adaptive_mechanics_worker_scope_tests {
+    use super::*;
+
+    #[test]
+    fn adaptive_checkpoint_is_bound_to_exact_worker_identity() {
+        let key = InstrumentWorkerKey {
+            owner: "owner-a".into(), broker: "binance".into(),
+            account: "account-a".into(), instrument: "BTCUSDT".into(),
+        };
+        let metadata = crate::adaptive_mechanics::InstrumentFeatureMetadata {
+            instrument_id: "canonical-btc-usdt".into(), venue_id: "binance_usdm".into(),
+            market_type: "derivatives".into(), supported_variable_keys: vec!["order_flow_imbalance".into()],
+        };
+        let capability = crate::adaptive_mechanics::ProviderVariableCapability {
+            key: "order_flow_imbalance".into(), label: "Order flow".into(),
+            source: "provider:order-flow".into(), prior_directional_weight: 0.5, enabled: true,
+        };
+        let schema = crate::adaptive_mechanics::discover_adaptive_schema(&metadata, &[capability]).unwrap();
+        let relationship_state = crate::adaptive_mechanics::AdaptiveRelationshipState::new(&schema).unwrap();
+        let checkpoint = AdaptiveMechanicsWorkerCheckpoint {
+            owner_uid: key.owner.clone(), broker_id: key.broker.clone(),
+            account_id: key.account.clone(), worker_instrument_id: key.instrument.clone(),
+            schema, relationship_state, last_decision: None, last_decision_at_ms: None,
+            hierarchy_workflow_id: adaptive_mechanics_workflow_id(&key),
+        };
+        assert!(checkpoint.validate_for_worker(&key).is_ok());
+        let mut other = key.clone();
+        other.owner = "owner-b".into();
+        assert!(checkpoint.validate_for_worker(&other).is_err());
+        other = key.clone();
+        other.broker = "alpaca".into();
+        assert!(checkpoint.validate_for_worker(&other).is_err());
+        other = key.clone();
+        other.account = "account-b".into();
+        assert!(checkpoint.validate_for_worker(&other).is_err());
+        other = key.clone();
+        other.instrument = "ETHUSDT".into();
+        assert!(checkpoint.validate_for_worker(&other).is_err());
+    }
+
+    #[test]
+    fn worker_schema_v6_migration_does_not_seed_shared_adaptive_state() {
+        let mut legacy = InstrumentWorkerState::default();
+        legacy.schema_version = 5;
+        legacy.adaptive_mechanics = None;
+        let migrated = migrate_worker_state_schema(legacy).unwrap();
+        assert_eq!(migrated.schema_version, 6);
+        assert!(migrated.adaptive_mechanics.is_none());
+    }
+}
