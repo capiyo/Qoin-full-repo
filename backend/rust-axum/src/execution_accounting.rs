@@ -483,7 +483,6 @@ pub async fn persist_position_close_settlement(
     if identity.opening_account_mechanics_decision_id.is_none()
         && (identity.opening_account_risk_plan_id.is_some()
             || identity.opening_schema_fingerprint.is_some()
-            || identity.opening_edge_id.is_some()
             || identity.opening_edge_generation.is_some()
             || identity.opening_session_generation.is_some()
             || identity.opening_worker_fencing_generation.is_some())
