@@ -1237,3 +1237,15 @@ Review the account decision ID and execution-attempt API contract end-to-end: en
 ### Exact next implementation action
 
 Complete the durable account risk plan and full session/position ownership. Ensure every new opening order is paired with account-specific fresh quote, account snapshot, equity-based risk budget, native protective stop, instrument contract sizing and account-local timing evidence, and that the dispatch boundary recomputes/validates this plan rather than trusting client data. Then audit Live session APIs, worker lease recovery, scanner Poke, AppHeader Poke, paper session and order reconciliation to ensure no shared state-paced session/position can authorize or veto an account. Add multi-account same-instrument risk, order idempotency, execution-attempt replay, restart and phone-disconnect regression tests. No builds/tests/scripts/CI.
+
+
+## Account decision execution attempts surfaced in both clients — 2026-12-30 — UNTESTED
+
+- `c9a065db1df0edb3082abb3c7a86f17236b16835` and `872c0061e5851fcb014cd07e6c03a17e7a8a2ca3` expose and type owner/broker/account/instrument plus account edge identity in execution-attempt responses.
+- `a7d16ab0c62aa9a8eb8d742823e7dc9ebe4ce5b3` polls account decision IDs and shows their execution outcomes in web Mechanics.
+- `5b99ff95a296c98c1c8818f1858377de37cdd5d8` adds the same account-attempt polling and display to mobile Mechanics.
+- These changes are UNTESTED. No builds, tests, compilers, formatters, scripts or CI were run.
+
+### Exact next implementation action
+
+Finish account risk planning and durable account execution lifecycle. Scanner currently refuses opening orders without an account-local protective stop; create a persisted risk plan from exact account equity/balance, fresh quote, instrument contract, account policy and account-local temporal calibration, then revalidate it at dispatch. Trace and update the order ledger/reconciliation path so every attempt and fill is keyed by owner/broker/account/instrument and account decision ID, including unique indexes and retry races. Then ensure Live session start/resume/stop, scanner worker leases, Poke workflows and app disconnect recovery use only durable full-key account sessions; shared state-paced sessions, decisions and adaptive caches must remain diagnostic-only. Add same-owner same-instrument multi-account concurrency, restart, lease-loss, idempotency, risk and reconciliation regression tests. Do not run builds/tests/scripts/CI.
