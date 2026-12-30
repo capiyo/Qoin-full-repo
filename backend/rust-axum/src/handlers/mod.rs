@@ -2444,8 +2444,14 @@ fn decision_execution_attempt_view(attempt: &Document) -> serde_json::Value {
     let string = |key: &str| attempt.get_str(key).ok().map(str::to_owned);
     let timestamp = |key: &str| attempt.get_i64(key).ok();
     serde_json::json!({
+        "owner_uid": string("owner_uid"),
         "account_id": string("account_id"),
         "provider": string("broker_id"),
+        "instrument_id": string("instrument_id"),
+        "account_mechanics_decision_id": string("account_mechanics_decision_id"),
+        "adaptive_edge_id": string("adaptive_edge_id"),
+        "adaptive_edge_generation": timestamp("adaptive_edge_generation"),
+        "adaptive_edge_direction": string("adaptive_edge_direction"),
         "status": string("status"),
         "skip_reason": string("skip_reason"),
         "client_order_id": string("client_order_id"),
