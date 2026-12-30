@@ -2053,9 +2053,16 @@ pub(crate) async fn get_position_operation(
                                                                             "position_quantity_not_converged"
                                                                         }.into());
                                                                     } else {
+                                                                        let mut fee_conversion_rates = std::collections::HashMap::new();
+                                                                        if !instrument_spec.quote_currency.eq_ignore_ascii_case(&account_currency) {
+                                                                            fee_conversion_rates.insert(
+                                                                                instrument_spec.quote_currency.to_ascii_uppercase(),
+                                                                                instrument_spec.price_currency_to_account_rate,
+                                                                            );
+                                                                        }
                                                                         match crate::execution_accounting::settle_position_close(
                                                                             &pre_close_position,&account_currency,&reports,
-                                                                            &std::collections::HashMap::new(),&instrument_spec.quote_currency,
+                                                                            &fee_conversion_rates,&instrument_spec.quote_currency,
                                                                             instrument_spec.price_currency_to_account_rate,
                                                                             instrument_spec.contract_multiplier,to_ms
                                                                         ) {
