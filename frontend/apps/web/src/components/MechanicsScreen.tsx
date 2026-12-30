@@ -70,6 +70,8 @@ type HierarchyFeederView = {
   status: "available" | "missing" | "stale" | "invalid" | "unsupported" | string;
   normalized_value: number | null;
   directional_value: number | null;
+  interconnected_value?: number | null;
+  interconnected_directional_value?: number | null;
   quality: number;
   learned_influence: number;
   source: string;
@@ -83,6 +85,21 @@ type HierarchyMainstreamView = {
   coverage: number;
   feeder_keys: string[];
 };
+type HierarchyRelationshipView = {
+  source_key: string;
+  target_key: string;
+  source_provenance: string;
+  target_provenance: string;
+  normalization_fingerprint: string;
+  training: { count: number };
+  validation_samples: number;
+  validation_baseline_sse: number;
+  validation_model_sse: number;
+  signed_influence: number;
+  weight: number;
+  confidence: number;
+  status: "candidate" | "active" | "rejected" | string;
+};
 type HierarchySnapshotView = {
   event_time_ms?: number;
   feeders: HierarchyFeederView[];
@@ -92,6 +109,8 @@ type HierarchySnapshotView = {
   market_directional_value?: number | null;
   layer_keys: string[];
   all_layer_relationships: number[][];
+  feeder_relationship_states?: HierarchyRelationshipView[];
+  mainstream_relationship_states?: HierarchyRelationshipView[];
 };
 type AdaptiveReplayDecision = QoinVectorDecision & {
   hierarchy?: { normalized_snapshot?: HierarchySnapshotView } | null;
@@ -203,20 +222,19 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
     nodes.push({ id: "force", label: outcome, point: [0, 0.28, 0], kind: "center", radius: 22 });
     const edges: SceneEdge[] = [];
 
-    // Fully connect every discovered market variable, regardless of schema size.
-    // Use the mean of both directed attention weights where available.
-    const layerIndex = new Map((hierarchy?.layer_keys ?? []).map((key, index) => [key, index]));
-    const hierarchyMatrix = hierarchy?.all_layer_relationships ?? [];
+    // Draw only outcome-validated directed mainstream links. Descriptive
+    // same-bar correlations are not substitutes for learned influence weights.
+    const mainstreamLinks = hierarchy?.mainstream_relationship_states ?? [];
     for (let from = 0; from < domains.length; from++) {
       for (let to = from + 1; to < domains.length; to++) {
-        const left = layerIndex.get("mainstream:" + domains[from].key);
-        const right = layerIndex.get("mainstream:" + domains[to].key);
-        const learned = left != null && right != null ? hierarchyMatrix[left]?.[right] : undefined;
-        const forward = attention(domains[from].key, domains[to].key);
-        const reverse = attention(domains[to].key, domains[from].key);
-        const strength = typeof learned === "number" && Number.isFinite(learned)
-          ? Math.abs(learned)
-          : forward != null && reverse != null ? (forward + reverse) / 2 : forward ?? reverse ?? 0;
+        const forward = mainstreamLinks.find(link =>
+          link.source_key === domains[from].key && link.target_key === domains[to].key);
+        const reverse = mainstreamLinks.find(link =>
+          link.source_key === domains[to].key && link.target_key === domains[from].key);
+        const strength = Math.max(
+          forward?.status === "active" ? forward.weight * forward.confidence : 0,
+          reverse?.status === "active" ? reverse.weight * reverse.confidence : 0,
+        );
         edges.push({ from, to, strength });
       }
     }
@@ -251,20 +269,20 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
       };
     }),
   ];
-  const layerIndex = new Map((hierarchy?.layer_keys ?? []).map((key, index) => [key, index]));
-  const matrix = hierarchy?.all_layer_relationships ?? [];
-  const mainIndex = layerIndex.get(`mainstream:${domain.key}`);
+  const feederLinks = hierarchy?.feeder_relationship_states ?? [];
   const edges: SceneEdge[] = [];
   observedFeeders.forEach((feeder, i) => {
-    const from = layerIndex.get(`feeder:${feeder.key}`);
-    if (mainIndex != null && from != null) {
-      const strength = matrix[from]?.[mainIndex];
-      edges.push({ from: i + 1, to: 0, strength: typeof strength === "number" ? Math.abs(strength) : 0 });
-    }
+    edges.push({ from: i + 1, to: 0,
+      strength: Math.max(0, Math.min(1, feeder.learned_influence * feeder.quality)) });
     for (let j = i + 1; j < observedFeeders.length; j++) {
-      const to = layerIndex.get(`feeder:${observedFeeders[j].key}`);
-      const strength = from != null && to != null ? matrix[from]?.[to] : undefined;
-      edges.push({ from: i + 1, to: j + 1, strength: typeof strength === "number" ? Math.abs(strength) : 0 });
+      const other = observedFeeders[j];
+      const forward = feederLinks.find(link => link.source_key === feeder.key && link.target_key === other.key);
+      const reverse = feederLinks.find(link => link.source_key === other.key && link.target_key === feeder.key);
+      const strength = Math.max(
+        forward?.status === "active" ? forward.weight * forward.confidence : 0,
+        reverse?.status === "active" ? reverse.weight * reverse.confidence : 0,
+      );
+      edges.push({ from: i + 1, to: j + 1, strength });
     }
   });
   return { nodes, edges };
@@ -789,12 +807,18 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
             const age = hierarchy?.event_time_ms != null && feeder.event_time_ms != null ? Math.max(0, hierarchy.event_time_ms - feeder.event_time_ms) : null;
             return <div key={feeder.key} style={{display:"grid",gap:3,padding:"7px 0",borderBottom:"1px solid #2B3139"}}>
               <strong style={{fontSize:11,color:"#EAECEF"}}>{feeder.key.replaceAll("_"," ")} · {feeder.normalized_value == null ? "UNAVAILABLE" : feeder.normalized_value.toFixed(4)}</strong>
-              <span style={{fontSize:10,color:"#848E9C"}}>{(feeder.status ?? "missing").toUpperCase()} · Direction {feeder.directional_value == null ? "—" : feeder.directional_value.toFixed(4)} · Quality {feeder.quality.toFixed(3)} · Age {age == null ? "—" : Math.round(age/1000)+"s"}</span>
+              <span style={{fontSize:10,color:"#848E9C"}}>{(feeder.status ?? "missing").toUpperCase()} · Raw normalized {feeder.normalized_value == null ? "—" : feeder.normalized_value.toFixed(4)} · Interconnected {feeder.interconnected_value == null ? "—" : feeder.interconnected_value.toFixed(4)} · Direction {feeder.directional_value == null ? "—" : feeder.directional_value.toFixed(4)} · Feeder weight {feeder.learned_influence.toFixed(4)} · Quality {feeder.quality.toFixed(3)} · Age {age == null ? "—" : Math.round(age/1000)+"s"}</span>
               <span style={{fontSize:10,color:"#848E9C"}}>Source: {feeder.source}</span>
             </div>;
           })}
         </div>
-        <footer className="qoin-vector-modal-foot"><span><i className="qoin-vector-key center" /> Mainstream center</span><span><i className="qoin-vector-key feeder" /> Feeder variables</span><strong>{activeDomain.feeders.length} feeders · {activeDomain.feeders.length * (activeDomain.feeders.length + 1) / 2} edges · no self-loops</strong></footer>
+        <div style={{display:"grid",gap:5,padding:"8px 16px",maxHeight:140,overflowY:"auto",borderTop:"1px solid #2B3139"}}>
+           <strong style={{fontSize:10,color:"#EAECEF"}}>Validated feeder relationships</strong>
+           {(isAdaptiveReplayDecision(visibleDecision) ? visibleDecision.hierarchy?.normalized_snapshot?.feeder_relationship_states?.filter(link => link.source_key.startsWith(activeDomain.key + "__") && link.target_key.startsWith(activeDomain.key + "__")) ?? [] : []).map(link => <span key={link.source_key+"->"+link.target_key} style={{fontSize:10,color:"#848E9C"}}>{link.source_key} → {link.target_key} · {link.status.toUpperCase()} · signed {link.signed_influence.toFixed(3)} · weight {link.weight.toFixed(3)} · confidence {link.confidence.toFixed(3)} · train {link.training.count} / validate {link.validation_samples}</span>)}
+           <strong style={{fontSize:10,color:"#EAECEF",marginTop:4}}>Mainstream relationships</strong>
+           {(isAdaptiveReplayDecision(visibleDecision) ? visibleDecision.hierarchy?.normalized_snapshot?.mainstream_relationship_states?.filter(link => link.source_key === activeDomain.key || link.target_key === activeDomain.key) ?? [] : []).map(link => <span key={link.source_key+"->"+link.target_key} style={{fontSize:10,color:"#848E9C"}}>{link.source_key} → {link.target_key} · {link.status.toUpperCase()} · signed {link.signed_influence.toFixed(3)} · weight {link.weight.toFixed(3)} · confidence {link.confidence.toFixed(3)} · train {link.training.count} / validate {link.validation_samples}</span>)}
+         </div>
+         <footer className="qoin-vector-modal-foot"><span><i className="qoin-vector-key center" /> Mainstream center</span><span><i className="qoin-vector-key feeder" /> Feeder variables</span><strong>{activeDomain.feeders.length} actual feeders · {isAdaptiveReplayDecision(visibleDecision) ? (visibleDecision.hierarchy?.normalized_snapshot?.feeder_relationship_states?.filter(link => link.status === "active" && link.source_key.startsWith(activeDomain.key + "__")).length ?? 0) : 0} active outgoing links</strong></footer>
       </section>
     </div>, document.body) : null}
 
