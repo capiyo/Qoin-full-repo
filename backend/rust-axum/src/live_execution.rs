@@ -2821,6 +2821,86 @@ mod tests {
         }
     }
 
+    fn account_mechanics_record(owner: &str, account: &str, edge_id: &str) -> Document {
+        let worker = crate::instrument_workers::InstrumentWorkerKey {
+            owner: owner.to_owned(),
+            broker: "exness".to_owned(),
+            account: account.to_owned(),
+            instrument: "EURUSD".to_owned(),
+        };
+        doc! {
+            "_id": format!("decision-{account}"),
+            "owner_uid": owner,
+            "broker_id": "exness",
+            "account_id": account,
+            "instrument_id": "EURUSD",
+            "venue_id": "exness-fx",
+            "event_time_ms": 100_000_i64,
+            "schema_fingerprint": "schema-v1",
+            "hierarchy_workflow_id": crate::instrument_workers::adaptive_mechanics_workflow_id(&worker),
+            "decision_source": "completed_window",
+            "edge_execution_eligible": true,
+            "decision": {
+                "action": "buy",
+                "schema_fingerprint": "schema-v1",
+                "evidence_readiness": { "ready": true }
+            },
+            "edge_lifecycle": {
+                "edge_id": edge_id,
+                "instrument_id": "EURUSD",
+                "venue_id": "exness-fx",
+                "schema_fingerprint": "schema-v1",
+                "relationship_fingerprint": format!("relationship-{account}"),
+                "model_version": crate::adaptive_mechanics::ADAPTIVE_MECHANICS_MODEL_VERSION,
+                "lifecycle_status": "DECISION_ELIGIBLE",
+                "direction": "buy",
+                "generation": 3_i64,
+                "decision_eligible_at_ms": 90_000_i64,
+                "last_event_time_ms": 100_000_i64,
+                "expired_at_ms": mongodb::bson::Bson::Null,
+                "invalidated_at_ms": mongodb::bson::Bson::Null,
+            }
+        }
+    }
+
+    #[test]
+    fn same_instrument_account_mechanics_decisions_cannot_cross_authorize() {
+        use crate::broker_contract::OrderSide;
+        let first = account_mechanics_record("owner-1", "account-a", "edge-a");
+        let second = account_mechanics_record("owner-1", "account-b", "edge-b");
+        let first_key = crate::instrument_workers::InstrumentWorkerKey {
+            owner: "owner-1".into(), broker: "exness".into(),
+            account: "account-a".into(), instrument: "EURUSD".into(),
+        };
+        let second_key = crate::instrument_workers::InstrumentWorkerKey {
+            owner: "owner-1".into(), broker: "exness".into(),
+            account: "account-b".into(), instrument: "EURUSD".into(),
+        };
+        let first_link = account_mechanics_execution_link(
+            &first, "owner-1", "exness", "account-a", "EURUSD", "exness-fx",
+            &crate::instrument_workers::adaptive_mechanics_workflow_id(&first_key),
+            OrderSide::Buy, 110_000, 60_000,
+        ).unwrap();
+        let second_link = account_mechanics_execution_link(
+            &second, "owner-1", "exness", "account-b", "EURUSD", "exness-fx",
+            &crate::instrument_workers::adaptive_mechanics_workflow_id(&second_key),
+            OrderSide::Buy, 110_000, 60_000,
+        ).unwrap();
+        assert_ne!(first_link.edge_id, second_link.edge_id);
+        assert_ne!(first_link.relationship_fingerprint, second_link.relationship_fingerprint);
+        assert!(account_mechanics_execution_link(
+            &first, "owner-1", "exness", "account-b", "EURUSD", "exness-fx",
+            &crate::instrument_workers::adaptive_mechanics_workflow_id(&second_key),
+            OrderSide::Buy, 110_000, 60_000,
+        ).is_err());
+        assert!(account_mechanics_execution_link(
+            &second, "owner-1", "exness", "account-a", "EURUSD", "exness-fx",
+            &crate::instrument_workers::adaptive_mechanics_workflow_id(&first_key),
+            OrderSide::Buy, 110_000, 60_000,
+        ).is_err());
+    }
+
+
     #[test]
     fn position_close_is_not_reconciled_before_financial_accounting() {
         assert_eq!(position_operation_status_after_reconciliation("confirmed_closed"), "incomplete");
