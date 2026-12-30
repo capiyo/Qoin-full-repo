@@ -169,7 +169,7 @@ type HierarchyFeederView = {
 };
 type HierarchyMainstreamView = { key:string; normalized_value:number|null; directional_value:number|null; coverage:number; feeder_keys:string[] };
 type AdaptiveReplayDecision = QoinVectorDecision & {
-  hierarchy?:{normalized_snapshot?:{event_time_ms?:number;feeders:HierarchyFeederView[];mainstreams:HierarchyMainstreamView[];layer_keys:string[];all_layer_relationships:number[][]}}|null;
+  hierarchy?:{normalized_snapshot?:{event_time_ms?:number;feeders:HierarchyFeederView[];mainstreams?:HierarchyMainstreamView[];layer_keys:string[];all_layer_relationships:number[][]}}|null;
   feature_names?:string[];
   feature_values?:Array<number|null>;
   attention?:number[][];
@@ -370,9 +370,9 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     const layerIndex=new Map((hierarchy?.layer_keys??[]).map((key,index)=>[key,index]));
     const matrix=hierarchy?.all_layer_relationships??[];
     const hierarchyWires:Array<{from:string;to:string;weight:number}>=[];
-    for(let left=0;left<(hierarchy?.mainstreams.length??0);left++){
+    for(let left=0;left<(hierarchy?.mainstreams?.length??0);left++){
       for(let right=left+1;right<(hierarchy?.mainstreams.length??0);right++){
-        const a=hierarchy!.mainstreams[left],b=hierarchy!.mainstreams[right];
+        const a=hierarchy!.mainstreams![left],b=hierarchy!.mainstreams![right];
         const ai=layerIndex.get("mainstream:"+a.key),bi=layerIndex.get("mainstream:"+b.key);
         const weight=ai!=null&&bi!=null?matrix[ai]?.[bi]:undefined;
         if(typeof weight==="number"&&Number.isFinite(weight))hierarchyWires.push({from:a.key,to:b.key,weight});
