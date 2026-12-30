@@ -7806,11 +7806,6 @@ pub(crate) async fn ingest(
                     }
                 }
             }
-            for worker_key in &live_account_worker_keys {
-                let workflow = crate::instrument_workers::adaptive_mechanics_workflow_id(worker_key);
-                live_account_workflows.insert(workflow.clone(), worker_key.clone());
-                isolated_workflows.push(workflow);
-            }
             isolated_workflows.sort();
             isolated_workflows.dedup();
             for workflow in isolated_workflows {
