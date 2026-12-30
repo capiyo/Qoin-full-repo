@@ -917,6 +917,9 @@ impl AdaptiveRelationshipState {
         // Commit the batch atomically in memory after every due label validates.
         self.directional_weights = next_weights;
         self.directional_weight_observations = next_observations;
+        for (entry, coefficient) in self.variable_registry.iter_mut().zip(&self.directional_weights) {
+            entry.signed_influence = *coefficient;
+        }
         self.pending_directional_outcomes = remaining;
         self.directional_outcome_evidence = next_evidence;
         if matured > 0 {
@@ -1964,7 +1967,10 @@ pub fn evaluate_adaptive_snapshot(
     }
     let directional_weights_valid = relationships.directional_weights.len() == n
         && relationships.directional_weight_observations.len() == n
-        && relationships.directional_weights.iter().all(|weight| weight.is_finite() && weight.abs() <= 1.0);
+        && relationships.directional_weights.iter().all(|weight| weight.is_finite() && weight.abs() <= 1.0)
+        && registry_matches_schema(&relationships.variable_registry, schema)
+        && relationships.variable_registry.iter().zip(&relationships.directional_weights)
+            .all(|(entry, coefficient)| (entry.signed_influence - coefficient).abs() <= 1e-12);
     if !directional_weights_valid {
         return Err(AdaptiveMechanicsError::InvalidSnapshot);
     }
@@ -1980,7 +1986,7 @@ pub fn evaluate_adaptive_snapshot(
         } else {
             definition.prior_directional_weight
         };
-        attended[i] * weight * quality
+        attended[i] * weight * relationships.variable_registry[i].normalized_weight * quality
     }).collect::<Vec<_>>();
     let score = directional_contributions.iter().sum::<f64>().clamp(-1.0, 1.0);
     let spread_ok = snapshot.spread_bps.is_some_and(|value| value <= config.maximum_spread_bps)
@@ -3335,4 +3341,69 @@ mod tests {
         let _ = (schema, first);
     }
 
+}
+
+
+#[cfg(test)]
+mod authoritative_variable_registry_tests {
+    use super::*;
+
+    #[test]
+    fn registry_is_complete_normalized_and_checkpointed_without_fabricated_feeders() {
+        let metadata = InstrumentFeatureMetadata {
+            instrument_id: "registry-instrument".into(),
+            venue_id: "registry-provider".into(),
+            market_type: "forex".into(),
+            supported_variable_keys: vec!["volatility".into(), "flow".into(), "momentum".into()],
+        };
+        let capabilities = vec![
+            ProviderVariableCapability { key: "volatility".into(), label: "Volatility".into(),
+                source: "provider:atr".into(), prior_directional_weight: -0.5, enabled: true },
+            ProviderVariableCapability { key: "flow".into(), label: "Flow".into(),
+                source: "provider:trades".into(), prior_directional_weight: 0.25, enabled: true },
+            ProviderVariableCapability { key: "momentum".into(), label: "Momentum".into(),
+                source: "provider:bars".into(), prior_directional_weight: 0.25, enabled: true },
+        ];
+        let schema = discover_adaptive_schema(&metadata, &capabilities).unwrap();
+        let learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        assert_eq!(learner.variable_registry.len(), schema.variables.len());
+        assert_eq!(learner.variable_registry.iter().map(|entry| entry.key.as_str()).collect::<Vec<_>>(),
+            vec!["flow", "momentum", "volatility"]);
+        assert!((learner.variable_registry.iter().map(|entry| entry.normalized_weight).sum::<f64>() - 1.0).abs() < 1e-12);
+        for entry in &learner.variable_registry {
+            let definition = schema.variables.iter().find(|item| item.key == entry.key).unwrap();
+            assert_eq!(entry.source, definition.source);
+            assert_eq!(entry.feeders.len(), 1);
+            assert_eq!(entry.feeders[0].source, definition.source);
+            assert_eq!(entry.feeders[0].normalized_weight, 1.0);
+            assert_eq!(entry.measurement_scale, "signed_unit_interval");
+            assert_eq!(entry.normalization, "provider_normalized_identity");
+            assert_eq!(entry.missing_policy, "preserve_none");
+            assert!(entry.cross_variable_dependencies.is_empty());
+        }
+        let bytes = learner.serialize_checkpoint().unwrap();
+        let restored = AdaptiveRelationshipState::restore_checkpoint(&schema, &bytes).unwrap();
+        assert_eq!(restored.variable_registry, learner.variable_registry);
+    }
+
+    #[test]
+    fn registry_preserves_zero_variable_weights_and_rejects_corrupt_state() {
+        let metadata = InstrumentFeatureMetadata {
+            instrument_id: "zero-registry".into(), venue_id: "provider".into(),
+            market_type: "equity".into(), supported_variable_keys: vec!["a".into(), "b".into()],
+        };
+        let capabilities = vec![
+            ProviderVariableCapability { key: "a".into(), label: "A".into(),
+                source: "source:a".into(), prior_directional_weight: 0.0, enabled: true },
+            ProviderVariableCapability { key: "b".into(), label: "B".into(),
+                source: "source:b".into(), prior_directional_weight: 0.0, enabled: true },
+        ];
+        let schema = discover_adaptive_schema(&metadata, &capabilities).unwrap();
+        let learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        assert!(learner.variable_registry.iter().all(|entry| entry.normalized_weight == 0.0));
+        let mut value: serde_json::Value = serde_json::from_slice(&learner.serialize_checkpoint().unwrap()).unwrap();
+        value["variable_registry"][0]["normalized_weight"] = serde_json::json!(0.25);
+        let corrupt = serde_json::to_vec(&value).unwrap();
+        assert!(AdaptiveRelationshipState::restore_checkpoint(&schema, &corrupt).is_err());
+    }
 }
