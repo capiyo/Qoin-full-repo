@@ -157,6 +157,7 @@ pub(crate) async fn list(
     let mut account_items = Vec::new();
     while let Some(mut item) = cursor.try_next().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)? {
         item.remove("scanner_lease_owner");
+        item.remove("scanner_lease_generation");
         item.remove("worker_lease_owner");
         item.remove("worker_fencing_generation");
         account_items.push(item);
