@@ -942,3 +942,11 @@ Refactor the existing live `handlers::ingest` path so each active `InstrumentWor
 - ef010b7a254dd4497b8bd36e6bdfde68b8454d96 adds a Rust unit test that constructs a provider-derived Adaptive Mechanics schema, evaluates and observes one tick, validates the resulting account worker checkpoint, and verifies that changing owner, broker, account or instrument causes identity validation to fail.
 - The test was added but not executed. A push-triggered workflow lookup for this commit returned no runs at the time of inspection; do not infer a pass.
 - Next: eliminate the legacy shared live learner/cache mutation path and add MongoDB account-keyed checkpoint migration, concurrency, duplicate/out-of-order and restart tests before claiming isolation complete.
+
+
+### Account decision delivery through the worker bus — UNTESTED
+
+- e37ead248138219fd2365d8532c0d969dda20046 publishes each persisted account-scoped Adaptive Mechanics checkpoint decision as a WorkerSignal carrying the exact owner/broker/account/instrument key, workflow ID, schema fingerprint, decision timestamp and worker revision. The signal explicitly sets execution_authorized=false; it is a decision handoff, not order authorization.
+- 8744f90ee9dd959d65e326958dada6f426631bb1 extends the account-checkpoint regression test to start an isolated worker, persist its checkpoint and assert that the worker bus emits the matching account identity and non-authorized decision.
+- The Rust test remains UNTESTED. Workflow runs for the previous source commit were still queued or cancelled when inspected; no passing job logs are available. Re-run/inspect exact-head CI after the next source push.
+- Remaining work is unchanged: remove or safely quarantine the shared mutable live learner/cache path, make checkpoint migration and completed-bar concurrency account-specific, and integrate worker decisions into the matching scanner/Live entry-hold-exit-heartbeat lifecycle without allowing entry-only gates to block exits.
