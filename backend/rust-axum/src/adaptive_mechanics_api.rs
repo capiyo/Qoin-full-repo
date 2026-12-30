@@ -111,7 +111,7 @@ pub(super) async fn discover(
                 "instrument_id": &schema.instrument_id,
                 "venue_id": &schema.venue_id,
                 "schema_fingerprint": &schema.schema_fingerprint,
-                "schema_version": 3_i32,
+                "schema_version": 4_i32,
                 "lifecycle_status": "discovered",
                 "schema": schema_document,
                 "discovered_at_ms": now_ms,
@@ -135,7 +135,7 @@ pub(super) async fn discover(
     Ok(Json(json!({
         "owner_uid": owner_uid,
         "engine": "qoin-adaptive-mechanics-v1",
-        "schema_version": 3,
+        "schema_version": 4,
         "discovery_mode": "provider_capability_instrument_intersection",
         "preview_only": false,
         "lifecycle_status": "discovered",
@@ -432,7 +432,7 @@ pub(super) async fn observe(
         "instrument_id": &schema.instrument_id,
         "venue_id": &schema.venue_id,
         "schema_fingerprint": &schema.schema_fingerprint,
-        "schema_version": 3_i32,
+        "schema_version": 4_i32,
     };
     let mut stored = collection.find_one(filter.clone(), None).await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
@@ -733,7 +733,7 @@ pub(super) async fn observe(
     schemas.update_one(
         lifecycle_filter,
         doc! { "$set": {
-            "schema_version": 3_i32,
+            "schema_version": 4_i32,
             "schema": lifecycle_schema_document,
             "lifecycle_status": lifecycle_status,
             "lifecycle_reason": &decision.reason,
@@ -769,7 +769,7 @@ pub(super) async fn observe(
         "instrument_id": &schema.instrument_id,
         "venue_id": &schema.venue_id,
         "schema_fingerprint": &schema.schema_fingerprint,
-        "schema_version": 3_i32,
+        "schema_version": 4_i32,
         "schema": schema_document,
         "relationship_state": relationship_document,
         "hierarchy_schema": hierarchy_result.as_ref().map(|(schema, _, _)| mongodb::bson::to_document(schema))
