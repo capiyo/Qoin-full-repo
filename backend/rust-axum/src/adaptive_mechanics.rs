@@ -690,6 +690,8 @@ impl AdaptiveRelationshipState {
     ) -> Result<(), String> {
         if !registry_matches_schema(&self.variable_registry, schema)
             || self.variable_registry_version != ADAPTIVE_VARIABLE_REGISTRY_VERSION
+            || hierarchy.validate().is_err()
+            || hierarchy.mainstreams.len() != self.variable_registry.len()
             || hierarchy.instrument_id != schema.instrument_id
             || hierarchy.venue_id != schema.venue_id
             || snapshot.instrument_id != schema.instrument_id
@@ -697,6 +699,25 @@ impl AdaptiveRelationshipState {
             || snapshot.event_time_ms <= 0
         {
             return Err("provider feeder snapshot identity is invalid".into());
+        }
+        for (entry, mainstream) in self.variable_registry.iter().zip(&hierarchy.mainstreams) {
+            let actual = mainstream.feeders.iter()
+                .filter(|feeder| !feeder.source.starts_with("unavailable:"))
+                .collect::<Vec<_>>();
+            if entry.key != mainstream.key || entry.feeders.len() != actual.len()
+                || entry.feeders.iter().any(|registered| {
+                    actual.iter().find(|feeder| feeder.key == registered.key).is_none_or(|feeder| {
+                        feeder.source != registered.source
+                            || feeder.normalization.center != registered.normalization_center
+                            || feeder.normalization.scale != registered.normalization_scale
+                            || feeder.normalization.polarity != registered.normalization_polarity
+                            || crate::provider_feeder_adapter::feeder_max_age_ms(&feeder.source)
+                                != registered.stale_after_ms
+                    })
+                })
+            {
+                return Err("provider feeder snapshot schema differs from its persisted registry".into());
+            }
         }
         let expected_feeder_count = self.variable_registry.iter()
             .map(|variable| variable.feeders.len()).sum::<usize>();
@@ -1662,6 +1683,12 @@ fn registry_matches_schema(
     schema: &AdaptiveVariableSchema,
 ) -> bool {
     if registry.len() != schema.variables.len() { return false; }
+    let mut all_feeder_keys = BTreeSet::new();
+    let mut all_feeder_sources = BTreeSet::new();
+    if registry.iter().flat_map(|entry| entry.feeders.iter()).any(|feeder| {
+        !all_feeder_keys.insert(feeder.key.as_str())
+            || !all_feeder_sources.insert(feeder.source.as_str())
+    }) { return false; }
     let total = registry.iter().map(|entry| entry.normalized_weight).sum::<f64>();
     let all_zero = registry.iter().all(|entry| entry.normalized_weight == 0.0);
     if !total.is_finite() || (!all_zero && (total - 1.0).abs() > 1e-9) { return false; }
@@ -1692,7 +1719,7 @@ fn registry_matches_schema(
                             && feeder.normalization_center.is_finite()
                             && feeder.normalization_scale.is_finite() && feeder.normalization_scale > 0.0
                             && feeder.normalization_polarity.is_finite()
-                            && (-1.0..=1.0).contains(&feeder.normalization_polarity)
+                            && (feeder.normalization_polarity == 1.0 || feeder.normalization_polarity == -1.0)
                             && !feeder.measurement_scale.trim().is_empty()
                             && !feeder.normalization.trim().is_empty()
                             && !feeder.update_path.trim().is_empty()
