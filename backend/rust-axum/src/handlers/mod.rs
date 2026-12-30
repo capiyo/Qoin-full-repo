@@ -2118,10 +2118,10 @@ fn state_paced_live_decision_payload(mut payload: serde_json::Value) -> serde_js
             "strategy_version".into(),
             serde_json::json!(crate::state_paced::DEFAULT_MODEL_VERSION),
         );
-        object.insert("state_paced_authoritative".into(), serde_json::json!(true));
-        object.insert("decision_authority".into(), serde_json::json!("state_paced_live"));
+        object.insert("state_paced_authoritative".into(), serde_json::json!(false));
+        object.insert("decision_authority".into(), serde_json::json!("shared_market_diagnostic"));
         object.insert("research_only".into(), serde_json::json!(false));
-        object.insert("live_decision_authority".into(), serde_json::json!(true));
+        object.insert("live_decision_authority".into(), serde_json::json!(false));
         object.insert("execution_authorized".into(), serde_json::json!(false));
         object.insert("orders_authorized".into(), serde_json::json!(false));
         object.insert("broker_order_submitted".into(), serde_json::json!(false));
@@ -2415,8 +2415,8 @@ pub(crate) async fn get_algorithm_decision(
                 "selected_algorithm_id":selection.algorithm_id,
                 "selected_algorithm_version":selection.version, "decision":"WAIT", "action":"wait",
                 "reason":"No state-paced window decision is available yet.",
-                "state_paced_authoritative":true, "decision_authority":"state_paced_live",
-                "research_only":false, "live_decision_authority":true,
+                "state_paced_authoritative":false, "decision_authority":"shared_market_diagnostic",
+                "research_only":false, "live_decision_authority":false,
                 "execution_authorized":false, "orders_authorized":false
             }))),
             Err(error) => {
@@ -13612,8 +13612,8 @@ mod state_paced_decision_view_tests {
         assert_eq!(payload["decision_id"], "decision-1");
         assert_eq!(payload["model_version"], "qoin-state-paced-v1");
         assert_eq!(payload["strategy_version"], "qoin-state-paced-v1");
-        assert_eq!(payload["state_paced_authoritative"], true);
-        assert_eq!(payload["live_decision_authority"], true);
+        assert_eq!(payload["state_paced_authoritative"], false);
+        assert_eq!(payload["live_decision_authority"], false);
         assert_eq!(payload["execution_authorized"], false);
         assert_eq!(payload["orders_authorized"], false);
         assert_eq!(payload["research_only"], false);
@@ -13676,7 +13676,7 @@ mod state_paced_decision_view_tests {
     }
 
     #[test]
-    fn live_ingestion_payload_is_state_paced_authoritative_but_never_executable() {
+    fn live_ingestion_payload_marks_shared_state_paced_as_non_authoritative_diagnostic() {
         let payload = state_paced_live_decision_payload(serde_json::json!({
             "decision":"BUY",
             "action":"buy",
@@ -13687,10 +13687,10 @@ mod state_paced_decision_view_tests {
         assert_eq!(payload["input_model_version"], "qoin-seven-force-vector-v1");
         assert_eq!(payload["strategy_version"], "qoin-state-paced-v1");
         assert_eq!(payload["input_strategy_version"], "baseline-v2");
-        assert_eq!(payload["state_paced_authoritative"], true);
-        assert_eq!(payload["decision_authority"], "state_paced_live");
+        assert_eq!(payload["state_paced_authoritative"], false);
+        assert_eq!(payload["decision_authority"], "shared_market_diagnostic");
         assert_eq!(payload["research_only"], false);
-        assert_eq!(payload["live_decision_authority"], true);
+        assert_eq!(payload["live_decision_authority"], false);
         assert_eq!(payload["execution_authorized"], false);
         assert_eq!(payload["orders_authorized"], false);
         assert_eq!(payload["broker_order_submitted"], false);
