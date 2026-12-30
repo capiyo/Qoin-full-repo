@@ -75,9 +75,17 @@ type HierarchyFeederView = {
   event_time_ms?: number;
   available_at_ms?: number;
 };
+type HierarchyMainstreamView = {
+  key: string;
+  normalized_value: number | null;
+  directional_value: number | null;
+  coverage: number;
+  feeder_keys: string[];
+};
 type HierarchySnapshotView = {
   event_time_ms?: number;
   feeders: HierarchyFeederView[];
+  mainstreams: HierarchyMainstreamView[];
   layer_keys: string[];
   all_layer_relationships: number[][];
 };
@@ -151,6 +159,7 @@ function fibonacciSphere(count: number, radius: number, phase = 0): Vec3[] {
   });
 }
 function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinVectorDecision | null, domains: Domain[], marketProfile: string): { nodes: SceneNode[]; edges: SceneEdge[] } {
+  const hierarchy = isAdaptiveReplayDecision(decision) ? decision.hierarchy?.normalized_snapshot : undefined;
   const influence = (key: string) => {
     const value = featureValue(decision, key, marketProfile);
     return value == null ? 0 : Math.max(-1, Math.min(1, value));
@@ -162,12 +171,14 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
   if (mode === "main") {
     const positions = fibonacciSphere(domains.length, 2.45, 0.42);
     const nodes = domains.map((domain, i): SceneNode => {
-      const value = influence(domain.key);
-      const rawValue = featureValue(decision, domain.key, marketProfile);
+      const mainstream = hierarchy?.mainstreams.find(item => item.key === domain.key);
+      const rawValue = mainstream?.directional_value ?? featureValue(decision, domain.key, marketProfile);
+      const value = rawValue == null ? influence(domain.key) : Math.max(-1, Math.min(1, rawValue));
       const base = positions[i];
       return {
         id: domain.name, label: domain.name,
-        measure: mechanicsMeasure(rawValue), sign: rawValue == null ? 0 : Math.sign(rawValue),
+        measure: mainstream?.normalized_value ?? mechanicsMeasure(rawValue),
+        sign: rawValue == null ? 0 : Math.sign(rawValue),
         point: [base[0] * (1 + Math.abs(value) * 0.16), base[1] + value * 0.48, base[2] + value * 0.34],
         kind: "main", radius: 14 + Math.abs(value) * 5,
       };
@@ -183,13 +194,18 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
 
     // Fully connect every discovered market variable, regardless of schema size.
     // Use the mean of both directed attention weights where available.
+    const layerIndex = new Map((hierarchy?.layer_keys ?? []).map((key, index) => [key, index]));
+    const hierarchyMatrix = hierarchy?.all_layer_relationships ?? [];
     for (let from = 0; from < domains.length; from++) {
       for (let to = from + 1; to < domains.length; to++) {
+        const left = layerIndex.get("mainstream:" + domains[from].key);
+        const right = layerIndex.get("mainstream:" + domains[to].key);
+        const learned = left != null && right != null ? hierarchyMatrix[left]?.[right] : undefined;
         const forward = attention(domains[from].key, domains[to].key);
         const reverse = attention(domains[to].key, domains[from].key);
-        const strength = forward != null && reverse != null
-          ? (forward + reverse) / 2
-          : forward ?? reverse ?? 0;
+        const strength = typeof learned === "number" && Number.isFinite(learned)
+          ? Math.abs(learned)
+          : forward != null && reverse != null ? (forward + reverse) / 2 : forward ?? reverse ?? 0;
         edges.push({ from, to, strength });
       }
     }
@@ -201,7 +217,6 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
     return { nodes, edges };
   }
   const domain = domains[domainIndex];
-  const hierarchy = isAdaptiveReplayDecision(decision) ? decision.hierarchy?.normalized_snapshot : undefined;
   const observedFeeders = hierarchy?.feeders.filter(feeder => feeder.mainstream_key === domain.key) ?? [];
   const positions = fibonacciSphere(observedFeeders.length, 2.18, 0.7);
   const nodes: SceneNode[] = [
