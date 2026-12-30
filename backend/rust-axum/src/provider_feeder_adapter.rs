@@ -16,18 +16,43 @@ struct SourceValue {
 
 fn source_value(source: &str, state: &SymbolState) -> Option<SourceValue> {
     let (value, timestamp, max_age_ms) = match source {
-        "symbol_state.ewma_abs_return" => (Some(state.ewma_abs_return), state.last_price_ts_ms, 300_000),
+        "symbol_state.ewma_abs_return" => (
+            (state.recent_return_observations.len() > 1).then_some(state.ewma_abs_return),
+            state.last_price_ts_ms, 60_000,
+        ),
+        "symbol_state.session_momentum" => {
+            let cutoff = state.last_event_ts_ms.unwrap_or_default();
+            let window_start_ms = cutoff.saturating_sub(60 * 60 * 1_000);
+            let mut cumulative_return = 0.0;
+            let mut count = 0usize;
+            let mut first = None;
+            let mut latest = None;
+            for (timestamp, log_return) in &state.recent_return_observations {
+                if *timestamp >= window_start_ms && *timestamp <= cutoff && log_return.is_finite() {
+                    first.get_or_insert(*timestamp);
+                    latest = Some(*timestamp);
+                    cumulative_return += *log_return;
+                    count += 1;
+                }
+            }
+            match (count, first, latest) {
+                (n, Some(first_ts), Some(last_ts)) if n >= 2
+                    && last_ts.saturating_sub(first_ts) >= 15 * 60 * 1_000 =>
+                    (Some(cumulative_return / 0.02), Some(last_ts), 60 * 60 * 1_000),
+                _ => (None, None, 60 * 60 * 1_000),
+            }
+        },
         "symbol_state.spread_bps" => (state.spread_bps, state.last_book_ts_ms, 30_000),
         "symbol_state.liquidity_imbalance" => (
             state.liquidity_available.then_some(state.liquidity_imbalance),
             state.last_book_ts_ms, 30_000,
         ),
         "symbol_state.order_flow_imbalance" => (
-            (state.trade_count > 0).then_some(state.order_flow_imbalance),
+            (state.classified_trade_size > 0.0).then_some(state.order_flow_imbalance),
             state.last_signed_trade_ts_ms, 60_000,
         ),
         "symbol_state.signed_quote_flow" => (
-            (state.trade_count > 0).then_some(state.signed_quote_flow),
+            (state.classified_trade_size > 0.0).then_some(state.signed_quote_flow),
             state.last_signed_trade_ts_ms, 60_000,
         ),
         "symbol_state.event_intensity" => (
@@ -36,7 +61,9 @@ fn source_value(source: &str, state: &SymbolState) -> Option<SourceValue> {
         ),
         "symbol_state.funding_rate" => (state.funding_rate, state.last_funding_ts_ms, 900_000),
         "symbol_state.open_interest_change" => (
-            state.last_open_interest_change_ts_ms.map(|_| state.open_interest_change),
+            state.last_open_interest_change_ts_ms
+                .filter(|_| state.open_interest.is_some())
+                .map(|_| state.open_interest_change),
             state.last_open_interest_change_ts_ms, 300_000,
         ),
         "symbol_state.liquidation_pressure" => (
@@ -73,13 +100,13 @@ pub(crate) fn schema_for_adaptive_variables(
                 vec![("spread_bps", "Quoted spread", 2.0, 10.0, -1.0),
                      ("liquidity_imbalance", "Book liquidity imbalance", 0.0, 1.0, 1.0)],
             "realized_volatility" =>
-                vec![("ewma_abs_return", "EWMA absolute return", 0.0, 0.01, 1.0),
-                     ("event_intensity", "Event intensity", 0.0, 10.0, 1.0)],
+                vec![("ewma_abs_return", "EWMA absolute return", 0.0, 0.01, 1.0)],
+            "session_momentum" =>
+                vec![("session_momentum", "Rolling 60-minute momentum", 0.0, 1.0, 1.0)],
             "open_interest_change" =>
                 vec![("open_interest_change", "Open-interest change", 0.0, 0.05, 1.0)],
             "funding_pressure" =>
-                vec![("funding_rate", "Funding rate", 0.0, 0.001, 1.0),
-                     ("basis_bps", "Mark/last basis", 0.0, 50.0, 1.0)],
+                vec![("funding_rate", "Funding rate", 0.0, 0.001, 1.0)],
             "liquidation_pressure" =>
                 vec![("liquidation_pressure", "Liquidation pressure", 0.0, 100.0, 1.0)],
             "futures_basis_carry" =>
