@@ -2052,7 +2052,6 @@ pub(crate) async fn dispatch_state_paced_order(
                 "broker_id": &worker_key.broker,
                 "account_id": &worker_key.account,
                 "instrument_id": &worker_key.instrument,
-                "venue_id": &worker_key.broker,
                 "decision_source": "completed_window",
                 "edge_execution_eligible": true,
                 "event_time_ms": { "$lte": now_ms, "$gte": now_ms.saturating_sub(max_age_ms) },
@@ -2076,8 +2075,9 @@ pub(crate) async fn dispatch_state_paced_order(
         };
         match account_mechanics_execution_link(
             &account_record, &owner_uid, &worker_key.broker, &worker_key.account,
-            &worker_key.instrument, &worker_key.broker, &workflow_id,
-            submission.order.side, now_ms, max_age_ms,
+            &worker_key.instrument,
+            account_record.get_str("venue_id").unwrap_or_default(),
+            &workflow_id, submission.order.side, now_ms, max_age_ms,
         ) {
             Ok(link) => {
                 submission.account_mechanics_decision_id = decision_id.clone();
@@ -2244,6 +2244,14 @@ pub(crate) async fn dispatch_state_paced_order(
     {
         return (StatusCode::LOCKED, Json(serde_json::json!({
             "error":"broker instrument contract belongs to a different provider or instrument",
+            "dispatch_started":false
+        }))).into_response();
+    }
+    if adaptive_edge_link.as_ref().is_some_and(|edge|
+        !edge.venue_id.eq_ignore_ascii_case(&instrument.venue_id)
+    ) {
+        return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":"account Mechanics decision venue does not match the selected broker instrument contract",
             "dispatch_started":false
         }))).into_response();
     }
