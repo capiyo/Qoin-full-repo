@@ -137,8 +137,9 @@ pub(crate) fn measurements_from_provider_state(
     state: &SymbolState,
 ) -> Result<Vec<FeederMeasurement>, String> {
     schema.validate()?;
-    if !schema.instrument_id.eq_ignore_ascii_case(&event.symbol)
-        || !schema.venue_id.eq_ignore_ascii_case(&event.venue)
+    // instrument_id is the canonical registry identifier, not necessarily the provider-native symbol.
+    // The caller resolves that mapping through market_instrument_definitions before this boundary.
+    if !schema.venue_id.eq_ignore_ascii_case(&event.venue)
         || !state.symbol.eq_ignore_ascii_case(&event.symbol)
         || !state.venue.eq_ignore_ascii_case(&event.venue)
         || state.last_event_ts_ms != Some(event.ts_ms)
