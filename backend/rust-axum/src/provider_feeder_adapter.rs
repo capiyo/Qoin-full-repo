@@ -144,6 +144,132 @@ pub(crate) async fn observe_and_persist(
     serde_json::to_value(snapshot).map_err(|e| format!("hierarchy snapshot serialization failed: {e}"))
 }
 
+
+use futures_util::TryStreamExt;
+use std::collections::BTreeMap;
+
+/// Queue the exact provider-fed vector that supported an eligible edge decision
+/// into every workflow checkpoint that observed that same accepted event.
+pub(crate) async fn queue_edge_outcome_for_observed_workflows(
+    collection: &Collection<Document>,
+    instrument_id: &str,
+    venue_id: &str,
+    decision_ts_ms: i64,
+    edge_id: &str,
+) -> Result<usize, String> {
+    let mut cursor = collection.find(doc! {
+        "instrument_id": instrument_id, "venue_id": venue_id,
+        "last_event_ts_ms": decision_ts_ms,
+    }, None).await.map_err(|e| format!("hierarchy outcome queue query failed: {e}"))?;
+    let mut queued = 0usize;
+    while let Some(document) = cursor.try_next().await
+        .map_err(|e| format!("hierarchy outcome queue cursor failed: {e}"))? {
+        let schema_doc = document.get_document("schema")
+            .map_err(|e| format!("hierarchy schema missing while queueing outcome: {e}"))?.clone();
+        let schema: HierarchicalVectorSchema = mongodb::bson::from_document(schema_doc)
+            .map_err(|e| format!("hierarchy schema decode failed while queueing outcome: {e}"))?;
+        let learner_doc = document.get_document("learner")
+            .map_err(|e| format!("hierarchy learner missing while queueing outcome: {e}"))?.clone();
+        let learner_bytes = mongodb::bson::to_vec(&learner_doc)
+            .map_err(|e| format!("hierarchy learner encode failed while queueing outcome: {e}"))?;
+        let mut learner = HierarchicalVectorLearner::restore(&schema, &learner_bytes)?;
+        let snapshot_doc = document.get_document("latest_snapshot")
+            .map_err(|e| format!("hierarchy snapshot missing while queueing outcome: {e}"))?.clone();
+        let snapshot: crate::adaptive_vector_hierarchy::HierarchicalVectorSnapshot =
+            mongodb::bson::from_document(snapshot_doc)
+                .map_err(|e| format!("hierarchy snapshot decode failed while queueing outcome: {e}"))?;
+        let feeder_values = snapshot.feeders.iter().filter_map(|feeder|
+            feeder.normalized_value.map(|value| (feeder.key.clone(), value))
+        ).collect::<BTreeMap<_, _>>();
+        if feeder_values.is_empty() { continue; }
+        let existing = learner.pending_outcomes.iter().find(|sample|
+            sample.edge_id == edge_id && sample.decision_ts_ms == decision_ts_ms);
+        if let Some(existing) = existing {
+            if existing.feeder_values != feeder_values {
+                return Err("edge decision already queued with a different feeder vector".into());
+            }
+            continue;
+        }
+        learner.queue_edge_outcome(edge_id, decision_ts_ms, feeder_values)?;
+        let learner_doc = mongodb::bson::to_document(&learner)
+            .map_err(|e| format!("hierarchy learner encode failed after queue: {e}"))?;
+        let workflow_id = document.get_str("workflow_id")
+            .map_err(|e| format!("hierarchy workflow identity missing: {e}"))?;
+        let fingerprint = document.get_str("schema_fingerprint")
+            .map_err(|e| format!("hierarchy schema fingerprint missing: {e}"))?;
+        let result = collection.update_one(doc! {
+            "workflow_id": workflow_id, "instrument_id": instrument_id,
+            "venue_id": venue_id, "schema_fingerprint": fingerprint,
+            "last_event_ts_ms": decision_ts_ms,
+        }, doc! { "$set": { "learner": learner_doc, "updated_at_ms": chrono::Utc::now().timestamp_millis() } }, None)
+            .await.map_err(|e| format!("hierarchy pending outcome persistence failed: {e}"))?;
+        if result.matched_count != 1 {
+            return Err("hierarchy checkpoint changed while queueing edge outcome".into());
+        }
+        queued += 1;
+    }
+    Ok(queued)
+}
+
+/// Mature only the exact edge/decision pair, using the already net-of-costs
+/// forward outcome. Replays are idempotent because a consumed pending label
+/// cannot train the learner twice.
+pub(crate) async fn mature_edge_outcome_for_workflows(
+    collection: &Collection<Document>,
+    instrument_id: &str,
+    venue_id: &str,
+    edge_id: &str,
+    decision_ts_ms: i64,
+    available_at_ms: i64,
+    signed_net_outcome: f64,
+) -> Result<usize, String> {
+    let mut cursor = collection.find(doc! {
+        "instrument_id": instrument_id, "venue_id": venue_id,
+    }, None).await.map_err(|e| format!("hierarchy outcome maturity query failed: {e}"))?;
+    let mut matured = 0usize;
+    while let Some(document) = cursor.try_next().await
+        .map_err(|e| format!("hierarchy outcome maturity cursor failed: {e}"))? {
+        let schema_doc = document.get_document("schema")
+            .map_err(|e| format!("hierarchy schema missing during maturity: {e}"))?.clone();
+        let schema: HierarchicalVectorSchema = mongodb::bson::from_document(schema_doc)
+            .map_err(|e| format!("hierarchy schema decode failed during maturity: {e}"))?;
+        let learner_doc = document.get_document("learner")
+            .map_err(|e| format!("hierarchy learner missing during maturity: {e}"))?.clone();
+        let learner_bytes = mongodb::bson::to_vec(&learner_doc)
+            .map_err(|e| format!("hierarchy learner encode failed during maturity: {e}"))?;
+        let mut learner = HierarchicalVectorLearner::restore(&schema, &learner_bytes)?;
+        if !learner.pending_outcomes.iter().any(|sample|
+            sample.edge_id == edge_id && sample.decision_ts_ms == decision_ts_ms) {
+            continue;
+        }
+        if !learner.mature_edge_outcome(
+            &schema, edge_id, decision_ts_ms, available_at_ms, signed_net_outcome,
+        )? { continue; }
+        let learner_doc = mongodb::bson::to_document(&learner)
+            .map_err(|e| format!("hierarchy learner encode after maturity failed: {e}"))?;
+        let workflow_id = document.get_str("workflow_id")
+            .map_err(|e| format!("hierarchy workflow identity missing during maturity: {e}"))?;
+        let fingerprint = document.get_str("schema_fingerprint")
+            .map_err(|e| format!("hierarchy schema fingerprint missing during maturity: {e}"))?;
+        let result = collection.update_one(doc! {
+            "workflow_id": workflow_id, "instrument_id": instrument_id,
+            "venue_id": venue_id, "schema_fingerprint": fingerprint,
+        }, doc! { "$set": {
+            "learner": learner_doc,
+            "last_matured_edge_id": edge_id,
+            "last_matured_decision_ts_ms": decision_ts_ms,
+            "last_matured_available_at_ms": available_at_ms,
+            "last_matured_signed_net_outcome": signed_net_outcome,
+            "updated_at_ms": chrono::Utc::now().timestamp_millis(),
+        } }, None).await.map_err(|e| format!("hierarchy matured outcome persistence failed: {e}"))?;
+        if result.matched_count != 1 {
+            return Err("hierarchy checkpoint disappeared while maturing edge outcome".into());
+        }
+        matured += 1;
+    }
+    Ok(matured)
+}
+
 /// Build one point-in-time observation per schema feeder from provider-reduced
 /// market state. Unsupported source contracts are rejected, not silently
 /// populated with a similarly named or duplicated value.
