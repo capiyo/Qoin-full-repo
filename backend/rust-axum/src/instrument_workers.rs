@@ -2224,11 +2224,20 @@ mod tests {
         ] {
             assert!(checkpoint.validate_for_worker(&mismatched).is_err());
         }
+        let mut mismatched_schema = checkpoint.clone();
+        mismatched_schema.schema.instrument_id = "different-instrument".into();
+        assert!(mismatched_schema.validate_for_worker(&worker).is_err());
 
         let supervisor = InstrumentWorkerSupervisor::new(Some(1), Some(1));
         supervisor.start_worker(worker.clone(), None).await.unwrap();
         let mut signals = supervisor.subscribe_live();
         supervisor.set_adaptive_mechanics_checkpoint(&worker, checkpoint.clone()).await.unwrap();
+        // An exact retry is idempotent; a conflicting rewrite for the same
+        // event timestamp is rejected instead of overwriting the first result.
+        supervisor.set_adaptive_mechanics_checkpoint(&worker, checkpoint.clone()).await.unwrap();
+        let mut conflicting = checkpoint.clone();
+        conflicting.last_decision.as_mut().unwrap().reason.push_str("_conflict");
+        assert!(supervisor.set_adaptive_mechanics_checkpoint(&worker, conflicting).await.is_err());
         let signal = tokio::time::timeout(Duration::from_secs(1), signals.recv())
             .await.unwrap().unwrap();
         assert_eq!(signal.key, worker);
