@@ -854,9 +854,10 @@ mod tests {
     #[test]
     fn close_settlement_converts_quote_currency_to_account_currency() {
         let reports = vec![close_report("deal-fx", "1", "12", Some(d("0.1")), Some("USD"), "1")];
+        let fee_rates = std::collections::HashMap::from([("USD".to_owned(), d("0.9"))]);
         let settlement = settle_position_close(
             &close_position(crate::broker_contract::OrderSide::Buy), "EUR", &reports,
-            &std::collections::HashMap::new(), "USD", d("0.9"), Decimal::ONE, 1_200,
+            &fee_rates, "USD", d("0.9"), Decimal::ONE, 1_200,
         ).unwrap();
         assert_eq!(settlement.gross_realized_pnl, d("1.8"));
         assert_eq!(settlement.fees_paid, d("0.09"));
