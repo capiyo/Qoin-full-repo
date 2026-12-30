@@ -1881,12 +1881,21 @@ pub(crate) async fn get_position_operation(
                                     let provider_status = operation.get_document("receipt").ok()
                                         .and_then(|value| mongodb::bson::from_document::<crate::broker_contract::BrokerOrderReceipt>(value.clone()).ok());
                                     let provider_status = if let Some(receipt) = provider_status {
+                                        if !receipt.broker_id.eq_ignore_ascii_case(&broker_id)
+                                            || receipt.account_id != account_id
+                                            || receipt.client_order_id != idempotency_key
+                                            || receipt.broker_order_id.trim().is_empty()
+                                        {
+                                            reconciliation_error = Some("durable close receipt does not match the exact owner/broker/account/idempotency identity".into());
+                                            None
+                                        } else {
                                         match adapter.order_status(&owner_uid, &account_id, &receipt.broker_order_id).await {
                                             Ok(status) => Some(status.status),
                                             Err(error) => {
                                                 reconciliation_error = Some(error.to_string());
                                                 None
                                             }
+                                        }
                                         }
                                     } else {
                                         reconciliation_error = Some("broker operation receipt is unavailable; provider final status cannot be verified".into());
