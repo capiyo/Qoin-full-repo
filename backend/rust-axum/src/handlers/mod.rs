@@ -6911,6 +6911,7 @@ pub(crate) async fn ingest(
     // pairwise relationships at a capped cadence in that cache. Tick samples
     // remain memory-only until merged into a completed-window checkpoint.
     let mut adaptive_tick_evaluation: Option<serde_json::Value> = None;
+    let mut hierarchy_snapshot_for_decision: Option<serde_json::Value> = None;
     let mut poke_adaptive_decisions: BTreeMap<String, crate::adaptive_mechanics::AdaptiveMechanicsDecision> = BTreeMap::new();
     let mut poke_adaptive_checkpoints: Vec<(String, PaperSession)> = Vec::new();
     let mut card_poke_adaptive_decisions: BTreeMap<String, crate::adaptive_mechanics::AdaptiveMechanicsDecision> = BTreeMap::new();
@@ -7110,15 +7111,18 @@ pub(crate) async fn ingest(
             );
             let hierarchy_checkpoints = s.database.collection::<Document>("adaptive_vector_hierarchy_checkpoints");
             let live_hierarchy_key = format!("live:{}:{}", event.venue, event.symbol);
-            if let Err(error) = crate::provider_feeder_adapter::observe_and_persist(
+            match crate::provider_feeder_adapter::observe_and_persist(
                 &hierarchy_checkpoints, &live_hierarchy_key, &hierarchy_schema, &event, &snapshot,
             ).await {
-                tracing::error!(error=%error, workflow=%live_hierarchy_key,
-                    "live provider-fed hierarchy checkpoint failed");
-                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                    "error":"live adaptive hierarchy checkpoint unavailable",
-                    "event_persisted":false,"decision_generated":false
-                })));
+                Ok(value) => hierarchy_snapshot_for_decision = Some(value),
+                Err(error) => {
+                    tracing::error!(error=%error, workflow=%live_hierarchy_key,
+                        "live provider-fed hierarchy checkpoint failed");
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"live adaptive hierarchy checkpoint unavailable",
+                        "event_persisted":false,"decision_generated":false
+                    })));
+                }
             }
             {
                 let sessions = s.active_paper_sessions.lock().await;
@@ -9548,6 +9552,13 @@ pub(crate) async fn ingest(
     }
 
     decision_json = state_paced_live_decision_payload(decision_json);
+    if let Some(hierarchy_snapshot) = hierarchy_snapshot_for_decision {
+        decision_json["hierarchy"] = serde_json::json!({
+            "normalized_snapshot": hierarchy_snapshot,
+            "source": "provider_reduced_market_state",
+            "persisted": true
+        });
+    }
     let update = serde_json::json!({
         "type":"market.update",
         "symbol":snapshot.symbol,
