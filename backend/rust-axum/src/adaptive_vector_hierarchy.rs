@@ -253,7 +253,9 @@ impl HierarchicalVectorLearner {
         let mut normalized = Vec::new();
         let mut mainstreams = Vec::new();
         for m in &schema.mainstreams {
-            let mut weighted = 0.0; let mut weight_sum = 0.0; let mut available_keys = Vec::new();
+            let mut weighted = 0.0; let mut weight_sum = 0.0;
+            let mut total_influence = 0.0; let mut available_influence = 0.0;
+            let mut available_keys = Vec::new();
             for f in &m.feeders {
                 let observed = measurements.iter().find(|o| o.key == f.key);
                 let valid = observed.filter(|o| o.source == f.source && o.status == FeederStatus::Available
@@ -261,10 +263,12 @@ impl HierarchicalVectorLearner {
                 let value = valid.and_then(|o| f.normalization.apply(o.raw_value?));
                 let quality = valid.map(|o| o.quality).unwrap_or(0.0);
                 let influence = *self.feeder_influence.get(&f.key).unwrap_or(&0.0);
+                total_influence += influence;
                 let directional = value.map(|v| 2.0*v-1.0);
                 let contribution = directional.map(|v| v * influence * quality);
                 if let (Some(v), Some(o)) = (value, valid) {
                     weighted += v * influence * quality; weight_sum += influence * quality;
+                    available_influence += influence * quality;
                     available_keys.push(f.key.clone());
                     normalized.push(NormalizedFeeder { key:f.key.clone(), mainstream_key:m.key.clone(),
                         status:FeederStatus::Available, normalized_value:Some(v),
@@ -285,7 +289,9 @@ impl HierarchicalVectorLearner {
             let value = if weight_sum > EPSILON { Some((weighted/weight_sum).clamp(0.0,1.0)) } else { None };
             mainstreams.push(MainstreamVectorValue { key:m.key.clone(), normalized_value:value,
                 directional_value:value.map(|v|2.0*v-1.0),
-                coverage: (available_keys.len() as f64 / m.feeders.len() as f64).clamp(0.0,1.0),
+                coverage: if total_influence > EPSILON {
+                    (available_influence / total_influence).clamp(0.0,1.0)
+                } else { 0.0 },
                 feeder_keys:m.feeders.iter().map(|f|f.key.clone()).collect() });
         }
         let values = mainstreams.iter().map(|m|m.directional_value).collect::<Vec<_>>();
@@ -295,9 +301,11 @@ impl HierarchicalVectorLearner {
         }}}}
         // The market coordinate is a quality-weighted aggregate of available
         // mainstream directional values. It remains unavailable when none exist.
-        let available_main = values.iter().flatten().copied().collect::<Vec<_>>();
-        let market_value = if available_main.is_empty() { None } else {
-            Some(available_main.iter().sum::<f64>() / available_main.len() as f64)
+        let market_weight = mainstreams.iter().filter(|mainstream| mainstream.directional_value.is_some())
+            .map(|mainstream| mainstream.coverage).sum::<f64>();
+        let market_value = if market_weight <= EPSILON { None } else {
+            Some(mainstreams.iter().filter_map(|mainstream| mainstream.directional_value
+                .map(|value| value * mainstream.coverage)).sum::<f64>() / market_weight)
         };
         let mut layer_values = normalized.iter().map(|f| f.directional_value)
             .chain(values.iter().copied()).collect::<Vec<_>>();
