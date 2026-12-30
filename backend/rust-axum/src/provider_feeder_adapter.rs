@@ -522,7 +522,7 @@ mod tests {
         assert_eq!(values[0].status, FeederStatus::Available);
         assert_eq!(values[0].event_time_ms, 9_900);
         assert_eq!(values[0].available_at_ms, 10_000);
-        assert_eq!(values[0].quality, 0.8);
+        assert!((values[0].quality - 0.8 * (1.0 - 100.0 / 30_000.0)).abs() < 1e-9);
     }
 
     #[test]
