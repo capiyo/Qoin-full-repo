@@ -237,7 +237,7 @@ impl HierarchicalVectorLearner {
             if !seen.insert(o.key.as_str()) { return Err(format!("duplicate feeder observation: {}", o.key)); }
             if !expected_feeders.iter().any(|k| k == &o.key) { return Err(format!("unknown feeder: {}", o.key)); }
             let expected_source = schema.mainstreams.iter().flat_map(|mainstream| mainstream.feeders.iter())
-                .find(|feeder| feeder.key == o.key).map(|feeder| feeder.source.as_str());
+                .find(|feeder| feeder.key.as_str() == o.key.as_str()).map(|feeder| feeder.source.as_str());
             if expected_source != Some(o.source.as_str())
                 || (o.status == FeederStatus::Unsupported && !o.source.starts_with("unavailable:"))
                 || (o.status == FeederStatus::Stale && o.event_time_ms >= event_time_ms)
