@@ -2116,7 +2116,7 @@ export default function App() {
               <p>Select a market card from your Archive to open its Mechanics workspace.</p>
             </div>
           )}
-        </section>section>
+        </section>
       </div>
 
 
