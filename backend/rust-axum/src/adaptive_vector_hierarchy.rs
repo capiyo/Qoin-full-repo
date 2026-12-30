@@ -492,7 +492,7 @@ impl HierarchicalVectorLearner {
                     .filter(|relationship| relationship.target_key == f.key && relationship.status == "active")
                     .filter_map(|relationship| base_feeder_values.get(&relationship.source_key)
                         .map(|source| source.1 * (0.5 + 0.5 * directional.unwrap_or(0.0).abs())
-                            * relationship.signed_influence * relationship.weight))
+                            * relationship.signed_influence * relationship.weight * relationship.confidence))
                     .sum::<f64>();
                 let interconnected_directional = directional.map(|raw| (raw + interaction_delta).clamp(-1.0, 1.0));
                 let interconnected_value = interconnected_directional.map(|signed| ((signed + 1.0) * 0.5).clamp(0.0, 1.0));
@@ -547,7 +547,7 @@ impl HierarchicalVectorLearner {
                 .filter_map(|relationship| base_mainstream.get(&relationship.source_key)
                     .copied().flatten().zip(target.directional_value)
                     .map(|(source, target_value)| source * (0.5 + 0.5 * target_value.abs())
-                        * relationship.signed_influence * relationship.weight))
+                        * relationship.signed_influence * relationship.weight * relationship.confidence))
                 .sum::<f64>();
             if let Some(base) = target.directional_value {
                 let adjusted = (base + delta).clamp(-1.0, 1.0);
@@ -1134,8 +1134,9 @@ mod tests {
                     status:FeederStatus::Missing },
             ]).unwrap();
             assert!(before > 0.0);
-            assert_eq!(snapshot.feeders.iter().find(|feeder| feeder.key == "atr")
-                .unwrap().interconnected_value, Some(1.0));
+            let connected = snapshot.feeders.iter().find(|feeder| feeder.key == "atr")
+                .unwrap().interconnected_value.unwrap();
+            assert!(connected > 0.85 && connected <= 1.0);
         }
     }
 
