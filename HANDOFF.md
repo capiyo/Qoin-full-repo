@@ -1155,3 +1155,16 @@ Finish durable account-local timing outcome maturity and position/session identi
 ### Exact next implementation action
 
 Trace the actual order persistence and reconciliation consumers of `BrokerOrderSubmission` and verify the new `account_mechanics_decision_id` is stored and propagated through order intents, provider client IDs, fills, close/reduce-only operations, reconciliation and audit. Ensure unique indexes and all retries use the account-scoped decision identity while preserving the generic market decision as provenance. Then inspect the global `state_paced_sessions` and `state_paced_decisions` consumers: remove shared mutable session/position ownership from account execution by adding durable full-key owner/broker/account/instrument live session checkpoints, lease/fencing checks, account-specific entry/exit lifecycle and reconnect recovery. Keep generic market diagnostics non-authoritative. Finish scanner, Live API, Poke and web/mobile consumer wiring; add multi-account same-instrument idempotency/restart/reconciliation tests. Do not run builds/tests/scripts/CI.
+
+
+## Account decision identity through durable order ledger — 2026-12-30 — UNTESTED
+
+- `0a11d69ad27e2d3593ce596a003f3e77f06d969c` keeps the backend-resolved account Mechanics decision ID in the serialized order request so order recovery and reconciliation can restore it from MongoDB. The field is reset at the live dispatch boundary and resolved only from the authenticated owner/broker/account/instrument record.
+- `72450a50ff91427b527da0586cdffb0593e8fd0e` ensures the account decision identity is server-derived, not client-trusted.
+- Static inspection of `handlers::submit_live_order_for_owner` shows the complete `BrokerOrderSubmission` is BSON-serialized into the durable `orders.request`, and both order recovery and reconciliation deserialize that same request. The account decision identity therefore travels with the durable order intent without changing provider adapter payloads.
+- The new client-order ID and idempotency lookup use the account decision ID for opening orders, while reduce-only orders retain their existing generic provenance/idempotency path.
+- No builds, tests, compilers, formatters, scripts or CI were run. All changes are UNTESTED.
+
+### Exact next implementation action
+
+Inspect and update the order ledger's unique-index creation and every decision/audit/reconciliation query so opening-order idempotency is keyed by owner + broker + account + instrument + account Mechanics decision ID, not merely the account decision ID or shared market decision. Ensure audit records retain both generic market-window provenance and account decision/edge identity. Then implement full-key account live session/position checkpoints and eliminate shared `state_paced_sessions` ownership from execution, with durable recovery after phone disconnect and worker lease loss. Add regression coverage for two accounts on one instrument, concurrent retries, restart reconciliation and reduce-only exits. No builds/tests/scripts/CI.
