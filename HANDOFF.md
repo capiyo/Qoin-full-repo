@@ -1260,3 +1260,17 @@ Finish account risk planning and durable account execution lifecycle. Scanner cu
 ### Exact next implementation action
 
 Finish account-owned risk plan, and verify all live API consumers now pass the account decision record ID rather than the shared diagnostic ID. Ensure every order and execution attempt preserves owner/broker/account/instrument and account edge identity, including reconciliation and audit. Then implement/verify durable full-key account live session state and recovery after phone disconnect, with scanner lease fencing and no shared state-paced position/session authority. Keep provider observations immutable and generic state-paced data diagnostic-only. Add multi-account same-instrument and restart/replay tests. Do not run builds/tests/scripts/CI.
+
+
+## Account-owned risk plan and protective stop — 2026-12-30 — UNTESTED
+
+- `6d9d94bc6fe8966629ebacf8dde38b22f795daed` adds an account-local protective stop planner based on the exact order quantity, account equity, policy risk fraction, provider instrument contract/conversion, fresh quote and that account's matured temporal expected-move calibration.
+- `924700cdaf788693d7d2bba1bc631396fa6926a2` binds risk planning to the exact persisted account edge generation and schema in the owning worker checkpoint.
+- `1896fbb840728ec525e87535700c1f729d69be56` persists the account risk plan under the account decision ID and attaches it to the durable portfolio-risk approval.
+- `b20d10165e1e256ed69839a7549ecc7647b02213` and `9d080d0fe6fa20e67c3f6e3872d5fef390efbf83` attach the account risk plan ID to execution attempts and API responses; `18cedc500c689ad3f9740991a629d94fee7f5866` types the field in the shared API.
+- `a6b18266a03f6921ff41edbd518b751418650aa9` adds BUY/SELL stop-risk regression coverage checking the stop remains on the protective side of the quote and loss does not exceed the account risk budget.
+- The scanner's minimum quantity is still subject to the exact account risk preflight and aggregate portfolio controls. No builds/tests/compilers/formatters/scripts/CI were run. All changes are UNTESTED.
+
+### Exact next implementation action
+
+Finish the account session/position lifecycle and reconcile the new risk plan end-to-end. Confirm the plan is recomputed from fresh owner/account data at dispatch, linked to the persisted order and fill, and invalidated on quote/account/edge generation changes. Ensure reduce-only exits and hard-risk exits do not depend on an entry risk plan. Audit every remaining shared state-paced session/decision/cache consumer and keep it diagnostic-only. Then make Live start/resume/stop and scanner workers use durable full-key owner/broker/account/instrument sessions with fencing, heartbeat recovery and phone-disconnect continuity. Add same-owner same-instrument multi-account concurrency, risk, idempotency, restart, lease-loss and reconciliation tests. Do not run builds/tests/scripts/CI.
