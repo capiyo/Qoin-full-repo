@@ -62,7 +62,7 @@ impl AdaptiveMechanicsWorkerCheckpoint {
             || self.last_decision.is_some() != self.last_decision_at_ms.is_some()
             || self.last_decision_at_ms.is_some_and(|timestamp| timestamp <= 0
                 || (self.relationship_state.last_window_end_ms != Some(timestamp)
-                    && self.relationship_state.last_tick_observation_at_ms != Some(timestamp)))
+                    && self.relationship_state.last_tick_observation_at_ms.is_none_or(|observed| timestamp < observed)))
         {
             return Err("Adaptive Mechanics checkpoint worker identity mismatch".into());
         }
