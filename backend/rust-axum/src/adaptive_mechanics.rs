@@ -1680,6 +1680,15 @@ impl AdaptiveRelationshipState {
             migrated.temporal_calibration = state.temporal_calibration.clone();
             state = migrated;
         }
+        // Registry-v1 checkpoints written before causal dependency state was
+        // introduced have no previous-bar vector. Migrate only the fully absent
+        // legacy shape; partial or contradictory state remains invalid.
+        if state.last_completed_values.is_empty() && n > 0
+            && state.last_completed_at_ms.is_none()
+            && state.cross_variable_dependencies.is_empty()
+        {
+            state.last_completed_values = vec![None; n];
+        }
         // Backward-compatible migration for checkpoints written before
         // outcome-trained coefficients were introduced.
         if state.directional_weights.is_empty() && n > 0 {
