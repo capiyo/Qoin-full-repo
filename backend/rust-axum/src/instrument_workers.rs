@@ -58,6 +58,7 @@ impl AdaptiveMechanicsWorkerCheckpoint {
     pub fn validate_for_worker(&self, key: &InstrumentWorkerKey) -> Result<(), String> {
         if self.owner_uid != key.owner || self.broker_id != key.broker
             || self.account_id != key.account || self.worker_instrument_id != key.instrument
+            || self.schema.instrument_id != key.instrument
             || self.hierarchy_workflow_id != adaptive_mechanics_workflow_id(key)
             || self.last_decision.is_some() != self.last_decision_at_ms.is_some()
             || self.last_decision_at_ms.is_some_and(|timestamp| timestamp <= 0
@@ -2023,6 +2024,22 @@ async fn run_worker(
                 if let Err(error) = result {
                     let _ = reply.send(Err(error));
                     continue;
+                }
+                if let Some(current) = state.adaptive_mechanics.as_ref() {
+                    let current_at = current.last_decision_at_ms.unwrap_or(0);
+                    let incoming_at = checkpoint.last_decision_at_ms.unwrap_or(0);
+                    if incoming_at < current_at {
+                        let _ = reply.send(Err("stale Adaptive Mechanics checkpoint rejected".into()));
+                        continue;
+                    }
+                    if incoming_at == current_at {
+                        if current == &checkpoint {
+                            let _ = reply.send(Ok(()));
+                        } else {
+                            let _ = reply.send(Err("conflicting Adaptive Mechanics checkpoint for an already processed event".into()));
+                        }
+                        continue;
+                    }
                 }
                 state.adaptive_mechanics = Some(checkpoint);
                 state.revision = state.revision.saturating_add(1);
