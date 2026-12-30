@@ -833,3 +833,12 @@ IG confirmation is not durable history: the official `/confirms/{dealReference}`
 - The fixture matures feeder outcomes only on a strictly later event and retains missing observations as unavailable rather than neutral zero.
 - **UNTESTED:** no terminal is available in this session and no workflow run was returned for this commit when checked. This is test source, not test output; it does not establish replay parity.
 - Next exact step: make hierarchical feeder weights permit intentional zero values without epsilon substitution, validate per-mainstream weight distributions on restore, and add regression coverage. Then add the explicit previous-bar cross-variable dependency registry to the existing hierarchy (one pass, signed influence in [-1,1], bounded strength/weight in [0,1], no same-bar feedback), without creating another decision engine.
+
+
+### Zero-weight semantics follow-up — UNTESTED
+
+- Commit `4c9b20f7d305aed1a22306471ee0cb912950d141` removes epsilon substitution from hierarchical feeder-weight initialization and outcome updates. A declared zero prior remains zero; a mainstream with all-zero feeder weights remains explicitly unweighted instead of receiving invented influence.
+- Checkpoint restore now validates each mainstream's feeder weights as either a normalized distribution (sum 1 within tolerance) or an intentional all-zero distribution. It rejects malformed partial distributions.
+- Added `zero_prior_and_learned_weights_are_valid_and_remain_zero` regression coverage.
+- **UNTESTED:** GitHub combined status returned no checks for the replay-test, handoff, or zero-weight commits. No Rust/web/mobile test output is available. Do not treat the source changes as passing.
+- Exact next implementation step: extend the existing authoritative Adaptive Mechanics variable schema/state with a complete per-variable registry (provider feeder/source, normalized scale, update path, signed influence and independent [0,1] weight); then add causal previous-bar dependency candidates that become active only after strict held-out prediction-error improvement. Preserve the existing Adaptive Mechanics decision path—no parallel engine. Add deterministic replay/restart coverage for the newly persisted registry and dependency state.
