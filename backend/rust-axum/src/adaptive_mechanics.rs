@@ -3635,3 +3635,83 @@ mod adaptive_mechanics_registry_replay_tests {
         assert!(learner.variable_registry.iter().all(|entry| entry.learning_observations <= learner.observations));
     }
 }
+
+
+#[cfg(test)]
+mod provider_feeder_registry_tests {
+    use super::*;
+    use crate::adaptive_vector_hierarchy::{FeederDefinition, HierarchicalVectorSchema, MainstreamDefinition, Normalization};
+
+    #[test]
+    fn binds_only_provider_confirmed_feeders_and_normalizes_each_variable_group() {
+        let schema = super::adaptive_mechanics_registry_replay_tests::replay_schema();
+        let hierarchy = HierarchicalVectorSchema {
+            instrument_id: schema.instrument_id.clone(),
+            venue_id: schema.venue_id.clone(),
+            market_type: schema.market_type.clone(),
+            fingerprint: "provider-feeder-registry-test-v1".into(),
+            mainstreams: vec![
+                MainstreamDefinition { key: "flow".into(), label: "Flow".into(), feeders: vec![
+                    FeederDefinition { key: "flow:trades".into(), label: "Trades".into(),
+                        source: "symbol_state.order_flow_imbalance".into(),
+                        normalization: Normalization { center: 0.0, scale: 1.0, polarity: 1.0 },
+                        prior_influence: 1.0 },
+                    FeederDefinition { key: "flow:quotes".into(), label: "Quotes".into(),
+                        source: "symbol_state.signed_quote_flow".into(),
+                        normalization: Normalization { center: 0.0, scale: 10.0, polarity: -1.0 },
+                        prior_influence: 3.0 },
+                ]},
+                MainstreamDefinition { key: "momentum".into(), label: "Momentum".into(), feeders: vec![
+                    FeederDefinition { key: "momentum:unavailable".into(), label: "Unavailable".into(),
+                        source: "unavailable:provider:momentum".into(),
+                        normalization: Normalization { center: 0.0, scale: 1.0, polarity: 1.0 },
+                        prior_influence: 0.0 },
+                ]},
+                MainstreamDefinition { key: "volatility".into(), label: "Volatility".into(), feeders: vec![
+                    FeederDefinition { key: "volatility:atr".into(), label: "ATR".into(),
+                        source: "symbol_state.ewma_abs_return".into(),
+                        normalization: Normalization { center: 0.0, scale: 0.01, polarity: 1.0 },
+                        prior_influence: 0.0 },
+                ]},
+            ],
+        };
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        learner.register_provider_feeders(&schema, &hierarchy).unwrap();
+        let flow = learner.variable_registry.iter().find(|entry| entry.key == "flow").unwrap();
+        assert_eq!(flow.feeders.len(), 2);
+        assert_eq!(flow.feeders[0].normalized_weight, 0.25);
+        assert_eq!(flow.feeders[1].normalized_weight, 0.75);
+        assert_eq!(flow.feeders[1].normalization_polarity, -1.0);
+        let momentum = learner.variable_registry.iter().find(|entry| entry.key == "momentum").unwrap();
+        assert!(momentum.feeders.is_empty(), "unavailable placeholders must not enter the authoritative registry");
+        let volatility = learner.variable_registry.iter().find(|entry| entry.key == "volatility").unwrap();
+        assert_eq!(volatility.feeders.len(), 1);
+        assert_eq!(volatility.feeders[0].normalized_weight, 0.0);
+        let restored = AdaptiveRelationshipState::restore_checkpoint(&schema, &learner.serialize_checkpoint().unwrap()).unwrap();
+        assert_eq!(restored.variable_registry, learner.variable_registry);
+    }
+
+    #[test]
+    fn feeder_registry_rejects_mismatched_or_duplicate_provider_sources() {
+        let schema = super::adaptive_mechanics_registry_replay_tests::replay_schema();
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        let mut hierarchy = HierarchicalVectorSchema {
+            instrument_id: schema.instrument_id.clone(),
+            venue_id: schema.venue_id.clone(),
+            market_type: schema.market_type.clone(),
+            fingerprint: "provider-feeder-registry-invalid-v1".into(),
+            mainstreams: schema.variables.iter().map(|variable| MainstreamDefinition {
+                key: variable.key.clone(), label: variable.label.clone(), feeders: vec![
+                    FeederDefinition { key: format!("{}:f", variable.key), label: "Feeder".into(),
+                        source: "symbol_state.shared".into(),
+                        normalization: Normalization { center: 0.0, scale: 1.0, polarity: 1.0 },
+                        prior_influence: 1.0 },
+                ],
+            }).collect(),
+        };
+        assert!(learner.register_provider_feeders(&schema, &hierarchy).is_err());
+        hierarchy.mainstreams[0].feeders[0].source = "unavailable:provider".into();
+        hierarchy.instrument_id = "another-instrument".into();
+        assert!(learner.register_provider_feeders(&schema, &hierarchy).is_err());
+    }
+}
