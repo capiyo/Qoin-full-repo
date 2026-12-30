@@ -2091,7 +2091,7 @@ pub(crate) async fn dispatch_state_paced_order(
     // Never trust a client-supplied account decision reference. The exact
     // record is resolved again below from authenticated owner and order scope.
     submission.account_mechanics_decision_id.clear();
-    if !submission.order.reduce_only {
+    if requires_live_entry_session(submission.order.reduce_only) {
         if let Err(reason) = live_dispatch_kill_switch_clear(&state, &owner_uid).await {
             return (StatusCode::LOCKED, Json(serde_json::json!({"error":reason,"dispatch_started":false}))).into_response();
         }
@@ -2128,7 +2128,7 @@ pub(crate) async fn dispatch_state_paced_order(
     submission.decision_id = decision_id.clone();
     submission.order.account_id = account_id.clone();
     submission.order.client_order_id = client_order_id;
-    if !submission.order.reduce_only {
+    if requires_live_entry_session(submission.order.reduce_only) {
         let pending_timing_exit = state.database.collection::<Document>("live_timing_exit_instructions")
             .find_one(doc! {
                 "owner_uid": &owner_uid,
@@ -2424,7 +2424,7 @@ pub(crate) async fn dispatch_state_paced_order(
         }))).into_response();
     }
     let mut account_risk_plan: Option<Document> = None;
-    if !submission.order.reduce_only {
+    if requires_live_entry_session(submission.order.reduce_only) {
         let Some(edge) = adaptive_edge_link.as_ref() else {
             return (StatusCode::CONFLICT, Json(serde_json::json!({
                 "error":"a current account Mechanics edge is required for new entries",
@@ -2588,7 +2588,7 @@ pub(crate) async fn dispatch_state_paced_order(
     // Every opening order must be backed by both the persisted Mechanics edge
     // and the exact owner's validated, fresh adaptive timing state. Reduce-only
     // exits bypass this entry gate and remain available when timing has faded.
-    if !submission.order.reduce_only {
+    if requires_live_entry_session(submission.order.reduce_only) {
         let Some(edge) = adaptive_edge_link.as_ref() else {
             return (StatusCode::CONFLICT, Json(serde_json::json!({
                 "error":"a current adaptive Mechanics edge is required for new entries",
@@ -2863,7 +2863,7 @@ pub(crate) async fn dispatch_state_paced_order(
             }))).into_response(),
         }
     }
-    if !submission.order.reduce_only {
+    if requires_live_entry_session(submission.order.reduce_only) {
         match scanner_lease_is_current(
             &state, &owner_uid,
             submission.scanner_lease_owner.as_deref(),
