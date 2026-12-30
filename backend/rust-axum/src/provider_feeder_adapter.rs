@@ -513,12 +513,13 @@ mod tests {
         };
         let state = SymbolState {
             venue: event.venue.clone(), symbol: event.symbol.clone(),
-            last_event_ts_ms: Some(event.ts_ms), last_price_ts_ms: Some(9_900),
-            ewma_abs_return: 0.02, state_quality: 0.8, ..SymbolState::default()
+            last_event_ts_ms: Some(event.ts_ms), last_book_ts_ms: Some(9_900),
+            spread_bps: Some(4.0), state_quality: 0.8, ..SymbolState::default()
         };
-        let values = measurements_from_provider_state(&schema("symbol_state.ewma_abs_return"), &event, &state).unwrap();
+        let values = measurements_from_provider_state(&schema("symbol_state.spread_bps"), &event, &state).unwrap();
         assert_eq!(values.len(), 1);
-        assert_eq!(values[0].raw_value, Some(0.02));
+        assert_eq!(values[0].raw_value, Some(4.0));
+        assert_eq!(values[0].status, FeederStatus::Available);
         assert_eq!(values[0].event_time_ms, 9_900);
         assert_eq!(values[0].available_at_ms, 10_000);
         assert_eq!(values[0].quality, 0.8);
@@ -549,14 +550,16 @@ mod tests {
         };
         let state = SymbolState {
             venue: event.venue.clone(), symbol: event.symbol.clone(),
-            last_event_ts_ms: Some(event.ts_ms), last_price_ts_ms: Some(1_000),
-            ewma_abs_return: 0.02, state_quality: 1.0, ..SymbolState::default()
+            last_event_ts_ms: Some(event.ts_ms), last_book_ts_ms: Some(1_000),
+            spread_bps: Some(4.0), state_quality: 1.0, ..SymbolState::default()
         };
         let values = measurements_from_provider_state(
-            &schema("symbol_state.ewma_abs_return"), &event, &state,
+            &schema("symbol_state.spread_bps"), &event, &state,
         ).unwrap();
         assert_eq!(values[0].raw_value, None);
         assert_eq!(values[0].quality, 0.0);
+        assert_eq!(values[0].status, FeederStatus::Stale);
+        assert_eq!(values[0].event_time_ms, 1_000);
     }
 
     #[test]
@@ -574,5 +577,25 @@ mod tests {
         let values = measurements_from_provider_state(&schema("symbol_state.funding_rate"), &event, &state).unwrap();
         assert_eq!(values[0].raw_value, None);
         assert_eq!(values[0].quality, 0.0);
+        assert_eq!(values[0].status, FeederStatus::Missing);
+    }
+
+    #[test]
+    fn unsupported_provider_capability_is_explicit() {
+        let event = MarketEvent {
+            event_id: "e-unsupported".into(), venue: "binance_usdm".into(), symbol: "BTCUSDT".into(),
+            event_type: "trade".into(), ts_ms: 10_000, price: None, size: None, side: None,
+            bid: None, ask: None, bid_size: None, ask_size: None,
+            funding_rate: None, open_interest: None, liquidation_side: None,
+        };
+        let state = SymbolState {
+            venue: event.venue.clone(), symbol: event.symbol.clone(),
+            last_event_ts_ms: Some(event.ts_ms), ..SymbolState::default()
+        };
+        let values = measurements_from_provider_state(
+            &schema("unavailable:provider_adapter:unknown"), &event, &state,
+        ).unwrap();
+        assert_eq!(values[0].status, FeederStatus::Unsupported);
+        assert_eq!(values[0].raw_value, None);
     }
 }
