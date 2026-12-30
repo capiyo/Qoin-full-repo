@@ -6576,25 +6576,8 @@ async fn persist_worker_adaptive_mechanics_decision(
     relationship_state.register_provider_feeders(schema, hierarchy_schema)?;
     relationship_state.sync_provider_feeder_snapshot_weights(schema, hierarchy_schema, hierarchy_snapshot)?;
     relationship_state.observe_provider_feeder_snapshot(schema, hierarchy_schema, hierarchy_snapshot)?;
-    let mut effective_snapshot = snapshot.clone();
-    for mainstream in &hierarchy_snapshot.mainstreams {
-        // Feed every interconnected mainstream into the same account-scoped
-        // completed-window decision, including direct-only variables.
-        if let Some(observation) = effective_snapshot.variables.iter_mut()
-            .find(|observation| observation.key == mainstream.key) {
-            observation.value = mainstream.directional_value
-                .map(|direction| direction.clamp(-1.0, 1.0));
-            observation.quality = if observation.value.is_some() {
-                mainstream.coverage.clamp(0.0, 1.0)
-            } else { 0.0 };
-            observation.source = mainstream.direct_source.clone()
-                .unwrap_or_else(|| format!("adaptive_hierarchy:{}", mainstream.key));
-            observation.event_time_ms = mainstream.event_time_ms
-                .unwrap_or(snapshot.event_time_cutoff_ms);
-            observation.available_at_ms = mainstream.available_at_ms
-                .unwrap_or(snapshot.event_time_cutoff_ms);
-        }
-    }
+    let effective_snapshot = adaptive_window_with_hierarchy(schema, snapshot, hierarchy_snapshot)
+        .map_err(|error| format!("worker Adaptive Mechanics hierarchy window invalid: {error}"))?;
     let decision = evaluate_adaptive_snapshot(
         schema, &relationship_state, &effective_snapshot, &AdaptiveMechanicsConfig::default(),
     ).map_err(|error| format!("worker Adaptive Mechanics evaluation failed: {error}"))?;
@@ -6650,6 +6633,45 @@ fn adaptive_tick_with_hierarchy(
             || observation.available_at_ms > tick.event_time_ms
             || !observation.quality.is_finite() || !(0.0..=1.0).contains(&observation.quality)) {
         return Err("workflow hierarchy produced a non-causal Mechanics observation".into());
+    }
+    Ok(effective)
+}
+
+fn adaptive_window_with_hierarchy(
+    schema: &crate::adaptive_mechanics::AdaptiveVariableSchema,
+    snapshot: &crate::adaptive_mechanics::AdaptiveWindowSnapshot,
+    hierarchy: &crate::adaptive_vector_hierarchy::HierarchicalVectorSnapshot,
+) -> Result<crate::adaptive_mechanics::AdaptiveWindowSnapshot, String> {
+    if hierarchy.event_time_ms != snapshot.event_time_cutoff_ms
+        || hierarchy.instrument_id != schema.instrument_id
+        || hierarchy.venue_id != schema.venue_id
+        || snapshot.instrument_id != schema.instrument_id
+        || snapshot.venue_id != schema.venue_id
+        || !hierarchy.mainstreams.iter().map(|item| item.key.as_str())
+            .eq(schema.variables.iter().map(|item| item.key.as_str())) {
+        return Err("workflow hierarchy does not match the exact Mechanics window identity".into());
+    }
+    let mut effective = snapshot.clone();
+    effective.variables = hierarchy.mainstreams.iter().map(|mainstream| {
+        let value = mainstream.directional_value.map(|direction| direction.clamp(-1.0, 1.0));
+        let event_time_ms = mainstream.event_time_ms.unwrap_or(hierarchy.event_time_ms);
+        let available_at_ms = mainstream.available_at_ms.unwrap_or(hierarchy.event_time_ms);
+        crate::adaptive_mechanics::AdaptiveVariableObservation {
+            key: mainstream.key.clone(),
+            value,
+            quality: if value.is_some() { mainstream.coverage.clamp(0.0, 1.0) } else { 0.0 },
+            source: mainstream.direct_source.clone()
+                .unwrap_or_else(|| format!("adaptive_hierarchy:{}", mainstream.key)),
+            event_time_ms,
+            available_at_ms,
+        }
+    }).collect();
+    if effective.variables.iter().any(|observation|
+        observation.event_time_ms <= 0 || observation.event_time_ms > snapshot.event_time_cutoff_ms
+            || observation.available_at_ms < observation.event_time_ms
+            || observation.available_at_ms > snapshot.event_time_cutoff_ms
+            || !observation.quality.is_finite() || !(0.0..=1.0).contains(&observation.quality)) {
+        return Err("workflow hierarchy produced a non-causal Mechanics window observation".into());
     }
     Ok(effective)
 }
