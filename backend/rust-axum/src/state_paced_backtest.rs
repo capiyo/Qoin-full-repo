@@ -1169,6 +1169,8 @@ fn decision_from_boundary(
     market_profile: Option<qoin_vector_engine::MarketProfile>,
     instrument_id: Option<&str>,
     adaptive_schema: Option<&crate::adaptive_mechanics::AdaptiveVariableSchema>,
+    adaptive_hierarchy_schema: Option<&crate::adaptive_vector_hierarchy::HierarchicalVectorSchema>,
+    mut adaptive_hierarchy_learner: Option<&mut crate::adaptive_vector_hierarchy::HierarchicalVectorLearner>,
     mut adaptive_relationships: Option<&mut AdaptiveRelationshipState>,
     adaptive_config: &AdaptiveMechanicsConfig,
     edge_lifecycle: Option<&mut crate::edge_lifecycle::EdgeLifecycleState>,
@@ -1200,11 +1202,41 @@ fn decision_from_boundary(
             .map_err(|error| format!("adaptive backtest feature extraction failed: {error}"))?;
             let mut snapshot = adaptive_snapshot_from_market_snapshot(market_snapshot)?;
             snapshot.variables.retain(|observation| {
-                schema
-                    .variables
-                    .iter()
-                    .any(|definition| definition.key == observation.key)
+                schema.variables.iter().any(|definition| definition.key == observation.key)
             });
+            let hierarchy_snapshot = match (
+                adaptive_hierarchy_schema,
+                adaptive_hierarchy_learner.as_deref_mut(),
+            ) {
+                (Some(hierarchy_schema), Some(hierarchy_learner)) => {
+                    let measurements = crate::provider_feeder_adapter::measurements_from_provider_state(
+                        hierarchy_schema, event, rolling_state,
+                    )?;
+                    let hierarchy = hierarchy_learner.observe(
+                        hierarchy_schema, event.ts_ms, &measurements,
+                    )?;
+                    snapshot.variables = hierarchy.mainstreams.iter().map(|mainstream| {
+                        let source_time = hierarchy.feeders.iter()
+                            .filter(|feeder| feeder.mainstream_key == mainstream.key
+                                && feeder.normalized_value.is_some())
+                            .map(|feeder| feeder.event_time_ms)
+                            .max().unwrap_or(hierarchy.event_time_ms);
+                        AdaptiveVariableObservation {
+                            key: mainstream.key.clone(),
+                            value: mainstream.directional_value,
+                            quality: if mainstream.directional_value.is_some() {
+                                mainstream.coverage.clamp(0.0, 1.0)
+                            } else { 0.0 },
+                            source: format!("provider_feeder_hierarchy:{}", hierarchy.instrument_id),
+                            event_time_ms: source_time,
+                            available_at_ms: hierarchy.event_time_ms,
+                        }
+                    }).collect();
+                    Some(hierarchy)
+                }
+                (None, None) => None,
+                _ => return Err("adaptive backtest hierarchy schema/learner mismatch".to_owned()),
+            };
             // Backtest owns an isolated learner. Mature only after the historical
             // stream has advanced beyond the sample horizon and an actual price exists.
             let label_observation = crate::adaptive_mechanics::causal_forward_price_observation(
@@ -1220,6 +1252,20 @@ fn decision_from_boundary(
                     .map_err(|error| {
                         format!("adaptive backtest directional label failed: {error}")
                     })?;
+                if let (Some(hierarchy_schema), Some(hierarchy_learner)) = (
+                    adaptive_hierarchy_schema,
+                    adaptive_hierarchy_learner.as_deref_mut(),
+                ) {
+                    for evidence in relationships.directional_outcome_evidence.iter()
+                        .filter(|evidence| evidence.available_at_ms == label_available_at_ms) {
+                        let net_directional_bps = evidence.gross_directional_move_bps
+                            - evidence.transaction_cost_bps;
+                        hierarchy_learner.mature_edge_outcome(
+                            hierarchy_schema, &evidence.edge_id, evidence.decision_ts_ms,
+                            evidence.available_at_ms, (net_directional_bps / 20.0).tanh(),
+                        )?;
+                    }
+                }
             }
             if relationships.first_window_start_ms.is_none() {
                 relationships.first_window_start_ms = Some(started_at_ms);
@@ -1327,16 +1373,27 @@ fn decision_from_boundary(
                     );
                     relationships
                         .record_directional_decision(
-                            schema,
-                            &snapshot,
-                            &decision,
-                            &next_edge.edge_id,
-                            reference_price,
-                            label_horizon_ms,
+                            schema, &snapshot, &decision, &next_edge.edge_id,
+                            reference_price, label_horizon_ms,
                         )
                         .map_err(|error| {
                             format!("adaptive backtest decision sample failed: {error}")
                         })?;
+                    if let (Some(hierarchy_schema), Some(hierarchy_learner), Some(hierarchy)) = (
+                        adaptive_hierarchy_schema,
+                        adaptive_hierarchy_learner.as_deref_mut(),
+                        hierarchy_snapshot.as_ref(),
+                    ) {
+                        let feeder_values = hierarchy.feeders.iter().filter_map(|feeder|
+                            feeder.normalized_value.map(|value| (feeder.key.clone(), value))
+                        ).collect::<std::collections::BTreeMap<_, _>>();
+                        if feeder_values.is_empty() {
+                            return Err("eligible adaptive backtest edge has no available feeder coordinates".to_owned());
+                        }
+                        hierarchy_learner.queue_edge_outcome(
+                            hierarchy_schema, &next_edge.edge_id, event.ts_ms, feeder_values,
+                        )?;
+                    }
                 }
             }
             // Decision first, observation second: a window can never train its own signal.
@@ -1353,6 +1410,14 @@ fn decision_from_boundary(
             decision_value["edge_lifecycle"] = serde_json::to_value(&next_edge)
                 .map_err(|error| format!("edge lifecycle serialization failed: {error}"))?;
             decision_value["edge_execution_eligible"] = serde_json::Value::Bool(edge_eligible);
+            if let Some(hierarchy) = hierarchy_snapshot.as_ref() {
+                decision_value["hierarchy"] = serde_json::json!({
+                    "normalized_snapshot": hierarchy,
+                    "source": "provider_reduced_market_state",
+                    "persisted": false,
+                    "replay": true
+                });
+            }
             if !edge_eligible {
                 decision_value["action"] = serde_json::Value::String("neutral".into());
                 decision_value["reason"] = serde_json::Value::String(
