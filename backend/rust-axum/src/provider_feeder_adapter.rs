@@ -78,9 +78,20 @@ fn source_value(source: &str, state: &SymbolState) -> Option<SourceValue> {
         source if source.starts_with("unavailable:") => (None, None, 0),
         _ => return None,
     };
+    let source_range_valid = match source {
+        "symbol_state.ewma_abs_return" | "symbol_state.event_intensity" =>
+            value.is_none_or(|raw| raw >= 0.0),
+        "symbol_state.spread_bps" =>
+            value.is_none_or(|raw| raw >= 0.0),
+        "symbol_state.liquidity_imbalance" | "symbol_state.order_flow_imbalance" =>
+            value.is_none_or(|raw| (-1.0..=1.0).contains(&raw)),
+        "symbol_state.liquidation_pressure" =>
+            value.is_none_or(|raw| raw >= 0.0),
+        _ => true,
+    };
     let status = if source.starts_with("unavailable:") {
         FeederStatus::Unsupported
-    } else if !state.state_quality.is_finite() {
+    } else if !state.state_quality.is_finite() || !source_range_valid {
         FeederStatus::Invalid
     } else {
         match value {
