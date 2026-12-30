@@ -103,9 +103,15 @@ pub(crate) fn schema_for_adaptive_variables(
     adaptive: &crate::adaptive_mechanics::AdaptiveVariableSchema,
 ) -> HierarchicalVectorSchema {
     let mut mainstreams = Vec::with_capacity(adaptive.variables.len());
+    // A canonical raw feeder can belong to only one mainstream. Prefer the
+    // exact generic factor, then a market-specific alias when it is the only
+    // declared order-flow coordinate for this provider.
+    let preferred_order_flow_key = ["order_flow_imbalance", "derivative_order_flow", "equity_order_flow"]
+        .into_iter().find(|candidate| adaptive.variables.iter().any(|variable| variable.key == *candidate));
     for variable in &adaptive.variables {
         let mapped: Vec<(&str, &str, f64, f64, f64)> = match variable.key.as_str() {
-            "order_flow_imbalance" | "equity_order_flow" | "derivative_order_flow" =>
+            "order_flow_imbalance" | "equity_order_flow" | "derivative_order_flow"
+                if preferred_order_flow_key == Some(variable.key.as_str()) =>
                 vec![("order_flow_imbalance", "Signed order-flow imbalance", 0.0, 1.0, 1.0),
                      ("signed_quote_flow", "Signed quote flow", 0.0, 100_000.0, 1.0)],
             "liquidity_spread" =>
