@@ -117,7 +117,7 @@ pub(crate) fn requires_live_entry_session(reduce_only: bool) -> bool {
 pub(crate) fn deterministic_client_order_id(decision_id: &str, account_id: &str) -> Result<String, &'static str> {
     let decision_id = decision_id.trim();
     let account_id = account_id.trim();
-    if decision_id.is_empty() || account_id.is_empty() || decision_id.len() > 128 || account_id.len() > 256 {
+    if decision_id.is_empty() || account_id.is_empty() || decision_id.len() > 512 || account_id.len() > 256 {
         return Err("decision and account identities are required for deterministic client-order identity");
     }
     let identity = format!("{decision_id}:{account_id}");
@@ -2132,7 +2132,7 @@ pub(crate) async fn dispatch_state_paced_order(
         }
     }
     let decision_id = submission.decision_id.trim().to_owned();
-    if decision_id.is_empty() || decision_id.len() > 128 {
+    if decision_id.is_empty() || decision_id.len() > 512 {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
             "error":"decision_id is required and must identify an account Mechanics decision or a durable reduce-only exit",
             "dispatch_started":false
@@ -3210,6 +3210,8 @@ mod tests {
         assert_ne!(first, other_account);
         assert!(deterministic_client_order_id("decision-1", &"a".repeat(256)).is_ok());
         assert!(deterministic_client_order_id("decision-1", &"a".repeat(257)).is_err());
+        assert!(deterministic_client_order_id(&"d".repeat(512), "account-1").is_ok());
+        assert!(deterministic_client_order_id(&"d".repeat(513), "account-1").is_err());
         assert_eq!(first.len(), 33);
         assert!(first.bytes().all(|byte| byte.is_ascii_alphanumeric()));
     }
