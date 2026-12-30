@@ -597,6 +597,27 @@ mod tests {
     }
 
     #[test]
+    fn invalid_provider_value_is_not_normalized_as_neutral() {
+        let event = MarketEvent {
+            event_id: "e-invalid".into(), venue: "binance_usdm".into(), symbol: "BTCUSDT".into(),
+            event_type: "book".into(), ts_ms: 10_000, price: None, size: None, side: None,
+            bid: None, ask: None, bid_size: None, ask_size: None,
+            funding_rate: None, open_interest: None, liquidation_side: None,
+        };
+        let state = SymbolState {
+            venue: event.venue.clone(), symbol: event.symbol.clone(),
+            last_event_ts_ms: Some(event.ts_ms), last_book_ts_ms: Some(event.ts_ms),
+            spread_bps: Some(f64::NAN), state_quality: 1.0, ..SymbolState::default()
+        };
+        let values = measurements_from_provider_state(
+            &schema("symbol_state.spread_bps"), &event, &state,
+        ).unwrap();
+        assert_eq!(values[0].status, FeederStatus::Invalid);
+        assert_eq!(values[0].raw_value, None);
+        assert_eq!(values[0].quality, 0.0);
+    }
+
+    #[test]
     fn unsupported_provider_capability_is_explicit() {
         let event = MarketEvent {
             event_id: "e-unsupported".into(), venue: "binance_usdm".into(), symbol: "BTCUSDT".into(),
