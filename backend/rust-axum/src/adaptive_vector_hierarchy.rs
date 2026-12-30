@@ -444,6 +444,8 @@ impl HierarchicalVectorLearner {
             }
             let mut weighted = 0.0; let mut weight_sum = 0.0;
             let mut total_influence = 0.0; let mut available_influence = 0.0;
+            let mut aggregate_event_time_ms: Option<i64> = None;
+            let mut aggregate_available_at_ms: Option<i64> = None;
             for f in &m.feeders {
                 let observed = measurements.iter().find(|o| o.key == f.key);
                 let valid = observed.filter(|o| o.source == f.source && o.status == FeederStatus::Available
@@ -466,6 +468,10 @@ impl HierarchicalVectorLearner {
                 if let (Some(v), Some(o)) = (interconnected_value, valid) {
                     weighted += v * influence * quality; weight_sum += influence * quality;
                     available_influence += influence * quality;
+                    aggregate_event_time_ms = Some(aggregate_event_time_ms
+                        .map_or(o.event_time_ms, |current| current.min(o.event_time_ms)));
+                    aggregate_available_at_ms = Some(aggregate_available_at_ms
+                        .map_or(o.available_at_ms, |current| current.max(o.available_at_ms)));
                     normalized.push(NormalizedFeeder { key:f.key.clone(), mainstream_key:m.key.clone(),
                         status:FeederStatus::Available, normalized_value:value,
                         directional_value:directional, quality, learned_influence:influence,
@@ -496,7 +502,8 @@ impl HierarchicalVectorLearner {
                     (available_influence / total_influence).clamp(0.0,1.0)
                 } else { 0.0 },
                 feeder_keys:m.feeders.iter().map(|f|f.key.clone()).collect(),
-                direct_source: None, event_time_ms: None, available_at_ms: None });
+                direct_source: None, event_time_ms: aggregate_event_time_ms,
+                available_at_ms: aggregate_available_at_ms });
         }
         // Apply validated mainstream links from the immutable base vector. This
         // includes direct-only variables and avoids order-dependent propagation.
