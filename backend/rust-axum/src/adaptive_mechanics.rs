@@ -458,6 +458,7 @@ pub struct AdaptiveFeederRegistryEntry {
     pub normalization_polarity: f64,
     pub update_path: String,
     pub learning_observations: u64,
+    pub last_observed_at_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -555,6 +556,7 @@ impl AdaptiveRelationshipState {
                     normalization_polarity: 1.0,
                     update_path: "provider_observation".into(),
                     learning_observations: 0,
+                    last_observed_at_ms: None,
                 }],
                 aggregation_rule: "normalized_weighted_mean".into(),
                 cross_variable_dependencies: Vec::new(),
@@ -657,12 +659,62 @@ impl AdaptiveRelationshipState {
                     normalization_polarity: feeder.normalization.polarity,
                     update_path: "provider_feeder_adapter".into(),
                     learning_observations: previous_observations,
+                    last_observed_at_ms: entry.feeders.iter()
+                        .find(|previous| previous.key == feeder.key && previous.source == feeder.source)
+                        .and_then(|previous| previous.last_observed_at_ms),
                 });
             }
             entry.feeders = next_feeders;
             entry.aggregation_rule = "normalized_weighted_mean".into();
         }
         self.variable_registry = next_registry;
+        Ok(())
+    }
+
+    /// Record only provider-confirmed feeder values from the exact hierarchy
+    /// snapshot that was aggregated into this completed Mechanics window.
+    pub fn observe_provider_feeder_snapshot(
+        &mut self,
+        schema: &AdaptiveVariableSchema,
+        hierarchy: &crate::adaptive_vector_hierarchy::HierarchicalVectorSchema,
+        snapshot: &crate::adaptive_vector_hierarchy::HierarchicalVectorSnapshot,
+    ) -> Result<(), String> {
+        if !registry_matches_schema(&self.variable_registry, schema)
+            || self.variable_registry_version != ADAPTIVE_VARIABLE_REGISTRY_VERSION
+            || hierarchy.instrument_id != schema.instrument_id
+            || hierarchy.venue_id != schema.venue_id
+            || snapshot.instrument_id != schema.instrument_id
+            || snapshot.venue_id != schema.venue_id
+            || snapshot.event_time_ms <= 0
+        {
+            return Err("provider feeder snapshot identity is invalid".into());
+        }
+        let mut seen = BTreeSet::new();
+        for feeder in &snapshot.feeders {
+            if !seen.insert(feeder.key.as_str())
+                || !feeder.quality.is_finite() || !(0.0..=1.0).contains(&feeder.quality)
+                || feeder.event_time_ms <= 0 || feeder.available_at_ms < feeder.event_time_ms
+                || feeder.available_at_ms > snapshot.event_time_ms
+                || feeder.normalized_value.is_some_and(|value| !value.is_finite() || !(0.0..=1.0).contains(&value))
+            {
+                return Err("provider feeder snapshot contains duplicate or invalid provenance".into());
+            }
+            let entry = self.variable_registry.iter_mut()
+                .flat_map(|variable| variable.feeders.iter_mut())
+                .find(|registered| registered.key == feeder.key)
+                .ok_or_else(|| format!("unregistered provider feeder snapshot: {}", feeder.key))?;
+            if entry.source != feeder.source
+                || entry.last_observed_at_ms.is_some_and(|last| snapshot.event_time_ms <= last)
+            {
+                return Err("provider feeder source or chronology does not match its registry".into());
+            }
+            if feeder.status == crate::adaptive_vector_hierarchy::FeederStatus::Available
+                && feeder.normalized_value.is_some() && feeder.quality > 0.0
+            {
+                entry.learning_observations = entry.learning_observations.saturating_add(1);
+                entry.last_observed_at_ms = Some(snapshot.event_time_ms);
+            }
+        }
         Ok(())
     }
 
@@ -1489,7 +1541,9 @@ impl AdaptiveRelationshipState {
             || state.variable_keys != keys
             || !registry_matches_schema(&state.variable_registry, schema)
             || state.variable_registry.iter().any(|entry| entry.learning_observations > state.observations
-                || entry.feeders.iter().any(|feeder| feeder.learning_observations > state.observations))
+                || entry.feeders.iter().any(|feeder| feeder.learning_observations > state.observations
+                    || feeder.last_observed_at_ms.is_some_and(|timestamp|
+                        state.last_window_end_ms.is_some_and(|last| timestamp > last))))
             || state.directional_weights.len() != n
             || state.directional_weight_observations.len() != n
             || state.directional_weights.iter().any(|weight| !weight.is_finite() || weight.abs() > 1.0)
@@ -1613,6 +1667,7 @@ fn registry_matches_schema(
                             && !feeder.measurement_scale.trim().is_empty()
                             && !feeder.normalization.trim().is_empty()
                             && !feeder.update_path.trim().is_empty()
+                            && feeder.last_observed_at_ms.is_none_or(|timestamp| timestamp > 0)
                     })
             }
             && entry.feeders.iter().map(|feeder| feeder.key.as_str()).collect::<BTreeSet<_>>().len() == entry.feeders.len()
