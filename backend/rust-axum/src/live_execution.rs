@@ -1910,7 +1910,7 @@ pub(crate) async fn dispatch_state_paced_order(
     let decision_id = submission.decision_id.trim().to_owned();
     if decision_id.is_empty() || decision_id.len() > 128 {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "error":"decision_id is required and must identify a persisted state-paced decision",
+            "error":"decision_id is required and must identify an account Mechanics decision or a durable reduce-only exit",
             "dispatch_started":false
         }))).into_response();
     }
@@ -1950,7 +1950,8 @@ pub(crate) async fn dispatch_state_paced_order(
         }
     }
     let now_ms = chrono::Utc::now().timestamp_millis();
-    let max_age_ms = state.state_paced_config.window_ms.saturating_mul(2).max(60_000);
+    let max_age_ms = crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS
+        .saturating_mul(2).max(60_000);
     let adaptive_edge_link = if submission.order.reduce_only {
         None
     } else {
