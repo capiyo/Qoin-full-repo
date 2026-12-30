@@ -2298,7 +2298,6 @@ async fn owner_account_mechanics_decisions(
     let collection = state.database.collection::<Document>("account_live_mechanics_decisions");
     let mut filter = doc! {
         "owner_uid": owner_uid,
-        "instrument_id": instrument_id,
         "decision_source": "completed_window",
     };
     if let Some(venue) = venue_id.filter(|value| !value.trim().is_empty()) {
@@ -2312,7 +2311,10 @@ async fn owner_account_mechanics_decisions(
     while let Some(record) = cursor.try_next().await.map_err(|error|
         format!("account Mechanics decision cursor failed: {error}"))? {
         let workflow_id = record.get_str("hierarchy_workflow_id").unwrap_or_default();
-        if workflow_id.is_empty() || decisions.contains_key(workflow_id) {
+        let record_instrument = record.get_str("instrument_id").unwrap_or_default();
+        if crate::live_execution::canonical_symbol(record_instrument)
+                != crate::live_execution::canonical_symbol(instrument_id)
+            || workflow_id.is_empty() || decisions.contains_key(workflow_id) {
             continue;
         }
         let payload = account_mechanics_record_payload(&record, owner_uid)?;
