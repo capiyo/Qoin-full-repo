@@ -1209,16 +1209,6 @@ impl AdaptiveRelationshipState {
             .map_err(|error| format!("new adaptive schema is invalid: {error}"))?;
         let new_n = schema.variables.len();
         migrated.observations = self.observations;
-        for (new_index, old_index) in new_to_old.iter().enumerate() {
-            if let Some(old_index) = old_index {
-                if let Some(old_entry) = self.variable_registry.get(*old_index) {
-                    migrated.variable_registry[new_index].normalized_weight = old_entry.normalized_weight;
-                    migrated.variable_registry[new_index].learning_observations = old_entry.learning_observations;
-                    migrated.variable_registry[new_index].signed_influence = old_entry.signed_influence;
-                }
-            }
-        }
-        normalize_registry_variable_weights(&mut migrated.variable_registry);
         migrated.last_tick_observation_at_ms = self.last_tick_observation_at_ms;
         migrated.first_window_start_ms = self.first_window_start_ms;
         migrated.last_window_end_ms = self.last_window_end_ms;
@@ -1233,6 +1223,16 @@ impl AdaptiveRelationshipState {
                 old_definition.key == definition.key && old_definition.source == definition.source
             })
         }).collect::<Vec<_>>();
+        for (new_index, old_index) in new_to_old.iter().enumerate() {
+            if let Some(old_index) = old_index {
+                if let Some(old_entry) = self.variable_registry.get(*old_index) {
+                    migrated.variable_registry[new_index].normalized_weight = old_entry.normalized_weight;
+                    migrated.variable_registry[new_index].learning_observations = old_entry.learning_observations;
+                    migrated.variable_registry[new_index].signed_influence = old_entry.signed_influence;
+                }
+            }
+        }
+        normalize_registry_variable_weights(&mut migrated.variable_registry);
         for (new_i, old_i) in new_to_old.iter().enumerate() {
             if let Some(old_i) = old_i {
                 if !self.directional_weights.is_empty() {
@@ -1391,6 +1391,7 @@ impl AdaptiveRelationshipState {
             || state.schema_fingerprint != schema.schema_fingerprint
             || state.variable_keys != keys
             || !registry_matches_schema(&state.variable_registry, schema)
+            || state.variable_registry.iter().any(|entry| entry.learning_observations > state.observations)
             || state.directional_weights.len() != n
             || state.directional_weight_observations.len() != n
             || state.directional_weights.iter().any(|weight| !weight.is_finite() || weight.abs() > 1.0)
