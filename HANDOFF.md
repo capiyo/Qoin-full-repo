@@ -1351,3 +1351,9 @@ Continue static integration of the full account live lifecycle. Verify the indep
 - 975a12a2cc2591b1deb1af8aea9c52c6acec2d9d handles BSON serialization failures as explicit service errors during that recovery path.
 - Account edge outcome queueing now occurs inside the account decision helper before the worker checkpoint is committed. Account hierarchy outcome maturity is calculated from the account's own pending directional samples and account provider price before the checkpoint update.
 - No builds/tests/compilers/formatters/scripts/CI were run. Changes are UNTESTED.
+
+
+## Account protective-stop loss verification — 2026-12-30 — UNTESTED
+
+- 0787cbe9e6d19ae9cf18f9ecc77822a242307efc computes the actual stop distance after tick rounding/client-tightening, converts it through the exact instrument contract and account-currency rate, and rejects the entry if estimated stop loss exceeds the account risk budget. The persisted risk plan now records estimated stop loss in account currency.
+- No builds/tests/compilers/formatters/scripts/CI were run.
