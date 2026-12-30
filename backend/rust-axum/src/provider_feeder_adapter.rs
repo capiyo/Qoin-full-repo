@@ -153,7 +153,7 @@ pub(crate) fn schema_for_adaptive_variables(
                 label: format!("{} (provider source unavailable)", variable.label),
                 source: format!("unavailable:{}", variable.source),
                 normalization: Normalization { center: 0.0, scale: 1.0, polarity: 1.0 },
-                prior_influence: variable.prior_directional_weight.abs().max(0.01),
+                prior_influence: variable.prior_directional_weight.abs(),
             }]
         } else {
             mapped.into_iter().map(|(suffix, label, center, scale, polarity)| FeederDefinition {
@@ -161,7 +161,7 @@ pub(crate) fn schema_for_adaptive_variables(
                 label: label.to_owned(),
                 source: format!("symbol_state.{}", suffix),
                 normalization: Normalization { center, scale, polarity },
-                prior_influence: variable.prior_directional_weight.abs().max(0.01),
+                prior_influence: variable.prior_directional_weight.abs(),
             }).collect()
         };
         mainstreams.push(MainstreamDefinition {
