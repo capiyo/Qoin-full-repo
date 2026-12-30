@@ -687,6 +687,48 @@ mod tests {
         assert!(l.observe(&s,1000,&[bad]).is_err());
     }
     #[test]
+    fn direct_mainstream_without_feeders_remains_a_first_class_network_node() {
+        let mut schema = schema();
+        schema.fingerprint = "hierarchy-direct-mainstream-v1".into();
+        schema.mainstreams.push(MainstreamDefinition {
+            key: "macro_regime".into(),
+            label: "Macro regime".into(),
+            feeders: Vec::new(),
+        });
+        assert!(schema.validate().is_ok());
+
+        let mut learner = HierarchicalVectorLearner::new(&schema).unwrap();
+        let direct = DirectMainstreamMeasurement {
+            key: "macro_regime".into(),
+            normalized_value: Some(0.8),
+            quality: 0.9,
+            source: "adaptive_snapshot:macro_regime".into(),
+            event_time_ms: 900,
+            available_at_ms: 950,
+        };
+        let snapshot = learner.observe_with_direct_measurements(
+            &schema, 1_000, &[], &[direct],
+        ).unwrap();
+        let value = snapshot.mainstreams.iter()
+            .find(|mainstream| mainstream.key == "macro_regime").unwrap();
+        assert_eq!(value.normalized_value, Some(0.8));
+        assert_eq!(value.directional_value, Some(0.6));
+        assert_eq!(value.coverage, 0.9);
+        assert!(value.feeder_keys.is_empty());
+        assert_eq!(value.direct_source.as_deref(), Some("adaptive_snapshot:macro_regime"));
+        assert_eq!(snapshot.market_vector.len(), 3);
+        assert!(learner.mainstream_pairs.iter().any(|pair| pair.count == 1));
+
+        let missing = learner.observe_with_direct_measurements(&schema, 2_000, &[], &[]).unwrap();
+        let unavailable = missing.mainstreams.iter()
+            .find(|mainstream| mainstream.key == "macro_regime").unwrap();
+        assert_eq!(unavailable.normalized_value, None);
+        assert_eq!(unavailable.coverage, 0.0);
+        let restored = HierarchicalVectorLearner::restore(&schema, &learner.checkpoint().unwrap()).unwrap();
+        assert_eq!(restored, learner);
+    }
+
+    #[test]
     fn replay_is_identical_with_and_without_mid_sequence_restart() {
         fn run(restart_at: Option<usize>) -> (Vec<(HierarchicalVectorSnapshot, String)>, Vec<u8>) {
             let schema = schema();
