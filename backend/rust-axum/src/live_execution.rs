@@ -110,6 +110,10 @@ pub(crate) async fn scanner_lease_is_current(
         .map_err(|error| format!("scanner lease ownership check failed: {error}"))
 }
 
+pub(crate) fn requires_live_entry_session(reduce_only: bool) -> bool {
+    !reduce_only
+}
+
 pub(crate) fn deterministic_client_order_id(decision_id: &str, account_id: &str) -> Result<String, &'static str> {
     let decision_id = decision_id.trim();
     let account_id = account_id.trim();
@@ -2045,7 +2049,7 @@ pub(crate) async fn submit_state_paced_live_order(
         }))).into_response(),
     };
     let mut submission = submission;
-    if !submission.order.reduce_only {
+    if requires_live_entry_session(submission.order.reduce_only) {
         let (lease_owner, lease_generation) = match current_scanner_lease(&state, &owner_uid).await {
             Ok(lease) => lease,
             Err(error) => return (StatusCode::LOCKED, Json(serde_json::json!({
@@ -2238,7 +2242,7 @@ pub(crate) async fn dispatch_state_paced_order(
     let controls = state.database.collection::<Document>("scanner_controls");
     let lease_owner = submission.scanner_lease_owner.as_deref().unwrap_or_default();
     let lease_generation = submission.scanner_lease_generation.unwrap_or_default();
-    let current_control = if submission.order.reduce_only {
+    let current_control = if !requires_live_entry_session(submission.order.reduce_only) {
         None
     } else {
         match controls.find_one(doc! {
@@ -2271,13 +2275,13 @@ pub(crate) async fn dispatch_state_paced_order(
     let scanner_session_generation = current_control.as_ref()
         .and_then(|document| document.get_i64("generation").ok())
         .unwrap_or_default();
-    if !submission.order.reduce_only && scanner_session_generation <= 0 {
+    if requires_live_entry_session(submission.order.reduce_only) && scanner_session_generation <= 0 {
         return (StatusCode::LOCKED, Json(serde_json::json!({
             "error":"durable Live session generation is missing",
             "dispatch_started":false
         }))).into_response();
     }
-    let account_session_proof = if submission.order.reduce_only {
+    let account_session_proof = if !requires_live_entry_session(submission.order.reduce_only) {
         None
     } else {
         let worker_key = crate::instrument_workers::InstrumentWorkerKey {
@@ -3046,6 +3050,12 @@ mod tests {
                 "invalidated_at_ms": mongodb::bson::Bson::Null,
             }
         }
+    }
+
+    #[test]
+    fn reduce_only_exit_does_not_depend_on_live_entry_session_authority() {
+        assert!(requires_live_entry_session(false));
+        assert!(!requires_live_entry_session(true));
     }
 
     #[test]
