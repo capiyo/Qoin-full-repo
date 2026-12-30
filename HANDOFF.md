@@ -959,3 +959,11 @@ Refactor the existing live `handlers::ingest` path so each active `InstrumentWor
 - cebea03cabdbc3ed020cb77f9d7f2abae894dd98 updates the legacy migration regression assertion from version 5 to version 6.
 - Exact-head CI runs for cebe a03cabdbc3ed020cb77f9d7f2abae894dd98 were queued/pending at inspection: Rust workspace 52803046857, Axum-Drogon MongoDB integration 52803047116, engine checks 52803047611, live workspace 52803046882, React Native 52803046927, container build 52803047002, broker integration 52803046995 and production smoke 52803046860. No passing logs available; all code and tests remain UNTESTED.
 - Continue with account-keyed live cache/checkpoint migration and integration. Do not infer that the schema guard correction has passed CI.
+
+
+### Account worker concurrency and schema identity hardening — UNTESTED
+
+- b08212ae56117cced811a00b23803bc63fbeda7b requires the checkpoint's embedded schema instrument ID to match the worker instrument. The worker actor now rejects older decision timestamps, treats an identical same-timestamp checkpoint as an idempotent retry, and rejects conflicting writes for an already processed timestamp. This closes the stale-snapshot overwrite race at the actor boundary; Mongo persistence continues to use the worker's revision and fencing lease.
+- 47b6782cd6f3234832a62516c3dc87443eb672c3 extends the worker regression test for embedded schema identity, exact duplicate retry, conflicting same-timestamp rewrite rejection and account-scoped worker-bus delivery.
+- Exact-head push workflow lookup for 47b6782cd6f3234832a62516c3dc87443eb672c3 returned no runs at inspection. No test, build, formatter or integration evidence exists; all changes remain UNTESTED.
+- Next unfinished task: account-isolate and migrate the remaining shared live adaptive runtime/cache and edge lifecycle, then connect per-account decisions to scanner/Live lifecycle. Multi-tenant MongoDB replay/restart/concurrency tests and full exact-head CI are still required.
