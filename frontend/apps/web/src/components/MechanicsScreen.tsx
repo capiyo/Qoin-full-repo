@@ -87,6 +87,9 @@ type HierarchySnapshotView = {
   event_time_ms?: number;
   feeders: HierarchyFeederView[];
   mainstreams?: HierarchyMainstreamView[];
+  normalized_market_vector?: Array<number | null>;
+  market_normalized_value?: number | null;
+  market_directional_value?: number | null;
   layer_keys: string[];
   all_layer_relationships: number[][];
 };
@@ -189,8 +192,15 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
       ? String(decision.action ?? decision.decision ?? "").toUpperCase()
       : String(profileDecision?.profile === marketProfile ? profileDecision.decision : "").toUpperCase();
     const outcome = action === "BUY" || action === "SELL" ? action : "NEUTRAL";
+    const marketIndex = nodes.length;
+    nodes.push({
+      id: "market-vector", label: "MARKET",
+      measure: hierarchy?.market_normalized_value ?? null,
+      sign: hierarchy?.market_directional_value == null ? 0 : Math.sign(hierarchy.market_directional_value),
+      point: [0, 0, 0], kind: "center", radius: 17,
+    });
     const forceIndex = nodes.length;
-    nodes.push({ id: "force", label: outcome, point: [0, 0.18, 0], kind: "center", radius: 22 });
+    nodes.push({ id: "force", label: outcome, point: [0, 0.28, 0], kind: "center", radius: 22 });
     const edges: SceneEdge[] = [];
 
     // Fully connect every discovered market variable, regardless of schema size.
@@ -211,10 +221,15 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
       }
     }
 
-    // All discovered variables converge on the shared BUY / SELL / NEUTRAL force.
+    // Every mainstream contributes to the normalized market aggregate, which
+    // then feeds the final BUY / SELL / NEUTRAL decision node.
     for (let index = 0; index < domains.length; index++) {
-      edges.push({ from: index, to: forceIndex, strength: attention(domains[index].key, domains[index].key) ?? Math.abs(influence(domains[index].key)), terminal: true });
+      const mainstream = hierarchy?.mainstreams?.find(item => item.key === domains[index].key);
+      edges.push({ from: index, to: marketIndex,
+        strength: mainstream?.coverage ?? Math.abs(influence(domains[index].key)) });
     }
+    edges.push({ from: marketIndex, to: forceIndex,
+      strength: Math.abs(hierarchy?.market_directional_value ?? 0), terminal: true });
     return { nodes, edges };
   }
   const domain = domains[domainIndex];
