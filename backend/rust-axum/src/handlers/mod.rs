@@ -7530,10 +7530,14 @@ pub(crate) async fn ingest(
                             account_hierarchy, &account_tick,
                         ).await {
                             Ok(decision) => {
-                                account_adaptive_decisions.insert(
-                                    workflow.clone(),
-                                    serde_json::to_value(decision).unwrap_or(serde_json::Value::Null),
-                                );
+                                let mut decision_payload =
+                                    serde_json::to_value(decision).unwrap_or(serde_json::Value::Null);
+                                decision_payload["hierarchy"] = serde_json::json!({
+                                    "normalized_snapshot": account_hierarchy,
+                                    "source": "account_scoped_provider_hierarchy",
+                                    "persisted": true
+                                });
+                                account_adaptive_decisions.insert(workflow.clone(), decision_payload);
                             }
                             Err(error) => {
                                 tracing::error!(workflow=%workflow, %error,
