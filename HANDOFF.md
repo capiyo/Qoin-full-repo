@@ -825,3 +825,11 @@ IG confirmation is not durable history: the official `/confirms/{dealReference}`
 - The React web and React Native Poke panels already call the authenticated shared Poke config/session/start/pause/resume/stop/history APIs, poll session snapshots, and render adaptive state and simulated order history. Tauri uses the shared web workspace.
 - Commits: `edf6d5635dd9e37650daca32827dfa2b7b553354`, `02c194d34975802f3eda463b80f2e9d20528b791`, `c86677b23525d90288afc13c033ba5aa5cbc256e`, `9d7be9c4847315180ef0c42f31102cb0ad9ae6c6`, `cf7047e7fed96684aad411cd37e6819dd2fb1c0e`, `0de97c8c73f9ffc4e7ca16126871ff133c7b0127`, and `2f4da13c1dd797d31469b7977fd7468af1370618`.
 - These are source-level test additions, not a passing verification claim. Per the instruction for this work, tests and CI were not run. Final acceptance still requires running the Rust Poke tests and Axum–Drogon–MongoDB integration workflow, plus web/mobile typecheck and integration jobs, against the final master head and recording their exact results.
+
+
+## Engine-variable determinism baseline — 2026-12-30
+
+- Commit `57a80ae8a42061fc686a0f18dd82af21e081fc4c` adds a deterministic hierarchical replay regression test. It replays the same twelve-event feeder sequence twice and once with a serialized learner checkpoint/restore halfway through; it compares every normalized feeder/mainstream/market snapshot, decisions, final learned weights, relationship accumulators and checkpoint bytes.
+- The fixture matures feeder outcomes only on a strictly later event and retains missing observations as unavailable rather than neutral zero.
+- **UNTESTED:** no terminal is available in this session and no workflow run was returned for this commit when checked. This is test source, not test output; it does not establish replay parity.
+- Next exact step: make hierarchical feeder weights permit intentional zero values without epsilon substitution, validate per-mainstream weight distributions on restore, and add regression coverage. Then add the explicit previous-bar cross-variable dependency registry to the existing hierarchy (one pass, signed influence in [-1,1], bounded strength/weight in [0,1], no same-bar feedback), without creating another decision engine.
