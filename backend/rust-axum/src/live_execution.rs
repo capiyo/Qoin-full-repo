@@ -1901,8 +1901,22 @@ pub(crate) async fn get_position_operation(
                                     } else {
                                         match adapter.open_positions(&owner_uid,&account_id).await {
                                     Ok(positions)=>{
-                                        let current=positions.iter().find(|position|position.position_id==position_id);
-                                        if operation_kind=="position_close" {
+                                        let inventory_checked_at_ms = chrono::Utc::now().timestamp_millis();
+                                        let inventory_is_fresh = positions.iter().all(|position|
+                                            position.validate(&broker_id, &account_id).is_ok()
+                                                && position.observed_at_ms <= inventory_checked_at_ms
+                                                && inventory_checked_at_ms.saturating_sub(position.observed_at_ms) <= 5_000
+                                        );
+                                        let current_by_id = positions.iter().find(|position|position.position_id==position_id);
+                                        let operation_instrument = operation.get_str("instrument_id").unwrap_or_default();
+                                        let current = current_by_id.filter(|position|
+                                            operation_instrument.is_empty()
+                                                || position.instrument_id == operation_instrument
+                                        );
+                                        if !inventory_is_fresh || (current_by_id.is_some() && current.is_none()) {
+                                            reconciliation_error = Some("provider position inventory is stale or the exact position ID maps to a different instrument".into());
+                                            reconciliation_status = Some("provider_status_unavailable".into());
+                                        } else if operation_kind=="position_close" {
                                             let receipt=operation.get_document("receipt").ok()
                                                 .and_then(|value|mongodb::bson::from_document::<crate::broker_contract::BrokerOrderReceipt>(value.clone()).ok());
                                             let from_ms=operation.get_i64("created_at_ms").unwrap_or(0);
@@ -2024,6 +2038,7 @@ pub(crate) async fn get_position_operation(
                                             }
                                         } else {
                                             reconciliation_status=Some("position_not_open".into());
+                                        }
                                         }
                                     },
                                     Err(error)=>reconciliation_error=Some(error.to_string()),
