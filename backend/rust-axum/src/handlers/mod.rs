@@ -6550,6 +6550,10 @@ async fn persist_worker_adaptive_mechanics_decision(
     use crate::adaptive_mechanics::{evaluate_adaptive_snapshot, AdaptiveMechanicsConfig, AdaptiveRelationshipState};
     use crate::instrument_workers::{adaptive_mechanics_workflow_id, AdaptiveMechanicsWorkerCheckpoint};
 
+    worker_key.validate().map_err(str::to_owned)?;
+    if !state.instrument_workers.owns_worker_lease(worker_key).await {
+        return Err("account Adaptive Mechanics worker lease is not owned".into());
+    }
     if hierarchy_snapshot.event_time_ms != snapshot.event_time_cutoff_ms {
         return Err("worker hierarchy snapshot is not aligned to completed bar".into());
     }
