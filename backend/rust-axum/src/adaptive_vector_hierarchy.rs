@@ -1148,8 +1148,8 @@ mod tests {
                     status:FeederStatus::Missing },
             ]).unwrap();
             assert!(before > 0.0);
-            assert!(snapshot.feeders.iter().find(|feeder| feeder.key == "atr")
-                .unwrap().interconnected_value.is_some());
+            assert_eq!(snapshot.feeders.iter().find(|feeder| feeder.key == "atr")
+                .unwrap().interconnected_value, Some(1.0));
         }
     }
 
@@ -1344,7 +1344,7 @@ mod tests {
             }]).unwrap();
             let direct = snapshot.mainstreams.iter()
                 .find(|mainstream| mainstream.key == "macro_regime").unwrap();
-            assert!(direct.normalized_value.is_some());
+            assert_eq!(direct.normalized_value, Some(1.0));
             assert!(snapshot.mainstream_relationship_states.iter()
                 .any(|state| state.source_key == "volatility" && state.target_key == "macro_regime"
                     && state.status == "active"));
