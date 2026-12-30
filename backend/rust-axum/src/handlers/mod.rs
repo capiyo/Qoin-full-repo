@@ -14770,23 +14770,46 @@ pub(crate) async fn stop_scanner(
             "live_session_state":"stopped",
             "live_session_status":"stopped"
         }}, None).await {
-        Ok(result) if result.matched_count == 0 => (StatusCode::OK, Json(serde_json::json!({
-            "desired_state":"stopped","status":"stopped","active_opportunities":0,
-            "instruments_observed":0,"directional_signals_observed":0,
-            "execution_enabled":false,"execution_mode":"disabled","live_session_state":"stopped","live_session_status":"stopped","message":"Scanner was already stopped."
-        }))),
-        Ok(_) => (StatusCode::ACCEPTED, Json(serde_json::json!({
-            "desired_state":"stopped",
-            "status":"stop_requested",
-            "scanner_worker":"stop_requested",
-            "active_opportunities":0,
-            "instruments_observed":0,
-            "directional_signals_observed":0,
-            "execution_enabled":false,
-            "execution_mode":"disabled",
-            "live_session_state":"stopped",
-            "message":"Stop requested. Existing positions are not force-closed; no new entries are authorized."
-        }))),
+        Ok(result) => {
+            let sessions = s.database.collection::<Document>("live_account_execution_sessions");
+            if let Err(error) = sessions.update_many(
+                doc! { "owner_uid": &owner_uid },
+                doc! { "$set": {
+                    "session_state": "stopped",
+                    "updated_at_ms": now_ms,
+                    "last_command": "scanner_stop",
+                }},
+                None,
+            ).await {
+                tracing::error!(error=%error, owner_uid=%owner_uid,
+                    "per-account live sessions could not be marked stopped");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"scanner stopped but per-account session status could not be persisted"
+                })));
+            }
+            if result.matched_count == 0 {
+                (StatusCode::OK, Json(serde_json::json!({
+                    "desired_state":"stopped","status":"stopped","active_opportunities":0,
+                    "instruments_observed":0,"directional_signals_observed":0,
+                    "execution_enabled":false,"execution_mode":"disabled",
+                    "live_session_state":"stopped","live_session_status":"stopped",
+                    "message":"Scanner was already stopped."
+                })))
+            } else {
+                (StatusCode::ACCEPTED, Json(serde_json::json!({
+                    "desired_state":"stopped",
+                    "status":"stop_requested",
+                    "scanner_worker":"stop_requested",
+                    "active_opportunities":0,
+                    "instruments_observed":0,
+                    "directional_signals_observed":0,
+                    "execution_enabled":false,
+                    "execution_mode":"disabled",
+                    "live_session_state":"stopped",
+                    "message":"Stop requested. Existing positions are not force-closed; no new entries are authorized."
+                })))
+            }
+        }
         Err(error) => {
             tracing::error!(error=%error, "scanner stop request persistence failed");
             (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"scanner stop request could not be saved"})))
