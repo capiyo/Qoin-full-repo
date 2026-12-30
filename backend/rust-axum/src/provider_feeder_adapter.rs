@@ -96,9 +96,10 @@ pub(crate) fn schema_for_adaptive_variables(
             "order_flow_imbalance" | "equity_order_flow" | "derivative_order_flow" =>
                 vec![("order_flow_imbalance", "Signed order-flow imbalance", 0.0, 1.0, 1.0),
                      ("signed_quote_flow", "Signed quote flow", 0.0, 100_000.0, 1.0)],
-            "liquidity_spread" | "market_depth_liquidity" =>
-                vec![("spread_bps", "Quoted spread", 2.0, 10.0, -1.0),
-                     ("liquidity_imbalance", "Book liquidity imbalance", 0.0, 1.0, 1.0)],
+            "liquidity_spread" =>
+                vec![("spread_bps", "Quoted spread", 2.0, 10.0, -1.0)],
+            "market_depth_liquidity" =>
+                vec![("liquidity_imbalance", "Book liquidity imbalance", 0.0, 1.0, 1.0)],
             "realized_volatility" =>
                 vec![("ewma_abs_return", "EWMA absolute return", 0.0, 0.01, 1.0)],
             "session_momentum" =>
@@ -109,9 +110,9 @@ pub(crate) fn schema_for_adaptive_variables(
                 vec![("funding_rate", "Funding rate", 0.0, 0.001, 1.0)],
             "liquidation_pressure" =>
                 vec![("liquidation_pressure", "Liquidation pressure", 0.0, 100.0, 1.0)],
-            "futures_basis_carry" =>
-                vec![("basis_bps", "Mark/last basis", 0.0, 50.0, 1.0),
-                     ("funding_rate", "Funding rate", 0.0, 0.001, 1.0)],
+            // The provider reducer currently has no spot-versus-futures basis
+            // contract. Mark/last premium is not a substitute and stays unavailable.
+            "futures_basis_carry" => Vec::new(),
             _ => Vec::new(),
         };
         let feeders = if mapped.is_empty() {
