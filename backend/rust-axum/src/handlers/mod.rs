@@ -2289,6 +2289,14 @@ fn account_mechanics_record_payload(
     Ok(payload)
 }
 
+fn canonical_account_instrument_regex(instrument_id: &str) -> Option<String> {
+    let canonical = crate::live_execution::canonical_symbol(instrument_id);
+    if canonical.is_empty() { return None; }
+    let body = canonical.chars().map(|character| character.to_string())
+        .collect::<Vec<_>>().join("[^A-Za-z0-9]*");
+    Some(format!("^(?:[^:]+:)?{body}$"))
+}
+
 async fn owner_account_mechanics_decisions(
     state: &AppState,
     owner_uid: &str,
@@ -2296,9 +2304,13 @@ async fn owner_account_mechanics_decisions(
     venue_id: Option<&str>,
 ) -> Result<serde_json::Value, String> {
     let collection = state.database.collection::<Document>("account_live_mechanics_decisions");
+    let Some(instrument_pattern) = canonical_account_instrument_regex(instrument_id) else {
+        return Ok(serde_json::json!({}));
+    };
     let mut filter = doc! {
         "owner_uid": owner_uid,
         "decision_source": "completed_window",
+        "instrument_id": { "$regex": instrument_pattern, "$options": "i" },
     };
     if let Some(venue) = venue_id.filter(|value| !value.trim().is_empty()) {
         filter.insert("venue_id", venue);
@@ -2311,10 +2323,7 @@ async fn owner_account_mechanics_decisions(
     while let Some(record) = cursor.try_next().await.map_err(|error|
         format!("account Mechanics decision cursor failed: {error}"))? {
         let workflow_id = record.get_str("hierarchy_workflow_id").unwrap_or_default();
-        let record_instrument = record.get_str("instrument_id").unwrap_or_default();
-        if crate::live_execution::canonical_symbol(record_instrument)
-                != crate::live_execution::canonical_symbol(instrument_id)
-            || workflow_id.is_empty() || decisions.contains_key(workflow_id) {
+        if workflow_id.is_empty() || decisions.contains_key(workflow_id) {
             continue;
         }
         let payload = account_mechanics_record_payload(&record, owner_uid)?;
@@ -2437,7 +2446,7 @@ pub(crate) async fn get_algorithm_decision(
                 let mut account_filter = doc! {
                     "_id": query.decision_id.as_deref().unwrap_or_default(),
                     "owner_uid": &owner_uid,
-                    "instrument_id": crate::live_execution::canonical_symbol(&symbol),
+                    "instrument_id": { "$regex": canonical_account_instrument_regex(&symbol).unwrap_or_default(), "$options": "i" },
                     "decision_source": "completed_window",
                 };
                 if let Some(venue) = query.venue.as_deref().filter(|value| !value.trim().is_empty()) {
