@@ -2225,11 +2225,136 @@ pub(crate) async fn dispatch_state_paced_order(
             "dispatch_started":false
         }))).into_response(),
     };
-    if !instrument.broker_id.eq_ignore_ascii_case(&broker_id) {
+    if !instrument.broker_id.eq_ignore_ascii_case(&broker_id)
+        || !instrument.instrument_id.eq_ignore_ascii_case(&submission.order.instrument_id)
+    {
         return (StatusCode::LOCKED, Json(serde_json::json!({
-            "error":"broker instrument contract belongs to a different provider",
+            "error":"broker instrument contract belongs to a different provider or instrument",
             "dispatch_started":false
         }))).into_response();
+    }
+    let mut account_risk_plan: Option<Document> = None;
+    if !submission.order.reduce_only {
+        let Some(edge) = adaptive_edge_link.as_ref() else {
+            return (StatusCode::CONFLICT, Json(serde_json::json!({
+                "error":"a current account Mechanics edge is required for new entries",
+                "dispatch_started":false
+            }))).into_response();
+        };
+        let worker_key = crate::instrument_workers::InstrumentWorkerKey {
+            owner: owner_uid.clone(),
+            broker: broker_id.clone(),
+            account: account_id.to_owned(),
+            instrument: submission.order.instrument_id.clone(),
+        };
+        let worker_snapshot = match state.instrument_workers.snapshot(&worker_key).await {
+            Ok(snapshot) => snapshot,
+            Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":format!("account Mechanics risk checkpoint unavailable: {error}"),
+                "dispatch_started":false
+            }))).into_response(),
+        };
+        let Some(checkpoint) = worker_snapshot.state.adaptive_mechanics.as_ref() else {
+            return (StatusCode::CONFLICT, Json(serde_json::json!({
+                "error":"account Mechanics risk checkpoint is missing",
+                "dispatch_started":false
+            }))).into_response();
+        };
+        let checkpoint_edge_matches = checkpoint.schema.schema_fingerprint == edge.relationship_fingerprint
+            || checkpoint.schema.schema_fingerprint == edge.relationship_fingerprint;
+        let Some(checkpoint_edge) = checkpoint.edge_lifecycle.as_ref().filter(|value|
+            value.edge_id == edge.edge_id && value.generation as i64 == edge.generation
+                && value.schema_fingerprint == checkpoint.schema.schema_fingerprint
+        ) else {
+            return (StatusCode::CONFLICT, Json(serde_json::json!({
+                "error":"account edge lifecycle no longer matches its owning worker checkpoint",
+                "dispatch_started":false
+            }))).into_response();
+        };
+        if !checkpoint_edge_matches {
+            return (StatusCode::CONFLICT, Json(serde_json::json!({
+                "error":"account edge schema does not match its owning worker checkpoint",
+                "dispatch_started":false
+            }))).into_response();
+        }
+        let direction = if edge.direction == "buy" { 1_i8 } else { -1_i8 };
+        let calibration = match checkpoint.relationship_state.timing_calibration_for_direction(direction) {
+            Some(value) if value.expected_move_bps.is_finite() && value.expected_move_bps > 0.0 => value,
+            _ => return (StatusCode::CONFLICT, Json(serde_json::json!({
+                "error":"account-local timing calibration is unavailable for protective-stop planning",
+                "dispatch_started":false
+            }))).into_response(),
+        };
+        let (calculated_stop, risk_budget, expected_distance) = match account_local_protective_stop_price(
+            &submission.order, &quote, &instrument, &account_snapshot, &portfolio_policy,
+            calibration.expected_move_bps,
+        ) {
+            Ok(value) => value,
+            Err(reason) => return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error":reason,
+                "dispatch_started":false
+            }))).into_response(),
+        };
+        let protective_stop_price = match submission.preflight.protective_stop_price {
+            Some(requested) => {
+                let tighter = match submission.order.side {
+                    crate::broker_contract::OrderSide::Buy => requested >= calculated_stop && requested < quote.bid,
+                    crate::broker_contract::OrderSide::Sell => requested <= calculated_stop && requested > quote.ask,
+                };
+                if !tighter {
+                    return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+                        "error":"client protective stop is wider than the account-local risk plan or on the wrong side of the quote",
+                        "dispatch_started":false
+                    }))).into_response();
+                }
+                requested
+            }
+            None => calculated_stop,
+        };
+        submission.preflight.protective_stop_price = Some(protective_stop_price);
+        let plan = doc! {
+            "_id": &decision_id,
+            "owner_uid": &owner_uid,
+            "broker_id": &broker_id,
+            "account_id": account_id,
+            "instrument_id": &submission.order.instrument_id,
+            "account_mechanics_decision_id": &decision_id,
+            "edge_id": &edge.edge_id,
+            "edge_generation": edge.generation,
+            "relationship_fingerprint": &edge.relationship_fingerprint,
+            "model_version": &edge.model_version,
+            "direction": &edge.direction,
+            "schema_fingerprint": &checkpoint.schema.schema_fingerprint,
+            "account_equity": account_snapshot.equity,
+            "risk_fraction": portfolio_policy.max_risk_fraction,
+            "risk_budget_account_currency": risk_budget,
+            "expected_move_bps": calibration.expected_move_bps,
+            "expected_move_distance": expected_distance,
+            "quantity": submission.order.quantity,
+            "protective_stop_price": protective_stop_price,
+            "quote_bid": quote.bid,
+            "quote_ask": quote.ask,
+            "quote_observed_at_ms": quote.observed_at_ms,
+            "account_snapshot_observed_at_ms": account_snapshot.observed_at_ms,
+            "timing_validation_pass_id": &calibration.validation_pass_id,
+            "updated_at_ms": now_ms,
+        };
+        let plans = state.database.collection::<Document>("account_live_execution_risk_plans");
+        if let Err(error) = plans.update_one(
+            doc! { "_id": &decision_id, "owner_uid": &owner_uid, "broker_id": &broker_id,
+                "account_id": account_id, "instrument_id": &submission.order.instrument_id },
+            doc! { "$set": plan.clone(), "$setOnInsert": { "created_at_ms": now_ms } },
+            Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+        ).await {
+            tracing::error!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id,
+                account_id=%account_id, instrument=%submission.order.instrument_id,
+                "account-local risk plan persistence failed before order dispatch");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"account-local risk plan could not be persisted; no order was submitted",
+                "dispatch_started":false
+            }))).into_response();
+        }
+        account_risk_plan = Some(plan);
     }
     let aggregate_request = match build_aggregate_risk_request(
         &submission.order,
