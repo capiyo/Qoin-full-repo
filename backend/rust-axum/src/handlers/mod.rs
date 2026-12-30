@@ -2201,10 +2201,10 @@ fn state_paced_decision_payload(
     object.insert("strategy_version".into(), model_version);
     object.insert("selected_algorithm_id".into(), serde_json::json!(selected_algorithm_id));
     object.insert("selected_algorithm_version".into(), serde_json::json!(selected_algorithm_version));
-    object.insert("state_paced_authoritative".into(), serde_json::json!(true));
-    object.insert("decision_authority".into(), serde_json::json!("state_paced_live"));
+    object.insert("state_paced_authoritative".into(), serde_json::json!(false));
+    object.insert("decision_authority".into(), serde_json::json!("shared_market_diagnostic"));
     object.insert("research_only".into(), serde_json::json!(false));
-    object.insert("live_decision_authority".into(), serde_json::json!(true));
+    object.insert("live_decision_authority".into(), serde_json::json!(false));
     object.insert("execution_authorized".into(), serde_json::json!(false));
     object.insert("orders_authorized".into(), serde_json::json!(false));
     object.insert("broker_order_submitted".into(), serde_json::json!(false));
@@ -2255,6 +2255,53 @@ fn owner_execution_recency_sort(owner_uid: &str) -> Document {
     sort.insert(format!("owner_execution_updated_at_ms.{}", owner_execution_key(owner_uid)), -1);
     sort.insert("window_end_ms", -1);
     sort
+}
+
+async fn owner_account_mechanics_decisions(
+    state: &AppState,
+    owner_uid: &str,
+    instrument_id: &str,
+    venue_id: &str,
+) -> Result<serde_json::Value, String> {
+    let collection = state.database.collection::<Document>("account_live_mechanics_decisions");
+    let mut cursor = collection.find(
+        doc! {
+            "owner_uid": owner_uid,
+            "instrument_id": instrument_id,
+            "venue_id": venue_id,
+            "decision_source": "completed_window",
+        },
+        Some(FindOptions::builder().sort(doc! { "event_time_ms": -1_i32 }).limit(100).build()),
+    ).await.map_err(|error| format!("account Mechanics decision query failed: {error}"))?;
+    let mut decisions = BTreeMap::<String, serde_json::Value>::new();
+    while let Some(record) = cursor.try_next().await.map_err(|error|
+        format!("account Mechanics decision cursor failed: {error}"))? {
+        let workflow_id = record.get_str("hierarchy_workflow_id").unwrap_or_default();
+        if workflow_id.is_empty() || decisions.contains_key(workflow_id) {
+            continue;
+        }
+        let decision = match record.get_document("decision") {
+            Ok(document) => mongodb::bson::from_document::<serde_json::Value>(document.clone())
+                .map_err(|error| format!("account Mechanics decision decode failed: {error}"))?,
+            Err(_) => continue,
+        };
+        let mut payload = decision;
+        if let Some(object) = payload.as_object_mut() {
+            object.insert("owner_uid".into(), serde_json::json!(owner_uid));
+            object.insert("broker_id".into(), serde_json::json!(record.get_str("broker_id").unwrap_or_default()));
+            object.insert("account_id".into(), serde_json::json!(record.get_str("account_id").unwrap_or_default()));
+            object.insert("instrument_id".into(), serde_json::json!(record.get_str("instrument_id").unwrap_or_default()));
+            object.insert("decision_record_id".into(), serde_json::json!(record.get_str("_id").unwrap_or_default()));
+            object.insert("edge_lifecycle".into(), mongodb::bson::from_bson::<serde_json::Value>(
+                record.get("edge_lifecycle").cloned().unwrap_or(mongodb::bson::Bson::Null),
+            ).unwrap_or(serde_json::Value::Null));
+            object.insert("edge_execution_eligible".into(),
+                serde_json::json!(record.get_bool("edge_execution_eligible").unwrap_or(false)));
+            object.insert("hierarchy_workflow_id".into(), serde_json::json!(workflow_id));
+        }
+        decisions.insert(workflow_id.to_owned(), payload);
+    }
+    serde_json::to_value(decisions).map_err(|error| format!("account Mechanics decision map serialization failed: {error}"))
 }
 
 pub(crate) async fn get_algorithm_decision(
@@ -2335,6 +2382,19 @@ pub(crate) async fn get_algorithm_decision(
                     Ok(mut value) => {
                         if let Some(object) = value.as_object_mut() {
                             object.insert("decision_id".into(), serde_json::json!(authoritative_id));
+                        }
+                        let venue_id = document.get_str("venue").unwrap_or_default();
+                        match owner_account_mechanics_decisions(
+                            &s, &owner_uid, &crate::live_execution::canonical_symbol(&symbol), venue_id,
+                        ).await {
+                            Ok(account_decisions) => {
+                                if let Some(object) = value.as_object_mut() {
+                                    object.insert("account_adaptive_decisions".into(), account_decisions);
+                                }
+                            }
+                            Err(error) => tracing::warn!(error=%error, owner_uid=%owner_uid,
+                                symbol=%symbol, venue=%venue_id,
+                                "account Mechanics decision map unavailable in GET response"),
                         }
                         (StatusCode::OK, Json(value))
                     }
