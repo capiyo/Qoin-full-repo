@@ -200,6 +200,11 @@ export type QoinAccountAdaptiveDecision = {
   evidence_readiness?: { ready?: boolean; [key: string]: unknown };
   edge_lifecycle?: QoinEdgeLifecycleState | null;
   edge_execution_eligible?: boolean;
+  hierarchy_workflow_id?: string;
+  decision_authority?: string;
+  live_decision_authority?: boolean;
+  execution_authorized?: boolean;
+  orders_authorized?: boolean;
   hierarchy?: QoinAdaptiveHierarchy | null;
 };
 
