@@ -1196,6 +1196,96 @@ mod tests {
     }
 
     #[test]
+    fn mainstream_relationships_include_direct_only_nodes_and_apply_after_maturity() {
+        let mut s = schema();
+        s.fingerprint = "mainstream-link-direct-v1".into();
+        s.mainstreams.push(MainstreamDefinition {
+            key: "macro_regime".into(), label: "Macro regime".into(), feeders: Vec::new(),
+        });
+        let mut learner = HierarchicalVectorLearner::new(&s).unwrap();
+        let relationship_key = "volatility->macro_regime".to_owned();
+        assert_eq!(learner.mainstream_relationships[&relationship_key].status, "candidate");
+
+        for index in 0..180_i64 {
+            let edge_id = format!("main-edge-{index}");
+            let left = if index % 2 == 0 { 0.8 } else { -0.8 };
+            let right = if index % 3 == 0 { 0.8 } else { -0.8 };
+            let product = left * right;
+            let outcome = if product > 0.0 { 0.9 } else { -0.9 };
+            let values = BTreeMap::from([
+                ("volatility".to_owned(), left),
+                ("liquidity".to_owned(), 0.0),
+                ("macro_regime".to_owned(), right),
+            ]);
+            learner.queue_edge_outcome_with_mainstreams(
+                &edge_id, 10_000 + index, BTreeMap::new(), values,
+            ).unwrap();
+            assert!(learner.mature_edge_outcome(
+                &s, &edge_id, 10_000 + index, 10_001 + index, outcome,
+            ).unwrap());
+        }
+        let relationship = &learner.mainstream_relationships[&relationship_key];
+        assert!(relationship.training.count >= 16);
+        assert!(relationship.validation_samples >= 8);
+        assert!((-1.0..=1.0).contains(&relationship.signed_influence));
+        assert!((0.0..=1.0).contains(&relationship.weight));
+        if relationship.status == "active" {
+            assert!(relationship.validation_model_sse < relationship.validation_baseline_sse);
+            assert!(relationship.confidence > 0.0);
+            let snapshot = learner.observe_with_direct_measurements(&s, 500_000, &[
+                FeederMeasurement { key:"ewma".into(), raw_value:Some(0.8), quality:1.0,
+                    source:"market:ewma".into(), event_time_ms:499_999, available_at_ms:499_999,
+                    status:FeederStatus::Available },
+                FeederMeasurement { key:"atr".into(), raw_value:Some(0.8), quality:1.0,
+                    source:"market:atr".into(), event_time_ms:499_999, available_at_ms:499_999,
+                    status:FeederStatus::Available },
+                FeederMeasurement { key:"depth".into(), raw_value:Some(0.8), quality:1.0,
+                    source:"book:depth".into(), event_time_ms:499_999, available_at_ms:499_999,
+                    status:FeederStatus::Available },
+            ], &[DirectMainstreamMeasurement {
+                key:"macro_regime".into(), normalized_value:Some(0.9), quality:1.0,
+                source:"adaptive_snapshot:macro_regime".into(),
+                event_time_ms:499_999, available_at_ms:499_999,
+            }]).unwrap();
+            let direct = snapshot.mainstreams.iter()
+                .find(|mainstream| mainstream.key == "macro_regime").unwrap();
+            assert!(direct.normalized_value.is_some());
+            assert!(snapshot.mainstream_relationship_states.iter()
+                .any(|state| state.source_key == "volatility" && state.target_key == "macro_regime"
+                    && state.status == "active"));
+        }
+    }
+
+    #[test]
+    fn mainstream_relationships_are_persisted_and_migrated_by_stable_keys() {
+        let mut s = schema();
+        s.fingerprint = "mainstream-link-persist-v1".into();
+        s.mainstreams.push(MainstreamDefinition {
+            key:"macro_regime".into(), label:"Macro regime".into(), feeders:Vec::new(),
+        });
+        let mut learner = HierarchicalVectorLearner::new(&s).unwrap();
+        learner.queue_edge_outcome_with_mainstreams("persist-edge", 100,
+            BTreeMap::new(), BTreeMap::from([
+                ("volatility".to_owned(), 0.6),
+                ("liquidity".to_owned(), -0.2),
+                ("macro_regime".to_owned(), 0.8),
+            ])).unwrap();
+        learner.mature_edge_outcome(&s, "persist-edge", 100, 200, 0.7).unwrap();
+        let restored = HierarchicalVectorLearner::restore(&s, &learner.checkpoint().unwrap()).unwrap();
+        assert_eq!(restored, learner);
+
+        let mut next = s.clone();
+        next.fingerprint = "mainstream-link-persist-v2".into();
+        next.mainstreams.push(MainstreamDefinition {
+            key:"positioning".into(), label:"Positioning".into(), feeders:Vec::new(),
+        });
+        let migrated = learner.migrate_to_schema(&s, &next).unwrap();
+        assert!(migrated.mainstream_relationships.contains_key("volatility->macro_regime"));
+        assert!(migrated.mainstream_relationships.contains_key("positioning->macro_regime"));
+        assert_eq!(migrated.mainstream_relationships["positioning->macro_regime"].status, "candidate");
+    }
+
+    #[test]
     fn replay_is_identical_with_and_without_mid_sequence_restart() {
         fn run(restart_at: Option<usize>) -> (Vec<(HierarchicalVectorSnapshot, String)>, Vec<u8>) {
             let schema = schema();
