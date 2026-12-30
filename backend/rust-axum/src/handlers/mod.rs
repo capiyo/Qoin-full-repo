@@ -6587,7 +6587,8 @@ async fn persist_worker_adaptive_mechanics_decision(
             observation.quality = if observation.value.is_some() {
                 mainstream.coverage.clamp(0.0, 1.0)
             } else { 0.0 };
-            observation.source = format!("adaptive_hierarchy:{}", mainstream.key);
+            observation.source = mainstream.direct_source.clone()
+                .unwrap_or_else(|| format!("adaptive_hierarchy:{}", mainstream.key));
             observation.event_time_ms = mainstream.event_time_ms
                 .unwrap_or(snapshot.event_time_cutoff_ms);
             observation.available_at_ms = mainstream.available_at_ms
@@ -6670,7 +6671,8 @@ async fn persist_worker_adaptive_mechanics_tick_decision(
             observation.quality = if observation.value.is_some() {
                 mainstream.coverage.clamp(0.0, 1.0)
             } else { 0.0 };
-            observation.source = format!("adaptive_hierarchy:{}", mainstream.key);
+            observation.source = mainstream.direct_source.clone()
+                .unwrap_or_else(|| format!("adaptive_hierarchy:{}", mainstream.key));
             observation.event_time_ms = mainstream.event_time_ms.unwrap_or(tick.event_time_ms);
             observation.available_at_ms = mainstream.available_at_ms.unwrap_or(tick.event_time_ms);
         }
