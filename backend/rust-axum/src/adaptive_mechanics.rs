@@ -467,8 +467,11 @@ pub struct AdaptiveFeederRegistryEntry {
     pub normalization_polarity: f64,
     pub update_path: String,
     pub learning_observations: u64,
+    #[serde(default)]
     pub matured_outcomes: u64,
+    #[serde(default)]
     pub last_observed_at_ms: Option<i64>,
+    #[serde(default)]
     pub stale_after_ms: Option<i64>,
 }
 
