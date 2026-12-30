@@ -203,8 +203,10 @@ impl HierarchicalVectorLearner {
         let feeder_keys = schema.mainstreams.iter().flat_map(|m| m.feeders.iter().map(|f| f.key.clone())).collect::<Vec<_>>();
         let mut influence = BTreeMap::new();
         for m in &schema.mainstreams {
-            let total = m.feeders.iter().map(|f| f.prior_influence.max(EPSILON)).sum::<f64>();
-            for f in &m.feeders { influence.insert(f.key.clone(), f.prior_influence.max(EPSILON) / total); }
+            let total = m.feeders.iter().map(|f| f.prior_influence).sum::<f64>();
+            for f in &m.feeders {
+                influence.insert(f.key.clone(), if total > EPSILON { f.prior_influence / total } else { 0.0 });
+            }
         }
         let mainstream_keys = schema.mainstreams.iter().map(|m| m.key.clone()).collect::<Vec<_>>();
         let mut layer_keys = feeder_keys.iter().map(|key| format!("feeder:{key}")).collect::<Vec<_>>();
@@ -370,12 +372,12 @@ impl HierarchicalVectorLearner {
                     let direction=2.0*v-1.0;
                     let count=*self.feeder_outcome_counts.get(*key).unwrap_or(&0);
                     let confidence=(count as f64/(count as f64+8.0)).clamp(0.0,1.0);
-                    (old * (1.0 + learning_rate * signed_outcome * direction * (1.0-confidence))).max(EPSILON)
-                } else { old.max(EPSILON) };
+                    old * (1.0 + learning_rate * signed_outcome * direction * (1.0-confidence))
+                } else { old };
                 next.insert((*key).to_owned(),adjusted); total+=adjusted;
             }
             for (key,value) in next {
-                self.feeder_influence.insert(key.clone(),value/total);
+                self.feeder_influence.insert(key.clone(), if total > EPSILON { value/total } else { 0.0 });
                 if feeder_values.contains_key(&key) {
                     let count=self.feeder_outcome_counts.entry(key).or_default(); *count=count.saturating_add(1);
                 }
@@ -507,6 +509,14 @@ impl HierarchicalVectorLearner {
                 || sample.feeder_values.iter().any(|(key,value)| !expected.feeder_keys.contains(key)
                     || !value.is_finite() || !(0.0..=1.0).contains(value)))
             || state.feeder_influence.values().any(|v|!v.is_finite()||*v<0.0||*v>1.0)
+            || schema.mainstreams.iter().any(|mainstream| {
+                let total = mainstream.feeders.iter()
+                    .map(|feeder| state.feeder_influence.get(&feeder.key).copied().unwrap_or(f64::NAN))
+                    .sum::<f64>();
+                !total.is_finite() || (total > EPSILON && (total - 1.0).abs() > 1e-6)
+                    || (total <= EPSILON && mainstream.feeders.iter()
+                        .any(|feeder| state.feeder_influence.get(&feeder.key).copied() != Some(0.0)))
+            })
             || state.mainstream_pairs.iter().chain(&state.layer_pairs).any(|p|p.count>state.observations
                 ||!p.mean_left.is_finite()||!p.mean_right.is_finite()
                 ||!p.co_moment.is_finite()||!p.m2_left.is_finite()||!p.m2_right.is_finite()
@@ -590,6 +600,20 @@ mod tests {
         assert_eq!(migrated.feeder_outcome_counts.get("ewma"),None);
         assert_eq!(migrated.last_event_time_ms,Some(100));
     }
+    #[test]
+    fn zero_prior_and_learned_weights_are_valid_and_remain_zero() {
+        let mut s = schema();
+        for mainstream in &mut s.mainstreams {
+            for feeder in &mut mainstream.feeders { feeder.prior_influence = 0.0; }
+        }
+        let mut learner = HierarchicalVectorLearner::new(&s).unwrap();
+        assert!(learner.feeder_influence.values().all(|weight| *weight == 0.0));
+        learner.learn_outcome(&s, &BTreeMap::from([("ewma".to_owned(), 0.9)]), 1.0, 0.01).unwrap();
+        assert!(learner.feeder_influence.values().all(|weight| *weight == 0.0));
+        let restored = HierarchicalVectorLearner::restore(&s, &learner.checkpoint().unwrap()).unwrap();
+        assert_eq!(restored, learner);
+    }
+
     #[test] fn checkpoints_preserve_hierarchical_learning() {
         let s=schema(); let l=HierarchicalVectorLearner::new(&s).unwrap();
         let bytes=l.checkpoint().unwrap(); let restored=HierarchicalVectorLearner::restore(&s,&bytes).unwrap();
