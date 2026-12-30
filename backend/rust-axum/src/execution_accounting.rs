@@ -504,25 +504,25 @@ pub async fn persist_position_close_settlement(
 
     for fill in &settlement.fills {
         let mut row = to_document(fill).map_err(|error| AccountingError::Persistence(error.to_string()))?;
-        row.insert("_id", format!("{}|{}|{}|{}", owner_uid, settlement.broker_id, settlement.account_id, fill.execution_id));
+        row.insert("_id", format!("{}|{}|{}|{}", identity.owner_uid, settlement.broker_id, settlement.account_id, fill.execution_id));
         row.insert("owner_uid", &identity.owner_uid);
         row.insert("broker_id", &settlement.broker_id);
         row.insert("position_id", &settlement.position_id);
         row.insert("idempotency_key", idempotency_key);
-        row.insert("opening_account_mechanics_decision_id", identity.opening_account_mechanics_decision_id.clone());
-        row.insert("opening_account_risk_plan_id", identity.opening_account_risk_plan_id.clone());
-        row.insert("opening_schema_fingerprint", identity.opening_schema_fingerprint.clone());
-        row.insert("opening_edge_id", identity.opening_edge_id.clone());
-        row.insert("opening_edge_generation", identity.opening_edge_generation);
-        row.insert("opening_session_generation", identity.opening_session_generation);
-        row.insert("opening_worker_fencing_generation", identity.opening_worker_fencing_generation);
-        row.insert("association_fencing_generation", identity.association_fencing_generation);
+        row.insert("opening_account_mechanics_decision_id", identity.opening_account_mechanics_decision_id.as_ref().map(|value| mongodb::bson::Bson::String(value.clone())).unwrap_or(mongodb::bson::Bson::Null));
+        row.insert("opening_account_risk_plan_id", identity.opening_account_risk_plan_id.as_ref().map(|value| mongodb::bson::Bson::String(value.clone())).unwrap_or(mongodb::bson::Bson::Null));
+        row.insert("opening_schema_fingerprint", identity.opening_schema_fingerprint.as_ref().map(|value| mongodb::bson::Bson::String(value.clone())).unwrap_or(mongodb::bson::Bson::Null));
+        row.insert("opening_edge_id", identity.opening_edge_id.as_ref().map(|value| mongodb::bson::Bson::String(value.clone())).unwrap_or(mongodb::bson::Bson::Null));
+        row.insert("opening_edge_generation", identity.opening_edge_generation.map(mongodb::bson::Bson::Int64).unwrap_or(mongodb::bson::Bson::Null));
+        row.insert("opening_session_generation", identity.opening_session_generation.map(mongodb::bson::Bson::Int64).unwrap_or(mongodb::bson::Bson::Null));
+        row.insert("opening_worker_fencing_generation", identity.opening_worker_fencing_generation.map(mongodb::bson::Bson::Int64).unwrap_or(mongodb::bson::Bson::Null));
+        row.insert("association_fencing_generation", identity.association_fencing_generation.map(mongodb::bson::Bson::Int64).unwrap_or(mongodb::bson::Bson::Null));
         row.insert("record_type", "position_close_execution");
         match fill_collection.insert_one(row.clone(), None).await {
             Ok(_) => {}
             Err(error) => {
                 let existing = fill_collection.find_one(doc! {
-                    "owner_uid": owner_uid,
+                    "owner_uid": &identity.owner_uid,
                     "broker_id": &settlement.broker_id,
                     "account_id": &settlement.account_id,
                     "execution_id": &fill.execution_id,
@@ -542,7 +542,7 @@ pub async fn persist_position_close_settlement(
     }
 
     let mut summary = to_document(settlement).map_err(|error| AccountingError::Persistence(error.to_string()))?;
-    summary.insert("_id", format!("{}|{}", owner_uid, idempotency_key));
+    summary.insert("_id", format!("{}|{}", identity.owner_uid, idempotency_key));
     summary.insert("owner_uid", &identity.owner_uid);
     summary.insert("idempotency_key", idempotency_key);
     summary.insert("opening_account_mechanics_decision_id", identity.opening_account_mechanics_decision_id.clone());
