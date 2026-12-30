@@ -335,13 +335,9 @@ fn validate_decision_record(
         crate::broker_contract::OrderSide::Buy => "BUY",
         crate::broker_contract::OrderSide::Sell => "SELL",
     };
-    if reduce_only {
-        if decision_side != "CLOSE" {
-            return Err("reduce-only order must reference a CLOSE decision");
-        }
-    } else if require_signal_direction
+    if !reduce_only && require_signal_direction
         && !(matches!(decision_side.as_str(), "BUY" | "SELL") && decision_side == order_side) {
-        return Err("live order side must match a current BUY/SELL signal; WAIT cannot open positions");
+        return Err("live order side must match a current BUY/SELL account decision; WAIT cannot open positions");
     }
     let window_end_ms = decision.get_i64("window_end_ms").unwrap_or_default();
     if now_ms <= 0 || window_end_ms <= 0 || window_end_ms > now_ms.saturating_add(5_000)
@@ -2678,6 +2674,11 @@ mod tests {
         assert!(validate_decision_record(&shared_wait_diagnostic, "decision-1", "FX:EURUSD",
             crate::broker_contract::OrderSide::Buy, 110_000, 60_000, false).is_ok(),
             "a shared market diagnostic must not veto an independently validated account decision");
+        let mut reduce_only_wait = decision("EURUSD", "WAIT");
+        reduce_only_wait.insert("reduce_only", true);
+        assert!(validate_decision_record(&reduce_only_wait, "decision-1", "FX:EURUSD",
+            crate::broker_contract::OrderSide::Sell, 110_000, 60_000, true).is_ok(),
+            "reduce-only exits must not depend on the shared learner's directional action");
     }
 
     fn aggregate_risk_fixtures(now_ms: i64) -> (
