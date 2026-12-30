@@ -2618,23 +2618,23 @@ mod tests {
     #[test]
     fn only_fresh_matching_vector_entries_can_open_live_orders() {
         assert!(validate_decision_record(&decision("EURUSD", "BUY"), "decision-1", "FX:EURUSD",
-            crate::broker_contract::OrderSide::Buy, 110_000, 60_000).is_ok());
+            crate::broker_contract::OrderSide::Buy, 110_000, 60_000, true).is_ok());
         assert!(validate_decision_record(&decision("EURUSD", "SELL"), "decision-1", "FX:EURUSD",
-            crate::broker_contract::OrderSide::Buy, 110_000, 60_000).is_err());
+            crate::broker_contract::OrderSide::Buy, 110_000, 60_000, true).is_err());
         assert!(validate_decision_record(&decision("EURUSD", "WAIT"), "decision-1", "FX:EURUSD",
-            crate::broker_contract::OrderSide::Buy, 110_000, 60_000).is_err());
+            crate::broker_contract::OrderSide::Buy, 110_000, 60_000, true).is_err());
         assert!(validate_decision_record(&decision("EURUSD", "BUY"), "decision-1", "GBPUSD",
-            crate::broker_contract::OrderSide::Buy, 110_000, 60_000).is_err());
+            crate::broker_contract::OrderSide::Buy, 110_000, 60_000, true).is_err());
         assert!(validate_decision_record(&decision("EURUSD", "BUY"), "decision-1", "FX:EURUSD",
-            crate::broker_contract::OrderSide::Buy, 200_001, 60_000).is_err());
+            crate::broker_contract::OrderSide::Buy, 200_001, 60_000, true).is_err());
         let mut missing_daily_loss = decision("EURUSD", "BUY");
         missing_daily_loss.remove("risk_results");
         assert!(validate_decision_record(&missing_daily_loss, "decision-1", "FX:EURUSD",
-            crate::broker_contract::OrderSide::Buy, 110_000, 60_000).is_ok());
+            crate::broker_contract::OrderSide::Buy, 110_000, 60_000, true).is_ok());
         let mut missing_size = decision("EURUSD", "BUY");
         missing_size.insert("size", 0.0);
         assert!(validate_decision_record(&missing_size, "decision-1", "FX:EURUSD",
-            crate::broker_contract::OrderSide::Buy, 110_000, 60_000).is_err());
+            crate::broker_contract::OrderSide::Buy, 110_000, 60_000, true).is_err());
     }
 
     fn aggregate_risk_fixtures(now_ms: i64) -> (
@@ -2765,6 +2765,52 @@ mod tests {
             &opportunity, "EURUSD", "exness",
             crate::broker_contract::OrderSide::Buy, 11_000, 2_000,
         ), Ok(None));
+    }
+
+    #[test]
+    fn same_instrument_account_mechanics_decisions_cannot_cross_contaminate() {
+        let record = |owner: &str, account: &str, action: &str, schema: &str| doc! {
+            "_id": format!("{owner}:{account}:EURUSD:100000"),
+            "owner_uid": owner,
+            "broker_id": "exness",
+            "account_id": account,
+            "instrument_id": "EURUSD",
+            "venue_id": "exness",
+            "event_time_ms": 100_000_i64,
+            "schema_fingerprint": schema,
+            "hierarchy_workflow_id": format!("live-account:{owner}:{account}:EURUSD"),
+            "decision": {
+                "action": action,
+                "schema_fingerprint": schema,
+                "evidence_readiness": { "ready": true }
+            }
+        };
+        let account_a = record("owner-a", "account-a", "buy", "schema-a");
+        let account_b = record("owner-b", "account-b", "sell", "schema-b");
+        let link_a = account_mechanics_execution_link(
+            &account_a, "owner-a", "exness", "account-a", "EURUSD", "exness",
+            "live-account:owner-a:account-a:EURUSD",
+            crate::broker_contract::OrderSide::Buy, 100_500, 60_000,
+        ).unwrap();
+        let link_b = account_mechanics_execution_link(
+            &account_b, "owner-b", "exness", "account-b", "EURUSD", "exness",
+            "live-account:owner-b:account-b:EURUSD",
+            crate::broker_contract::OrderSide::Sell, 100_500, 60_000,
+        ).unwrap();
+        assert_ne!(link_a.edge_id, link_b.edge_id);
+        assert_ne!(link_a.relationship_fingerprint, link_b.relationship_fingerprint);
+        assert_eq!(link_a.direction, "buy");
+        assert_eq!(link_b.direction, "sell");
+        assert!(account_mechanics_execution_link(
+            &account_a, "owner-b", "exness", "account-b", "EURUSD", "exness",
+            "live-account:owner-b:account-b:EURUSD",
+            crate::broker_contract::OrderSide::Sell, 100_500, 60_000,
+        ).is_err());
+        assert!(account_mechanics_execution_link(
+            &account_b, "owner-a", "exness", "account-a", "EURUSD", "exness",
+            "live-account:owner-a:account-a:EURUSD",
+            crate::broker_contract::OrderSide::Buy, 100_500, 60_000,
+        ).is_err());
     }
 
     #[test]
