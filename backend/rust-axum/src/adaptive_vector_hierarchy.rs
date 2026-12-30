@@ -210,7 +210,7 @@ impl HierarchicalVectorLearner {
         if self.schema_fingerprint != schema.fingerprint || self.feeder_keys != expected_feeders
             || self.mainstream_keys != expected_main || self.mainstream_pairs.len() != expected_main.len().pow(2)
             || self.layer_keys != expected_layer_keys || self.layer_pairs.len() != expected_layer_keys.len().pow(2)
-            || event_time_ms <= 0 || self.last_event_time_ms.is_some_and(|last| event_time_ms <= last) {
+            || event_time_ms <= 0 || self.last_event_time_ms.is_some_and(|last| event_time_ms < last) {
             return Err("hierarchical learner identity, dimensions or chronology mismatch".into());
         }
         let mut seen = BTreeSet::new();
