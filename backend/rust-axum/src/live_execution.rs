@@ -3155,6 +3155,16 @@ mod tests {
         ).unwrap();
         assert_ne!(first_link.edge_id, second_link.edge_id);
         assert_ne!(first_link.relationship_fingerprint, second_link.relationship_fingerprint);
+        let mut causally_earlier_edge = first.clone();
+        causally_earlier_edge.get_document_mut("edge_lifecycle").unwrap()
+            .insert("decision_eligible_at_ms", 99_000_i64);
+        causally_earlier_edge.get_document_mut("edge_lifecycle").unwrap()
+            .insert("last_event_time_ms", 99_500_i64);
+        assert!(account_mechanics_execution_link(
+            &causally_earlier_edge, "owner-1", "exness", "account-a", "EURUSD",
+            "exness-fx", &crate::instrument_workers::adaptive_mechanics_workflow_id(&first_key),
+            OrderSide::Buy, 110_000, 60_000,
+        ).is_ok(), "edge event may precede the completed window cutoff without losing causal validity");
         assert!(account_mechanics_execution_link(
             &first, "owner-1", "exness", "account-b", "EURUSD", "exness-fx",
             &crate::instrument_workers::adaptive_mechanics_workflow_id(&second_key),
