@@ -1998,7 +1998,8 @@ fn cross_variable_state_valid(
 ) -> bool {
     let n = schema.variables.len();
     if state.last_completed_values.len() != n
-        || state.last_completed_at_ms.is_some_and(|timestamp| timestamp <= 0)
+        || state.last_completed_at_ms.is_some_and(|timestamp| timestamp <= 0
+            || state.last_window_end_ms.is_some_and(|window_end| window_end != timestamp))
         || state.last_completed_values.iter().flatten()
             .any(|value| !value.is_finite() || !(-1.0..=1.0).contains(value))
         || state.cross_variable_dependencies.len() > MAX_CROSS_VARIABLE_DEPENDENCIES
