@@ -598,7 +598,7 @@ pub(super) async fn observe(
 
     // Mature only the feeder vector saved with the matching prior edge decision.
     // Current-window measurements are never substituted for historical features.
-    if let Some((hierarchy_schema, learner, _)) = hierarchy_result.as_mut() {
+    if let Some((hierarchy_schema, learner, hierarchy_snapshot)) = hierarchy_result.as_mut() {
         for evidence in relationships.directional_outcome_evidence.iter()
             .filter(|evidence| evidence.available_at_ms == request.snapshot.event_time_cutoff_ms) {
             let net_directional_bps = evidence.gross_directional_move_bps - evidence.transaction_cost_bps;
@@ -613,6 +613,13 @@ pub(super) async fn observe(
         }
         relationships.sync_provider_feeder_learning_state(&schema, hierarchy_schema, learner)
             .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+        // Return the newly matured relationship lifecycle/evidence with the
+        // current snapshot. The current vector values were calculated before
+        // maturation, so newly activated links can only affect the next bar.
+        hierarchy_snapshot.feeder_relationship_states =
+            learner.feeder_relationships.values().cloned().collect();
+        hierarchy_snapshot.mainstream_relationship_states =
+            learner.mainstream_relationships.values().cloned().collect();
     }
 
     // Feed the same hierarchy snapshot into the existing adaptive decision learner.
