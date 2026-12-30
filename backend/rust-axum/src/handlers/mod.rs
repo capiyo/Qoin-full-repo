@@ -8570,6 +8570,10 @@ pub(crate) async fn ingest(
                                                             };
                                                             let mut payload = serde_json::to_value(&account_decision)
                                                                 .unwrap_or(serde_json::Value::Null);
+                                                            payload["owner_uid"] = serde_json::json!(worker_key.owner);
+                                                            payload["broker_id"] = serde_json::json!(worker_key.broker);
+                                                            payload["account_id"] = serde_json::json!(worker_key.account);
+                                                            payload["instrument_id"] = serde_json::json!(worker_key.instrument);
                                                             payload["edge_lifecycle"] = serde_json::to_value(
                                                                 checkpoint.edge_lifecycle.clone(),
                                                             ).unwrap_or(serde_json::Value::Null);
