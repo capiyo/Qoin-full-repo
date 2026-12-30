@@ -2010,7 +2010,7 @@ pub(crate) async fn dispatch_state_paced_order(
                 "broker_id": &worker_key.broker,
                 "account_id": &worker_key.account,
                 "instrument_id": &worker_key.instrument,
-                "venue_id": &submission.broker_id,
+                "venue_id": &worker_key.broker,
                 "decision_source": "completed_window",
                 "edge_execution_eligible": true,
                 "event_time_ms": { "$lte": now_ms, "$gte": now_ms.saturating_sub(max_age_ms) },
@@ -2036,10 +2036,28 @@ pub(crate) async fn dispatch_state_paced_order(
         };
         match account_mechanics_execution_link(
             &account_record, &owner_uid, &worker_key.broker, &worker_key.account,
-            &worker_key.instrument, &submission.broker_id, &workflow_id,
+            &worker_key.instrument, &worker_key.broker, &workflow_id,
             submission.order.side, now_ms, max_age_ms,
         ) {
-            Ok(link) => Some(link),
+            Ok(link) => {
+                let account_decision_id = account_record.get_str("_id").unwrap_or_default().to_owned();
+                if account_decision_id.is_empty() {
+                    return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+                        "error":"account Mechanics decision identity is missing",
+                        "dispatch_started":false
+                    }))).into_response();
+                }
+                submission.account_mechanics_decision_id = account_decision_id.clone();
+                submission.order.client_order_id = match deterministic_client_order_id(
+                    &account_decision_id, &account_id,
+                ) {
+                    Ok(value) => value,
+                    Err(reason) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+                        "error":reason,"dispatch_started":false
+                    }))).into_response(),
+                };
+                Some(link)
+            },
             Err(reason) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
                 "error":reason,
                 "dispatch_started":false
@@ -2366,19 +2384,29 @@ pub(crate) async fn dispatch_state_paced_order(
     // A decision may be executed only once per Qoin owner, even if a client
     // retries with a different client_order_id. The partial unique index below
     // provides the final race-safe enforcement at the durable order ledger.
-    match state.orders.find_one(doc! {
-        "owner_uid":&owner_uid,
-        "request.decision_id":&decision_id
-    }, None).await {
+    let decision_order_lookup = if submission.order.reduce_only {
+        state.orders.find_one(doc! {
+            "owner_uid": &owner_uid,
+            "request.decision_id": &decision_id,
+        }, None).await
+    } else {
+        state.orders.find_one(doc! {
+            "owner_uid": &owner_uid,
+            "request.account_mechanics_decision_id": &submission.account_mechanics_decision_id,
+        }, None).await
+    };
+    match decision_order_lookup {
         Ok(Some(_)) => return (StatusCode::CONFLICT, Json(serde_json::json!({
-            "error":"this state-paced decision already has a live order intent; reconcile it instead of submitting again",
+            "error":"this account Mechanics decision already has a live order intent; reconcile it instead of submitting again",
             "decision_id":decision_id,
+            "account_mechanics_decision_id":submission.account_mechanics_decision_id,
             "dispatch_started":false
         }))).into_response(),
         Ok(None) => {},
         Err(error) => {
             tracing::error!(error=%error, decision_id=%decision_id,
-                "live order decision idempotency lookup failed");
+                account_mechanics_decision_id=%submission.account_mechanics_decision_id,
+                "live account decision idempotency lookup failed");
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
                 "error":"live order idempotency could not be verified; no broker order was submitted",
                 "dispatch_started":false
