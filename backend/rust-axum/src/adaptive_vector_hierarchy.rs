@@ -121,7 +121,15 @@ pub struct HierarchicalVectorSnapshot {
     pub event_time_ms: i64,
     pub feeders: Vec<NormalizedFeeder>,
     pub mainstreams: Vec<MainstreamVectorValue>,
+    /// Signed mainstream coordinates retained for directional replay compatibility.
     pub market_vector: Vec<Option<f64>>,
+    /// The same mainstream coordinates normalized independently to [0,1].
+    #[serde(default)]
+    pub normalized_market_vector: Vec<Option<f64>>,
+    #[serde(default)]
+    pub market_normalized_value: Option<f64>,
+    #[serde(default)]
+    pub market_directional_value: Option<f64>,
     pub cross_mainstream_relationships: Vec<Vec<f64>>,
     /// Unified feeder + mainstream + market layer relationship matrix. Keys are
     /// emitted in `layer_keys` order; unavailable coordinates do not advance pairs.
@@ -301,8 +309,11 @@ impl HierarchicalVectorLearner {
         let relationships=(0..n).map(|i|(0..n).map(|j|self.mainstream_pairs[i*n+j].correlation()).collect()).collect();
         let all_layer_relationships=(0..layer_n).map(|i|(0..layer_n)
             .map(|j|self.layer_pairs[i*layer_n+j].correlation()).collect()).collect();
+        let normalized_market_vector = mainstreams.iter().map(|mainstream| mainstream.normalized_value).collect::<Vec<_>>();
+        let market_normalized_value = market_value.map(|value| ((value + 1.0) * 0.5).clamp(0.0, 1.0));
         Ok(HierarchicalVectorSnapshot { instrument_id:schema.instrument_id.clone(), venue_id:schema.venue_id.clone(),
             event_time_ms, feeders:normalized, mainstreams, market_vector:values,
+            normalized_market_vector, market_normalized_value, market_directional_value:market_value,
             cross_mainstream_relationships:relationships, layer_keys:self.layer_keys.clone(),
             all_layer_relationships })
     }
