@@ -74,6 +74,11 @@ impl HierarchicalVectorSchema {
     }
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FeederStatus { Available, Missing, Stale, Invalid, Unsupported }
+impl Default for FeederStatus { fn default() -> Self { Self::Missing } }
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct FeederMeasurement {
     pub key: String,
@@ -82,11 +87,14 @@ pub struct FeederMeasurement {
     pub source: String,
     pub event_time_ms: i64,
     pub available_at_ms: i64,
+    #[serde(default)]
+    pub status: FeederStatus,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct NormalizedFeeder {
     pub key: String,
     pub mainstream_key: String,
+    pub status: FeederStatus,
     pub normalized_value: Option<f64>,
     /// Signed projection around 0.5; separate from the [0,1] measurement.
     pub directional_value: Option<f64>,
@@ -220,7 +228,9 @@ impl HierarchicalVectorLearner {
             if o.source.trim().is_empty() || !o.quality.is_finite() || !(0.0..=1.0).contains(&o.quality)
                 || o.event_time_ms <= 0 || o.event_time_ms > event_time_ms
                 || o.available_at_ms < o.event_time_ms || o.available_at_ms > event_time_ms
-                || o.raw_value.is_some_and(|v| !v.is_finite()) {
+                || o.raw_value.is_some_and(|v| !v.is_finite())
+                || (o.status == FeederStatus::Available && (o.raw_value.is_none() || o.quality <= 0.0))
+                || (o.status != FeederStatus::Available && (o.raw_value.is_some() || o.quality != 0.0)) {
                 return Err(format!("invalid or non-causal feeder observation: {}", o.key));
             }
         }
@@ -230,7 +240,8 @@ impl HierarchicalVectorLearner {
             let mut weighted = 0.0; let mut weight_sum = 0.0; let mut available_keys = Vec::new();
             for f in &m.feeders {
                 let observed = measurements.iter().find(|o| o.key == f.key);
-                let valid = observed.filter(|o| o.source == f.source && o.quality > 0.0 && o.raw_value.is_some());
+                let valid = observed.filter(|o| o.source == f.source && o.status == FeederStatus::Available
+                    && o.quality > 0.0 && o.raw_value.is_some());
                 let value = valid.and_then(|o| f.normalization.apply(o.raw_value?));
                 let quality = valid.map(|o| o.quality).unwrap_or(0.0);
                 let influence = *self.feeder_influence.get(&f.key).unwrap_or(&0.0);
@@ -240,16 +251,19 @@ impl HierarchicalVectorLearner {
                     weighted += v * influence * quality; weight_sum += influence * quality;
                     available_keys.push(f.key.clone());
                     normalized.push(NormalizedFeeder { key:f.key.clone(), mainstream_key:m.key.clone(),
-                        normalized_value:Some(v), directional_value:directional, quality,
-                        learned_influence:influence, contribution, source:o.source.clone(),
-                        event_time_ms:o.event_time_ms, available_at_ms:o.available_at_ms });
+                        status:FeederStatus::Available, normalized_value:Some(v),
+                        directional_value:directional, quality, learned_influence:influence,
+                        contribution, source:o.source.clone(), event_time_ms:o.event_time_ms,
+                        available_at_ms:o.available_at_ms });
                 } else {
+                    let unavailable = observed;
                     normalized.push(NormalizedFeeder { key:f.key.clone(), mainstream_key:m.key.clone(),
+                        status:unavailable.map(|o|o.status).unwrap_or(FeederStatus::Missing),
                         normalized_value:None, directional_value:None, quality:0.0,
                         learned_influence:influence, contribution:None,
-                        source:valid.map(|o|o.source.clone()).unwrap_or_default(),
-                        event_time_ms:valid.map(|o|o.event_time_ms).unwrap_or(0),
-                        available_at_ms:valid.map(|o|o.available_at_ms).unwrap_or(0) });
+                        source:unavailable.map(|o|o.source.clone()).unwrap_or_else(|| f.source.clone()),
+                        event_time_ms:unavailable.map(|o|o.event_time_ms).unwrap_or(event_time_ms),
+                        available_at_ms:unavailable.map(|o|o.available_at_ms).unwrap_or(event_time_ms) });
                 }
             }
             let value = if weight_sum > EPSILON { Some((weighted/weight_sum).clamp(0.0,1.0)) } else { None };
