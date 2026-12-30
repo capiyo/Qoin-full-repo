@@ -1047,8 +1047,36 @@ pub(crate) fn adaptive_schema_for_profile(
             enabled: true,
         })
         .collect::<Vec<_>>();
-    discover_adaptive_schema(&metadata, &capabilities)
-        .map_err(|error| format!("adaptive backtest schema discovery failed: {error}"))
+    let discovered = discover_adaptive_schema(&metadata, &capabilities)
+        .map_err(|error| format!("adaptive backtest schema discovery failed: {error}"))?;
+    // A variable is registered only when the canonical provider feeder adapter
+    // exposes at least one real source. Unsupported placeholder feeders never
+    // become registered coordinates or silently enter the decision vector.
+    let feeder_schema = crate::provider_feeder_adapter::schema_for_adaptive_variables(&discovered);
+    let supported_keys = feeder_schema.mainstreams.iter()
+        .filter(|mainstream| mainstream.feeders.iter()
+            .any(|feeder| !feeder.source.starts_with("unavailable:")))
+        .map(|mainstream| mainstream.key.clone())
+        .collect::<Vec<_>>();
+    if supported_keys.is_empty() {
+        return Err(format!(
+            "provider {venue_id} has no adaptive variables with verified feeder sources for market type {market_type}"
+        ));
+    }
+    if supported_keys.len() == discovered.variables.len() {
+        return Ok(discovered);
+    }
+    let filtered_metadata = InstrumentFeatureMetadata {
+        instrument_id: metadata.instrument_id,
+        venue_id: metadata.venue_id,
+        market_type: metadata.market_type,
+        supported_variable_keys: supported_keys.clone(),
+    };
+    let filtered_capabilities = capabilities.into_iter()
+        .filter(|capability| supported_keys.iter().any(|key| key == &capability.key))
+        .collect::<Vec<_>>();
+    discover_adaptive_schema(&filtered_metadata, &filtered_capabilities)
+        .map_err(|error| format!("adaptive provider-feeder schema discovery failed: {error}"))
 }
 
 fn adaptive_snapshot_from_market_snapshot(
