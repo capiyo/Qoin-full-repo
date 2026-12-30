@@ -3725,6 +3725,13 @@ pub(crate) async fn process_live_timing_exit_associations(
                     "opening_edge_id": &edge_id,
                     "opening_pattern_key": &pattern,
                     "opening_model_version": association.get_str("opening_model_version").unwrap_or_default(),
+                    "account_mechanics_decision_id": association.get_str("account_mechanics_decision_id").unwrap_or_default(),
+                    "account_risk_plan_id": association.get_str("account_risk_plan_id").unwrap_or_default(),
+                    "schema_fingerprint": association.get_str("schema_fingerprint").unwrap_or_default(),
+                    "edge_generation": association.get_i64("edge_generation").unwrap_or_default(),
+                    "session_generation": association.get_i64("session_generation").unwrap_or_default(),
+                    "worker_fencing_generation": association.get_i64("worker_fencing_generation").unwrap_or_default(),
+                    "association_fencing_generation": association_generation,
                     "idempotency_key": &idempotency_key,
                     "status": "pending",
                     "attempts": 0_i64,
@@ -3738,6 +3745,28 @@ pub(crate) async fn process_live_timing_exit_associations(
         let instruction = instructions.find_one(instruction_filter.clone(), None).await
             .map_err(|error| format!("Live timing exit instruction read-after-write failed: {error}"))?;
         let Some(instruction) = instruction else { continue; };
+        let association_identity_matches = instruction.get_str("account_mechanics_decision_id").unwrap_or_default()
+                == association.get_str("account_mechanics_decision_id").unwrap_or_default()
+            && instruction.get_str("account_risk_plan_id").unwrap_or_default()
+                == association.get_str("account_risk_plan_id").unwrap_or_default()
+            && instruction.get_str("schema_fingerprint").unwrap_or_default()
+                == association.get_str("schema_fingerprint").unwrap_or_default()
+            && instruction.get_i64("edge_generation").unwrap_or_default()
+                == association.get_i64("edge_generation").unwrap_or_default()
+            && instruction.get_i64("association_fencing_generation").unwrap_or_default()
+                == association_generation;
+        if !association_identity_matches {
+            instructions.update_one(
+                instruction_filter,
+                doc! { "$set": {
+                    "status": "reconciliation_required",
+                    "reconciliation": "opening_account_association_identity_changed",
+                    "updated_at_ms": now_ms,
+                }},
+                None,
+            ).await.map_err(|error| format!("Live timing exit association mismatch persistence failed: {error}"))?;
+            continue;
+        }
         let status = instruction.get_str("status").unwrap_or_default();
         if status == "completed" || status == "rejected" {
             continue;
