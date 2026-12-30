@@ -565,10 +565,27 @@ pub(super) async fn observe(
             HierarchicalVectorLearner::new(hierarchy_schema)
                 .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?
         };
-        let snapshot = hierarchy.observe(
+        let direct_measurements = hierarchy_schema.mainstreams.iter()
+            .filter(|mainstream| mainstream.feeders.is_empty())
+            .filter_map(|mainstream| {
+                let observation = request.snapshot.variables.iter()
+                    .find(|observation| observation.key == mainstream.key)?;
+                let normalized_value = observation.value
+                    .map(|direction| ((direction.clamp(-1.0, 1.0) + 1.0) * 0.5));
+                Some(crate::adaptive_vector_hierarchy::DirectMainstreamMeasurement {
+                    key: mainstream.key.clone(),
+                    normalized_value,
+                    quality: if normalized_value.is_some() { observation.quality } else { 0.0 },
+                    source: observation.source.clone(),
+                    event_time_ms: observation.event_time_ms,
+                    available_at_ms: observation.available_at_ms,
+                })
+            }).collect::<Vec<_>>();
+        let snapshot = hierarchy.observe_with_direct_measurements(
             hierarchy_schema,
             request.snapshot.event_time_cutoff_ms,
             &request.feeder_measurements,
+            &direct_measurements,
         ).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
         relationships.observe_provider_feeder_snapshot(&schema, hierarchy_schema, &snapshot)
             .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
@@ -604,6 +621,10 @@ pub(super) async fn observe(
     let mut effective_snapshot = request.snapshot.clone();
     if let Some((_, _, hierarchy_snapshot)) = hierarchy_result.as_ref() {
         for mainstream in &hierarchy_snapshot.mainstreams {
+            // Feeder-backed mainstreams are derived exclusively from their feeder
+            // network. Direct-only mainstreams retain their canonical observation
+            // and enter the same cross-mainstream vector as first-class nodes.
+            if mainstream.feeder_keys.is_empty() { continue; }
             if let Some(observation) = effective_snapshot.variables.iter_mut()
                 .find(|observation| observation.key == mainstream.key)
             {
