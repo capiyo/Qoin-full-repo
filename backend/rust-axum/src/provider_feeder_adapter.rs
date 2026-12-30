@@ -308,22 +308,31 @@ pub(crate) async fn queue_edge_outcome_for_observed_workflows(
         let snapshot: crate::adaptive_vector_hierarchy::HierarchicalVectorSnapshot =
             mongodb::bson::from_document(snapshot_doc)
                 .map_err(|e| format!("hierarchy snapshot decode failed while queueing outcome: {e}"))?;
-        let feeder_values = snapshot.feeders.iter().filter(|feeder| feeder.quality >= 0.25).filter_map(|feeder|
-            feeder.normalized_value.map(|value| (feeder.key.clone(), value))
-        ).collect::<BTreeMap<_, _>>();
-        if feeder_values.is_empty() { continue; }
+        let feeder_values = snapshot.feeders.iter()
+            .filter(|feeder| feeder.status == crate::adaptive_vector_hierarchy::FeederStatus::Available
+                && feeder.quality > 0.0)
+            .filter_map(|feeder| feeder.normalized_value.map(|value| (feeder.key.clone(), value)))
+            .collect::<BTreeMap<_, _>>();
+        let mainstream_values = snapshot.mainstreams.iter()
+            .filter_map(|mainstream| mainstream.base_directional_value
+                .or(mainstream.directional_value)
+                .map(|value| (mainstream.key.clone(), value)))
+            .collect::<BTreeMap<_, _>>();
+        if feeder_values.is_empty() && mainstream_values.is_empty() { continue; }
         let existing = learner.pending_outcomes.iter().find(|sample|
             sample.edge_id == edge_id && sample.decision_ts_ms == decision_ts_ms);
         if let Some(existing) = existing {
-            if existing.feeder_values != feeder_values {
-                return Err("edge decision already queued with a different feeder vector".into());
+            if existing.feeder_values != feeder_values || existing.mainstream_values != mainstream_values {
+                return Err("edge decision already queued with a different hierarchical vector".into());
             }
             // Count an identical durable sample as successfully queued so an
             // event retry is idempotent rather than reported as missing.
             queued += 1;
             continue;
         }
-        learner.queue_edge_outcome(edge_id, decision_ts_ms, feeder_values)?;
+        learner.queue_edge_outcome_with_mainstreams(
+            edge_id, decision_ts_ms, feeder_values, mainstream_values,
+        )?;
         let learner_doc = mongodb::bson::to_document(&learner)
             .map_err(|e| format!("hierarchy learner encode failed after queue: {e}"))?;
         let workflow_id = document.get_str("workflow_id")
