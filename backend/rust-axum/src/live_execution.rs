@@ -1820,6 +1820,32 @@ pub(crate) async fn get_order_operation(
     }
 }
 
+fn close_operation_matches_opening_association(
+    operation: &Document,
+    association: &Document,
+) -> bool {
+    operation.get_str("owner_uid").ok() == association.get_str("owner_uid").ok()
+        && operation.get_str("broker_id").ok() == association.get_str("broker_id").ok()
+        && operation.get_str("account_id").ok() == association.get_str("account_id").ok()
+        && operation.get_str("position_id").ok() == association.get_str("provider_position_id").ok()
+        && operation.get_str("instrument_id").ok() == association.get_str("instrument_id").ok()
+        && operation.get_str("opening_edge_id").ok() == association.get_str("opening_edge_id").ok()
+        && operation.get_str("opening_account_mechanics_decision_id").unwrap_or_default()
+            == association.get_str("account_mechanics_decision_id").unwrap_or_default()
+        && operation.get_str("opening_account_risk_plan_id").unwrap_or_default()
+            == association.get_str("account_risk_plan_id").unwrap_or_default()
+        && operation.get_str("opening_schema_fingerprint").unwrap_or_default()
+            == association.get_str("schema_fingerprint").unwrap_or_default()
+        && operation.get_i64("opening_edge_generation").unwrap_or_default()
+            == association.get_i64("edge_generation").unwrap_or_default()
+        && operation.get_i64("opening_session_generation").unwrap_or_default()
+            == association.get_i64("session_generation").unwrap_or_default()
+        && operation.get_i64("opening_worker_fencing_generation").unwrap_or_default()
+            == association.get_i64("worker_fencing_generation").unwrap_or_default()
+        && operation.get_i64("association_fencing_generation").unwrap_or_default()
+            == association.get_i64("association_fencing_generation").unwrap_or_default()
+}
+
 fn position_operation_requires_reconciliation(status: &str, operation: &str) -> bool {
     matches!(status,
         "dispatching"|"unknown"|"accepted"|"incomplete"|"reconciliation_required"
@@ -1939,8 +1965,33 @@ pub(crate) async fn get_position_operation(
                                             let instrument_spec=operation.get_document("instrument_spec").ok()
                                                 .and_then(|value|mongodb::bson::from_document::<crate::broker_contract::InstrumentSpec>(value.clone()).ok());
                                             if let (Some(receipt),Some(pre_close_position),Some(account_currency),Some(instrument_spec))=(receipt,pre_close_position,account_currency,instrument_spec) {
+                                                let opening_decision_id = operation.get_str("opening_account_mechanics_decision_id").unwrap_or_default();
+                                                let opening_association_matches = if opening_decision_id.is_empty() {
+                                                    true
+                                                } else {
+                                                    let associations = state.database.collection::<Document>("live_position_timing_associations");
+                                                    match associations.find_one(doc! {
+                                                        "owner_uid": &owner_uid,
+                                                        "broker_id": &broker_id,
+                                                        "account_id": &account_id,
+                                                        "provider_position_id": &position_id,
+                                                        "instrument_id": &pre_close_position.instrument_id,
+                                                        "opening_edge_id": operation.get_str("opening_edge_id").unwrap_or_default(),
+                                                        "association_fencing_generation": operation.get_i64("association_fencing_generation").unwrap_or_default(),
+                                                    }, None).await {
+                                                        Ok(Some(association)) => close_operation_matches_opening_association(&operation, &association),
+                                                        Ok(None) => false,
+                                                        Err(error) => {
+                                                            reconciliation_error = Some(format!("opening account association lookup failed: {error}"));
+                                                            false
+                                                        }
+                                                    }
+                                                };
                                                 let operation_instrument = operation.get_str("instrument_id").unwrap_or_default();
-                                                if !receipt.broker_id.eq_ignore_ascii_case(&broker_id)
+                                                if !opening_association_matches {
+                                                    reconciliation_error.get_or_insert_with(|| "opening account association no longer matches the durable close operation".into());
+                                                    reconciliation_status = Some("accounting_pending".into());
+                                                } else if !receipt.broker_id.eq_ignore_ascii_case(&broker_id)
                                                     || receipt.account_id != account_id
                                                     || receipt.client_order_id != idempotency_key
                                                     || receipt.broker_order_id.trim().is_empty()
