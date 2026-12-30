@@ -7614,40 +7614,7 @@ pub(crate) async fn ingest(
                     Some(FindOneOptions::builder().sort(doc! { "event_time_ms": -1_i32 }).build()),
                 ).await {
                     if let Ok(payload) = account_mechanics_record_payload(&record, &worker_key.owner) {
-                        if account_decision.evidence_readiness.ready {
-                        if let Some(edge) = checkpoint.edge_lifecycle.as_ref()
-                            .filter(|edge| edge.execution_eligible(account_snapshot.event_time_cutoff_ms))
-                        {
-                            let action_matches = (edge.direction == "buy" && account_decision.action == "buy")
-                                || (edge.direction == "sell" && account_decision.action == "sell");
-                            if action_matches {
-                                let hierarchy_collection = s.database.collection::<Document>("adaptive_vector_hierarchy_checkpoints");
-                                match crate::provider_feeder_adapter::queue_edge_outcome_for_observed_workflows(
-                                    &hierarchy_collection, &worker_key.instrument, &worker_key.broker,
-                                    workflow, account_snapshot.event_time_cutoff_ms, &edge.edge_id,
-                                ).await {
-                                    Ok(1) => {}
-                                    Ok(count) => {
-                                        tracing::error!(workflow=%workflow, queued=count, edge_id=%edge.edge_id,
-                                            "account hierarchy outcome was not queued exactly once");
-                                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                                            "error":"account hierarchy outcome queue was incomplete",
-                                            "event_persisted":false,"decision_generated":false,"retryable":true
-                                        })));
-                                    }
-                                    Err(error) => {
-                                        tracing::error!(workflow=%workflow, %error, edge_id=%edge.edge_id,
-                                            "account hierarchy outcome queue failed");
-                                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                                            "error":"account hierarchy outcome queue failed",
-                                            "event_persisted":false,"decision_generated":false,"retryable":true
-                                        })));
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    account_adaptive_decisions.insert(workflow.clone(), payload);
+                        account_adaptive_decisions.insert(workflow.clone(), payload);
                     }
                 }
                 continue;
@@ -7804,6 +7771,39 @@ pub(crate) async fn ingest(
                                                 }
                                             }
                                         }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if account_decision.evidence_readiness.ready {
+                        if let Some(edge) = checkpoint.edge_lifecycle.as_ref()
+                            .filter(|edge| edge.execution_eligible(account_snapshot.event_time_cutoff_ms))
+                        {
+                            let action_matches = (edge.direction == "buy" && account_decision.action == "buy")
+                                || (edge.direction == "sell" && account_decision.action == "sell");
+                            if action_matches {
+                                let hierarchy_collection = s.database.collection::<Document>("adaptive_vector_hierarchy_checkpoints");
+                                match crate::provider_feeder_adapter::queue_edge_outcome_for_observed_workflows(
+                                    &hierarchy_collection, &worker_key.instrument, &worker_key.broker,
+                                    workflow, account_snapshot.event_time_cutoff_ms, &edge.edge_id,
+                                ).await {
+                                    Ok(1) => {}
+                                    Ok(count) => {
+                                        tracing::error!(workflow=%workflow, queued=count, edge_id=%edge.edge_id,
+                                            "account hierarchy outcome was not queued exactly once");
+                                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                            "error":"account hierarchy outcome queue was incomplete",
+                                            "event_persisted":false,"decision_generated":false,"retryable":true
+                                        })));
+                                    }
+                                    Err(error) => {
+                                        tracing::error!(workflow=%workflow, %error, edge_id=%edge.edge_id,
+                                            "account hierarchy outcome queue failed");
+                                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                            "error":"account hierarchy outcome queue failed",
+                                            "event_persisted":false,"decision_generated":false,"retryable":true
+                                        })));
                                     }
                                 }
                             }
