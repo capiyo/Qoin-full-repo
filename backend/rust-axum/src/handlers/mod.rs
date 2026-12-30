@@ -15925,3 +15925,78 @@ pub(crate) async fn resume_instrument_poke(State(s):State<AppState>,headers:Head
 pub(crate) async fn stop_instrument_poke(State(s):State<AppState>,headers:HeaderMap,Json(request):Json<InstrumentPokeRequest>)->impl IntoResponse {
     control_instrument_poke(&s,&headers,request,"stop").await
 }
+
+
+#[cfg(test)]
+mod account_hierarchy_window_isolation_tests {
+    use super::{adaptive_tick_from_hierarchy, adaptive_window_from_hierarchy};
+    use crate::adaptive_mechanics::{AdaptiveVariableDefinition, AdaptiveVariableSchema};
+    use crate::adaptive_vector_hierarchy::{HierarchicalVectorSnapshot, MainstreamVectorValue};
+
+    fn schema() -> AdaptiveVariableSchema {
+        AdaptiveVariableSchema {
+            instrument_id: "EURUSD".into(),
+            venue_id: "exness".into(),
+            market_type: "forex".into(),
+            variables: vec![AdaptiveVariableDefinition {
+                key: "volatility".into(),
+                label: "Volatility".into(),
+                source: "provider-volatility".into(),
+                prior_directional_weight: 1.0,
+            }],
+            schema_fingerprint: "same-instrument-static-schema".into(),
+        }
+    }
+
+    fn account_snapshot(directional_value: f64) -> HierarchicalVectorSnapshot {
+        HierarchicalVectorSnapshot {
+            instrument_id: "EURUSD".into(),
+            venue_id: "exness".into(),
+            event_time_ms: 600_000,
+            feeders: Vec::new(),
+            mainstreams: vec![MainstreamVectorValue {
+                key: "volatility".into(),
+                normalized_value: Some((directional_value + 1.0) / 2.0),
+                directional_value: Some(directional_value),
+                base_normalized_value: Some((directional_value + 1.0) / 2.0),
+                base_directional_value: Some(directional_value),
+                coverage: 1.0,
+                feeder_keys: Vec::new(),
+                direct_source: Some("provider-volatility".into()),
+                event_time_ms: Some(599_000),
+                available_at_ms: Some(599_500),
+            }],
+            market_vector: Vec::new(),
+            normalized_market_vector: Vec::new(),
+            market_normalized_value: None,
+            market_directional_value: None,
+            cross_mainstream_relationships: Vec::new(),
+            layer_keys: Vec::new(),
+            all_layer_relationships: Vec::new(),
+            feeder_relationship_states: Vec::new(),
+            mainstream_relationship_states: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn same_instrument_account_hierarchies_produce_independent_window_and_tick_inputs() {
+        let schema = schema();
+        let account_a = account_snapshot(0.75);
+        let account_b = account_snapshot(-0.60);
+
+        let window_a = adaptive_window_from_hierarchy(&schema, &account_a, None, None).unwrap();
+        let window_b = adaptive_window_from_hierarchy(&schema, &account_b, None, None).unwrap();
+        assert_eq!(window_a.instrument_id, window_b.instrument_id);
+        assert_eq!(window_a.venue_id, window_b.venue_id);
+        assert_eq!(window_a.variables[0].value, Some(0.75));
+        assert_eq!(window_b.variables[0].value, Some(-0.60));
+        assert_ne!(window_a.variables[0].value, window_b.variables[0].value);
+
+        let tick_a = adaptive_tick_from_hierarchy(&schema, &account_a, None, None).unwrap();
+        let tick_b = adaptive_tick_from_hierarchy(&schema, &account_b, None, None).unwrap();
+        assert_eq!(tick_a.event_time_ms, tick_b.event_time_ms);
+        assert_eq!(tick_a.variables[0].value, Some(0.75));
+        assert_eq!(tick_b.variables[0].value, Some(-0.60));
+        assert_ne!(tick_a.variables[0].value, tick_b.variables[0].value);
+    }
+}
