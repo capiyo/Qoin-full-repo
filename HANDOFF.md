@@ -967,3 +967,11 @@ Refactor the existing live `handlers::ingest` path so each active `InstrumentWor
 - 47b6782cd6f3234832a62516c3dc87443eb672c3 extends the worker regression test for embedded schema identity, exact duplicate retry, conflicting same-timestamp rewrite rejection and account-scoped worker-bus delivery.
 - Exact-head push workflow lookup for 47b6782cd6f3234832a62516c3dc87443eb672c3 returned no runs at inspection. No test, build, formatter or integration evidence exists; all changes remain UNTESTED.
 - Next unfinished task: account-isolate and migrate the remaining shared live adaptive runtime/cache and edge lifecycle, then connect per-account decisions to scanner/Live lifecycle. Multi-tenant MongoDB replay/restart/concurrency tests and full exact-head CI are still required.
+
+
+### Missing-feeder decision checkpoint handling — UNTESTED
+
+- 842ceb0f7bada0bd22290c5023e29884896f6cc8 removes an invalid assumption that every decision timestamp must be at or before the last learner observation. A valid WAIT/degraded decision can be produced for an all-missing or rate-limited tick even when no learner observation is accepted; its positive decision timestamp is still retained. Monotonicity and same-timestamp conflict protection remain enforced by the worker actor.
+- 97e92e6bf7fc1fbe25c167b6affd974677e9a50e adds regression coverage for an all-missing tick decision checkpoint.
+- No push workflow run was returned for exact source head 97e92e6bf7fc1fbe25c167b6affd974677e9a50e. The new tests remain UNTESTED.
+- Remaining work: finish removal/quarantine of shared mutable instrument-level live learner/cache state, add deterministic MongoDB migration/replay and concurrency integration, and connect account decisions through the existing scanner/Live lifecycle.
