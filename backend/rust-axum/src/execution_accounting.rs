@@ -601,6 +601,74 @@ mod tests {
         }
     }
 
+    fn close_identity() -> PositionCloseIdentity {
+        PositionCloseIdentity {
+            owner_uid:"owner-1".into(), broker_id:"exness".into(),
+            account_id:"account-a".into(), instrument_id:"EURUSD".into(),
+            position_id:"position-a".into(),
+            opening_account_mechanics_decision_id:Some("decision-a".into()),
+            opening_account_risk_plan_id:Some("decision-a".into()),
+            opening_schema_fingerprint:Some("schema-a".into()),
+            opening_edge_id:Some("edge-a".into()),
+            opening_edge_generation:Some(4),
+            opening_session_generation:Some(7),
+            opening_worker_fencing_generation:Some(11),
+            association_fencing_generation:Some(3),
+        }
+    }
+
+    fn close_settlement() -> PositionCloseSettlement {
+        PositionCloseSettlement {
+            broker_id:"exness".into(), account_id:"account-a".into(),
+            position_id:"position-a".into(), instrument_id:"EURUSD".into(),
+            account_currency:"USD".into(), quote_currency:"USD".into(),
+            filled_quantity:d("1"), remaining_quantity:Decimal::ZERO,
+            gross_realized_pnl:d("2"), fees_paid:d("0.1"), net_realized_pnl:d("1.9"),
+            contract_multiplier:Decimal::ONE,
+            fills:vec![FillJournal {
+                execution_id:"execution-a".into(), account_id:"account-a".into(),
+                instrument_id:"EURUSD".into(), signed_quantity:d("-1"),
+                fill_price:d("1.1"), fill_notional_account:d("1.1"),
+                contract_multiplier:Decimal::ONE, cash_delta_account:d("1.0"),
+                gross_realized_pnl_account:d("2"), fee_account:d("0.1"),
+                net_realized_pnl_account:d("1.9"), resulting_position_quantity:Decimal::ZERO,
+                account_currency:"USD".into(), observed_at_ms:1_700_000_000_000,
+            }]
+        }
+    }
+
+    #[test]
+    fn close_settlement_requires_exact_account_position_and_opening_plan_identity() {
+        let identity = close_identity();
+        let settlement = close_settlement();
+        assert!(validate_position_close_identity(&identity, "close-key-1", &settlement).is_ok());
+        let mut wrong_account = identity.clone();
+        wrong_account.account_id = "account-b".into();
+        assert_eq!(
+            validate_position_close_identity(&wrong_account, "close-key-1", &settlement),
+            Err(AccountingError::InvalidIdentity),
+        );
+        let mut wrong_position = identity.clone();
+        wrong_position.position_id = "position-b".into();
+        assert_eq!(
+            validate_position_close_identity(&wrong_position, "close-key-1", &settlement),
+            Err(AccountingError::InvalidIdentity),
+        );
+        let mut wrong_plan = identity.clone();
+        wrong_plan.opening_account_risk_plan_id = Some("decision-b".into());
+        assert_eq!(
+            validate_position_close_identity(&wrong_plan, "close-key-1", &settlement),
+            Err(AccountingError::InvalidIdentity),
+        );
+        let mut missing_fence = identity;
+        missing_fence.opening_worker_fencing_generation = None;
+        assert_eq!(
+            validate_position_close_identity(&missing_fence, "close-key-1", &settlement),
+            Err(AccountingError::InvalidIdentity),
+        );
+    }
+
+
     #[test]
     fn fifo_partial_close_realizes_only_closed_inventory() {
         let mut book=PositionBook::default();
