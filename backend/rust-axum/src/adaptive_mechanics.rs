@@ -3536,7 +3536,7 @@ mod authoritative_variable_registry_tests {
 mod adaptive_mechanics_registry_replay_tests {
     use super::*;
 
-    fn replay_schema() -> AdaptiveVariableSchema {
+    pub(super) fn replay_schema() -> AdaptiveVariableSchema {
         let metadata = InstrumentFeatureMetadata {
             instrument_id: "replay-eurusd".into(),
             venue_id: "provider-replay".into(),
