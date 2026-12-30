@@ -2464,6 +2464,7 @@ pub fn evaluate_adaptive_snapshot(
         || relationships.venue_id != schema.venue_id
         || relationships.schema_fingerprint != schema.schema_fingerprint
         || relationships.variable_keys != schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>()
+        || relationships.last_completed_at_ms.is_some_and(|previous| previous >= snapshot.event_time_cutoff_ms)
         || !config.minimum_coverage.is_finite()
         || !(0.0..=1.0).contains(&config.minimum_coverage)
         || !config.signal_threshold.is_finite()
