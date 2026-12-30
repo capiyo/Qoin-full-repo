@@ -1424,6 +1424,14 @@ impl AdaptiveRelationshipState {
                     migrated.variable_registry[new_index].normalized_weight = old_entry.normalized_weight;
                     migrated.variable_registry[new_index].learning_observations = old_entry.learning_observations;
                     migrated.variable_registry[new_index].signed_influence = old_entry.signed_influence;
+                    migrated.variable_registry[new_index].feeders = old_entry.feeders.clone();
+                    migrated.variable_registry[new_index].aggregation_rule = old_entry.aggregation_rule.clone();
+                    migrated.variable_registry[new_index].normalization = old_entry.normalization.clone();
+                    migrated.variable_registry[new_index].update_path = old_entry.update_path.clone();
+                    migrated.variable_registry[new_index].cross_variable_dependencies =
+                        old_entry.cross_variable_dependencies.iter()
+                            .filter(|key| schema.variables.iter().any(|variable| &variable.key == *key))
+                            .cloned().collect();
                 }
             }
         }
