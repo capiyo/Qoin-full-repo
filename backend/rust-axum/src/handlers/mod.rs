@@ -6969,6 +6969,15 @@ pub(crate) async fn ingest(
     // remain memory-only until merged into a completed-window checkpoint.
     let mut adaptive_tick_evaluation: Option<serde_json::Value> = None;
     let mut hierarchy_snapshot_for_decision: Option<serde_json::Value> = None;
+    let live_account_worker_keys = owned_worker_keys.iter()
+        .filter(|key| !key.account.starts_with("poke:"))
+        .cloned().collect::<Vec<_>>();
+    let mut live_account_workflows = std::collections::HashMap::<
+        String, crate::instrument_workers::InstrumentWorkerKey,
+    >::new();
+    let mut account_hierarchy_snapshots = std::collections::HashMap::<
+        String, crate::adaptive_vector_hierarchy::HierarchicalVectorSnapshot,
+    >::new();
     let mut poke_adaptive_decisions: BTreeMap<String, crate::adaptive_mechanics::AdaptiveMechanicsDecision> = BTreeMap::new();
     let mut poke_adaptive_checkpoints: Vec<(String, PaperSession)> = Vec::new();
     let mut card_poke_adaptive_decisions: BTreeMap<String, crate::adaptive_mechanics::AdaptiveMechanicsDecision> = BTreeMap::new();
@@ -7231,18 +7240,42 @@ pub(crate) async fn ingest(
                     }
                 }
             }
+            for worker_key in &live_account_worker_keys {
+                let workflow = crate::instrument_workers::adaptive_mechanics_workflow_id(worker_key);
+                live_account_workflows.insert(workflow.clone(), worker_key.clone());
+                isolated_workflows.push(workflow);
+            }
             isolated_workflows.sort();
             isolated_workflows.dedup();
             for workflow in isolated_workflows {
-                if let Err(error) = crate::provider_feeder_adapter::observe_and_persist(
+                match crate::provider_feeder_adapter::observe_and_persist(
                     &hierarchy_checkpoints, &workflow, &hierarchy_schema, &event, &snapshot,
                 ).await {
-                    tracing::error!(error=%error, workflow=%workflow,
-                        "isolated Poke hierarchy checkpoint failed");
-                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                        "error":"isolated Poke hierarchy checkpoint unavailable",
-                        "event_persisted":false
-                    })));
+                    Ok(value) => {
+                        if live_account_workflows.contains_key(&workflow) {
+                            match serde_json::from_value::<crate::adaptive_vector_hierarchy::HierarchicalVectorSnapshot>(value) {
+                                Ok(hierarchy_snapshot) => {
+                                    account_hierarchy_snapshots.insert(workflow.clone(), hierarchy_snapshot);
+                                }
+                                Err(error) => {
+                                    tracing::error!(%error, workflow=%workflow,
+                                        "account-scoped provider hierarchy snapshot decode failed");
+                                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                        "error":"account-scoped provider hierarchy snapshot invalid",
+                                        "event_persisted":false
+                                    })));
+                                }
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        tracing::error!(error=%error, workflow=%workflow,
+                            "isolated provider hierarchy checkpoint failed");
+                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                            "error":"isolated provider hierarchy checkpoint unavailable",
+                            "event_persisted":false
+                        })));
+                    }
                 }
             }
             // Atomically claim the event timestamp before evaluating so concurrent
