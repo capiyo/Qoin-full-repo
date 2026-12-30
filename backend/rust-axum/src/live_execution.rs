@@ -637,6 +637,68 @@ async fn release_owner_portfolio_risk_lock(
     }
 }
 
+fn account_local_protective_stop_price(
+    order: &crate::broker_contract::NormalizedOrder,
+    quote: &BrokerQuote,
+    instrument: &InstrumentSpec,
+    account: &BrokerAccountSnapshot,
+    policy: &PortfolioRiskPolicy,
+    expected_move_bps: f64,
+) -> Result<(Decimal, Decimal, Decimal), &'static str> {
+    if !expected_move_bps.is_finite() || expected_move_bps <= 0.0
+        || account.equity <= Decimal::ZERO
+        || policy.max_risk_fraction <= Decimal::ZERO
+        || policy.max_risk_fraction > Decimal::ONE
+        || order.quantity <= Decimal::ZERO
+        || instrument.contract_multiplier <= Decimal::ZERO
+        || instrument.price_currency_to_account_rate <= Decimal::ZERO
+        || instrument.tick_size <= Decimal::ZERO
+        || quote.bid <= Decimal::ZERO || quote.ask < quote.bid
+    {
+        return Err("account-local risk inputs are invalid");
+    }
+    let expected_move = expected_move_bps.to_string().parse::<Decimal>()
+        .map_err(|_| "account timing expected move cannot be normalized")?;
+    let midpoint = quote.bid.checked_add(quote.ask)
+        .and_then(|value| value.checked_div(Decimal::from(2)))
+        .ok_or("account quote midpoint arithmetic failed")?;
+    let expected_distance = midpoint.checked_mul(expected_move)
+        .and_then(|value| value.checked_div(Decimal::from(10_000)))
+        .ok_or("account timing stop distance arithmetic failed")?;
+    let risk_budget = account.equity.checked_mul(policy.max_risk_fraction)
+        .ok_or("account risk budget arithmetic failed")?;
+    let account_value_per_price_unit = order.quantity
+        .checked_mul(instrument.contract_multiplier)
+        .and_then(|value| value.checked_mul(instrument.price_currency_to_account_rate))
+        .ok_or("account exposure conversion arithmetic failed")?;
+    let risk_distance = risk_budget.checked_div(account_value_per_price_unit)
+        .ok_or("account risk distance arithmetic failed")?;
+    let stop_distance = if expected_distance < risk_distance { expected_distance } else { risk_distance };
+    if stop_distance <= Decimal::ZERO {
+        return Err("account-local protective stop distance is not positive");
+    }
+    let raw_stop = match order.side {
+        crate::broker_contract::OrderSide::Buy => quote.bid.checked_sub(stop_distance),
+        crate::broker_contract::OrderSide::Sell => quote.ask.checked_add(stop_distance),
+    }.ok_or("account-local protective stop price arithmetic failed")?;
+    let ticks = raw_stop.checked_div(instrument.tick_size)
+        .ok_or("account-local protective stop tick normalization failed")?;
+    // Round toward the market so tick normalization can only reduce risk.
+    let stop_price = match order.side {
+        crate::broker_contract::OrderSide::Buy => ticks.ceil() * instrument.tick_size,
+        crate::broker_contract::OrderSide::Sell => ticks.floor() * instrument.tick_size,
+    };
+    if stop_price <= Decimal::ZERO
+        || (order.side == crate::broker_contract::OrderSide::Buy && stop_price >= quote.bid)
+        || (order.side == crate::broker_contract::OrderSide::Sell && stop_price <= quote.ask)
+    {
+        return Err("account-local protective stop is not safely beyond the executable quote");
+    }
+    instrument.validate_price(stop_price)
+        .map_err(|_| "account-local protective stop violates the instrument tick contract")?;
+    Ok((stop_price, risk_budget, expected_distance))
+}
+
 fn aggregate_risk_policy(policy: PortfolioRiskPolicy) -> AggregateRiskPolicy {
     AggregateRiskPolicy {
         max_risk_fraction: policy.max_risk_fraction,
