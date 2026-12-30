@@ -556,6 +556,8 @@ pub(super) async fn observe(
             request.snapshot.event_time_cutoff_ms,
             &request.feeder_measurements,
         ).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+        relationships.observe_provider_feeder_snapshot(&schema, hierarchy_schema, &snapshot)
+            .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
         Some((hierarchy_schema.clone(), hierarchy, snapshot))
     } else if request.feeder_measurements.is_empty() {
         None
