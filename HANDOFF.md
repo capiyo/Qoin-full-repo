@@ -1065,3 +1065,15 @@ Inspect the latest master versions of handlers/mod.rs, provider_feeder_adapter.r
 - No builds, tests, compiler, formatter or CI were run. These are source inspections only; all code remains UNTESTED.
 
 Exact next action: inspect how the shared live state-paced session selects its owner/broker/account and how the resulting market_mechanics_decision authorizes entries/exits. Replace any account execution use of the shared instrument-level adaptive learner with the exact authorized account worker decision and its account-scoped hierarchy checkpoint. Preserve shared provider observations as immutable input only. Ensure session ownership, account identity, risk, idempotency, exits and reconciliation remain fail-closed. Keep the generic shared market diagnostic non-authoritative if it cannot be made account-scoped. Continue directly on master and do not run builds or tests.
+
+
+## Account-scoped live Mechanics decision records — 2026-12-30 — UNTESTED
+
+- Commit `e3f4b8dff9f8ae867509a637aa0c116f366b8ad0` persists each accepted account worker's Adaptive Mechanics decision into `account_live_mechanics_decisions` using a deterministic identity composed of owner UID, broker ID, account ID, instrument ID and event timestamp.
+- Each immutable decision record carries the exact venue, schema fingerprint and account hierarchy workflow ID, plus an explicit `execution_authorized=false` and `orders_authorized=false`. The existing worker checkpoint remains the mutable learning authority; the new collection is an immutable decision/outbox record and cannot be used to train another account.
+- Duplicate event retries use the same record identity and `$setOnInsert`, so they do not rewrite an already persisted decision.
+- No build, compiler, formatter, script, test or CI was run. This code is UNTESTED. No deployment or broker order was performed.
+
+### Exact next implementation action
+
+Trace the live execution coordinator and all consumers of `state_paced_decisions`, `account_live_mechanics_decisions`, and the Live session APIs. Add an owner-authenticated account execution decision resolver that requires the exact owner/broker/account/instrument tuple, active worker lease/fencing generation, matching schema fingerprint and event sequence, durable session ownership, and a persisted account decision with entry/exit lifecycle and risk/reconciliation gates. Replace the generic `live:{venue}:{symbol}` execution session with account-scoped sessions keyed by the full tuple, restoring only exact matching Mongo checkpoints. Shared `adaptive_mechanics_runtime_states` and `adaptive_tick_cache` must be diagnostic-only and must not authorize, veto, or mutate account execution. Preserve reduce-only exits and hard-risk handling on heartbeat loss, idempotent decision/order IDs, provider reconciliation and phone-disconnect continuity. Add multi-account/same-instrument regression coverage and wire the API/scanner/Poke/frontend consumers. Do not run builds, tests, compilers, scripts or CI.
