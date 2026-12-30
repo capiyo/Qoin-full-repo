@@ -1182,3 +1182,17 @@ Inspect and update the order ledger's unique-index creation and every decision/a
 ### Exact next implementation action
 
 Add an account-owned risk plan to each account decision/worker checkpoint: derive quantity, protective stop and risk budget from that exact broker account's fresh balance/equity, instrument contract, quote, configured risk policy and account-local timing calibration. Keep the provider-guaranteed protective-stop gate and aggregate portfolio risk checks; do not borrow shared state-paced size/stop. Ensure scanner decisions use the exact account ID, edge ID and risk plan through dispatch. Then update API and web/mobile consumers to surface account decisions and edge/timing state, and audit every remaining reference to shared state-paced sessions/positions so none can authorize or veto account execution. Add same-owner multi-account order/idempotency/reconciliation tests and restart/lease-loss tests. Do not run builds/tests/scripts/CI.
+
+
+## Scanner and dispatch no longer require shared market decisions — 2026-12-30 — UNTESTED
+
+- `ce94f32afaed1cba9eda6e9c3f0d20d30e643923` changes the scanner to use the account decision record ID as the execution identity and removes the shared state-paced decision lookup. It no longer borrows shared decision direction, size or stop. Until account-owned risk sizing/stop inputs are available, it uses the provider minimum quantity and leaves the stop absent, so the existing provider-protection gate safely blocks new exposure.
+- `57822063c134de5f0a4146d901729b1c005b14cd` plus `d924e7e0df4e16d0ac7b6cf007a02cec100b6b22` remove shared state-paced decision lookup, directional validation, supersession and freshness config from the live dispatch boundary. Entry authorization now requires the exact account decision record ID and edge lifecycle. Reduce-only exits do not need a shared decision record.
+- `43bb39123f2f16536cb8d4ba0f39729fd255f70a` adds typed account decision envelopes to the shared frontend API.
+- `6ab9a372af8a0f05480c5053c892a8b0e2400093` and `58570828731895a8842ad078c0aecba00f162e18` render account-specific Mechanics decisions and eligibility separately in web and mobile Mechanics.
+- `7fa2ac1e4fb5fe02317c0c9b7b460ed22929dd23` attaches the account decision map directly to the streamed Mechanics decision payload so existing clients receive it with the decision snapshot.
+- These changes are UNTESTED; no builds, tests, compilers, formatters, scripts or CI were run.
+
+### Exact next implementation action
+
+Finish account-owned risk planning so scanner entries can pass protective-stop and quantity gates without using shared state-paced size/stop. Build the risk plan from the exact broker account's verified equity/balance, fresh quote, instrument contract, owner/account policy and account-local temporal calibration, persist it with the account decision, and validate it again at dispatch. Then inspect all remaining account execution consumers, especially Live session start/resume, scanner lease lifecycle, account Poke/paper separation, order audit and reconciliation. Add durable account live session checkpoints keyed by owner/broker/account/instrument and ensure phone disconnect/restart continues only those authorized sessions. Add same-owner same-instrument multi-account, idempotency, risk and reconciliation tests. Do not run builds/tests/scripts/CI.
