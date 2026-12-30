@@ -3712,6 +3712,36 @@ mod tests {
     }
 
     #[test]
+    fn close_operation_recovery_requires_exact_opening_account_association() {
+        let operation = doc! {
+            "owner_uid":"owner-1","broker_id":"exness","account_id":"account-a",
+            "position_id":"position-1","instrument_id":"EURUSD","opening_edge_id":"edge-a",
+            "opening_account_mechanics_decision_id":"decision-a",
+            "opening_account_risk_plan_id":"decision-a","opening_schema_fingerprint":"schema-a",
+            "opening_edge_generation":4_i64,"opening_session_generation":7_i64,
+            "opening_worker_fencing_generation":11_i64,"association_fencing_generation":3_i64
+        };
+        let association = doc! {
+            "owner_uid":"owner-1","broker_id":"exness","account_id":"account-a",
+            "provider_position_id":"position-1","instrument_id":"EURUSD","opening_edge_id":"edge-a",
+            "account_mechanics_decision_id":"decision-a",
+            "account_risk_plan_id":"decision-a","schema_fingerprint":"schema-a",
+            "edge_generation":4_i64,"session_generation":7_i64,
+            "worker_fencing_generation":11_i64,"association_fencing_generation":3_i64
+        };
+        assert!(close_operation_matches_opening_association(&operation, &association));
+        let mut other_account = association.clone();
+        other_account.insert("account_id", "account-b");
+        assert!(!close_operation_matches_opening_association(&operation, &other_account));
+        let mut other_schema = association.clone();
+        other_schema.insert("schema_fingerprint", "schema-b");
+        assert!(!close_operation_matches_opening_association(&operation, &other_schema));
+        let mut stale_fence = association.clone();
+        stale_fence.insert("association_fencing_generation", 4_i64);
+        assert!(!close_operation_matches_opening_association(&operation, &stale_fence));
+    }
+
+    #[test]
     fn close_execution_reports_require_complete_ordered_identity_matched_fills() {
         use crate::broker_contract::BrokerExecutionReport;
         let report = |execution_id: &str, time: i64, fill: &str, cumulative: &str| BrokerExecutionReport {
