@@ -2565,16 +2565,18 @@ pub fn evaluate_adaptive_snapshot(
                 .ok_or(AdaptiveMechanicsError::InvalidSnapshot)?;
             let target_index = schema.variables.iter().position(|variable| variable.key == dependency.target_key)
                 .ok_or(AdaptiveMechanicsError::InvalidSnapshot)?;
-            if let Some(previous_source_value) = relationships.last_completed_values[source_index] {
-                let contribution = previous_source_value * dependency.signed_influence * dependency.normalized_weight;
+            if values[target_index].is_some() {
+                if let Some(previous_source_value) = relationships.last_completed_values[source_index] {
+                    let contribution = previous_source_value * dependency.signed_influence * dependency.normalized_weight;
                 if !contribution.is_finite() {
                     return Err(AdaptiveMechanicsError::InvalidSnapshot);
                 }
                 attended[target_index] = (attended[target_index] + contribution).clamp(-3.0, 3.0);
                 cross_variable_contributions[target_index] += contribution;
-                active_cross_variable_dependencies.push(format!(
-                    "{}->{}", dependency.source_key, dependency.target_key,
-                ));
+                    active_cross_variable_dependencies.push(format!(
+                        "{}->{}", dependency.source_key, dependency.target_key,
+                    ));
+                }
             }
         }
     }
