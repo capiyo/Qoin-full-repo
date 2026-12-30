@@ -7638,6 +7638,29 @@ pub(crate) async fn ingest(
                     })));
                 }
             };
+            let account_tick = match adaptive_tick_from_hierarchy(
+                schema, account_hierarchy, snapshot.spread_bps, spread_age_ms,
+            ) {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::error!(workflow=%workflow, %error,
+                        "account Mechanics tick construction failed");
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"account Mechanics tick construction failed",
+                        "event_persisted":false,"decision_generated":false
+                    })));
+                }
+            };
+            if let Err(error) = persist_worker_adaptive_mechanics_tick_decision(
+                &s, worker_key, schema, hierarchy_schema, account_hierarchy, &account_tick,
+            ).await {
+                tracing::error!(workflow=%workflow, %error,
+                    "account Mechanics tick checkpoint failed independently of shared adaptive cache");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"account Mechanics tick checkpoint unavailable",
+                    "event_persisted":false,"decision_generated":false
+                })));
+            }
             let before = match s.instrument_workers.snapshot(worker_key).await {
                 Ok(value) => value,
                 Err(error) => {
