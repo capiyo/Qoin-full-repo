@@ -1408,3 +1408,19 @@ Complete the account-owned open-position lifecycle. Trace every account entry, p
 ### Exact next implementation action
 
 Continue the same account-owned position lifecycle through the final close and reconciliation path. Extend `broker_position_operations` and `live_timing_exit_instructions` to preserve the opening account Mechanics decision, risk-plan, schema, edge and session references when present; reject any association whose owner/broker/account/instrument/provider-position tuple differs from the fresh provider inventory. Verify partial-close retries, remaining quantity, fees, realized P&L and final absence settlement all update only the exact association under its fencing generation. Keep manual and automatic reduce-only closes available after scanner/session stop and worker lease loss. Add account-A/account-B same-symbol/same-provider-position-ID tests that prove closing, restoring, or settling A never changes B. Do not run builds, tests, compilers, formatters, scripts or CI.
+
+
+## Exact account position/exit association continuity — 2026-12-30 — UNTESTED
+
+- `ac6d248dd0cad590a1d38bdfc0fc1cdcc1130fbb` corrects causal event-time validation: the learned edge's last observation may precede the completed account window cutoff, but cannot be after it or stale relative to the decision.
+- `b438619d979ba99bea29ef1aaed6ace621cae729` adds regression coverage for a valid edge observation occurring before the completed-window cutoff.
+- `49bc7637a9317a56045761dfc46d8cb483f39684` raises the composite account decision ID bound to support the full owner/broker/account/instrument key without rejecting valid long account identities.
+- `3bb375e02185e6765f7e39d87c6a3920180a1b38` carries opening account Mechanics decision, risk plan, schema, edge generation, session generation and worker fencing references into the durable broker position-close operation when an exact association is available.
+- `8db28ef2eabda5822fdd45844d028c57657d5dc4` and `d8b4f272794fa9696c11c02a3d2d2a2da7081588` persist and validate those same account references on automatic timing-exit instructions. An instruction whose account decision, risk plan, schema, edge generation, session generation, worker fencing or association fencing differs is quarantined for reconciliation rather than dispatched.
+- `c665299b1b3a18bfa139168e6cb2e095324e52dd` and `18730216dfeac8b34c12879f9769af987d9b81cb` add a direct same-instrument/two-account exit-association isolation regression.
+- `3dbb228de95cc0034c2c89772550f26f6a7e4249` ensures optional timing-association storage failure or mismatch does not block a manual reduce-only close when the exact authenticated provider position has already been verified.
+- All work remains **UNTESTED**. No build, compiler, formatter, test, script or CI was run. No deployment or real broker order was performed.
+
+### Exact next implementation action
+
+Continue through provider execution reports and settlement reconciliation. Verify that partial close fills, remaining position quantity, commissions/fees, realized P&L, provider position absence and timing association closure all carry and compare the same owner/broker/account/instrument/provider-position identity plus opening decision/risk-plan/schema/edge references. Reconcile operation IDs and idempotency keys across retries and backend restarts; never mark a close settled from position absence alone. Add ignored Mongo integration tests for two accounts holding the same symbol and even the same provider position ID, partial-close/remaining-quantity transitions, fee/P&L accounting, restart recovery, stale association fencing, and automatic/manual close concurrency. Do not run builds, tests, compilers, formatters, scripts or CI.
