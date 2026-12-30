@@ -457,6 +457,7 @@ pub struct AdaptiveFeederRegistryEntry {
     pub normalization_scale: f64,
     pub normalization_polarity: f64,
     pub update_path: String,
+    pub learning_observations: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -553,6 +554,7 @@ impl AdaptiveRelationshipState {
                     normalization_scale: 1.0,
                     normalization_polarity: 1.0,
                     update_path: "provider_observation".into(),
+                    learning_observations: 0,
                 }],
                 aggregation_rule: "normalized_weighted_mean".into(),
                 cross_variable_dependencies: Vec::new(),
@@ -1486,7 +1488,8 @@ impl AdaptiveRelationshipState {
             || state.schema_fingerprint != schema.schema_fingerprint
             || state.variable_keys != keys
             || !registry_matches_schema(&state.variable_registry, schema)
-            || state.variable_registry.iter().any(|entry| entry.learning_observations > state.observations)
+            || state.variable_registry.iter().any(|entry| entry.learning_observations > state.observations
+                || entry.feeders.iter().any(|feeder| feeder.learning_observations > state.observations))
             || state.directional_weights.len() != n
             || state.directional_weight_observations.len() != n
             || state.directional_weights.iter().any(|weight| !weight.is_finite() || weight.abs() > 1.0)
