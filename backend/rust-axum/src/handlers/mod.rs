@@ -3007,6 +3007,8 @@ async fn register_confirmed_live_position_timing(
     let worker_lease_owner = submission.worker_lease_owner.as_deref().unwrap_or_default().trim();
     let worker_fencing_generation = submission.worker_fencing_generation.unwrap_or_default();
     let session_generation = submission.live_session_generation.unwrap_or_default();
+    let persisted_risk_plan = approval.get_document("account_risk_plan")
+        .map_err(|_| "account risk approval is missing its persisted account-local plan".to_owned())?;
     let pattern_key = approval.get_str("adaptive_pattern_key").unwrap_or_default().trim();
     let edge_id = approval.get_str("adaptive_edge_id").unwrap_or_default().trim();
     let model_version = approval.get_str("adaptive_model_version").unwrap_or_default().trim();
@@ -3018,6 +3020,14 @@ async fn register_confirmed_live_position_timing(
     if account_decision_id.is_empty()
         || account_decision_id != submission.account_mechanics_decision_id
         || account_risk_plan_id != account_decision_id
+        || persisted_risk_plan.get_str("owner_uid").ok() != Some(owner_uid)
+        || persisted_risk_plan.get_str("broker_id").ok() != Some(receipt.broker_id.as_str())
+        || persisted_risk_plan.get_str("account_id").ok() != Some(receipt.account_id.as_str())
+        || persisted_risk_plan.get_str("instrument_id").ok() != Some(submission.order.instrument_id.as_str())
+        || persisted_risk_plan.get_str("account_mechanics_decision_id").ok() != Some(account_decision_id)
+        || persisted_risk_plan.get_str("schema_fingerprint").ok() != Some(schema_fingerprint)
+        || persisted_risk_plan.get_str("edge_id").ok() != Some(edge_id)
+        || persisted_risk_plan.get_i64("edge_generation").ok() != Some(edge_generation)
         || edge_id.is_empty()
         || submission.account_edge_id.as_deref() != Some(edge_id)
         || edge_generation <= 0
