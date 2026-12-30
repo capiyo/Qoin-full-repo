@@ -2452,6 +2452,7 @@ fn decision_execution_attempt_view(attempt: &Document) -> serde_json::Value {
         "adaptive_edge_id": string("adaptive_edge_id"),
         "adaptive_edge_generation": timestamp("adaptive_edge_generation"),
         "adaptive_edge_direction": string("adaptive_edge_direction"),
+        "account_risk_plan_id": string("account_risk_plan_id"),
         "status": string("status"),
         "skip_reason": string("skip_reason"),
         "client_order_id": string("client_order_id"),
