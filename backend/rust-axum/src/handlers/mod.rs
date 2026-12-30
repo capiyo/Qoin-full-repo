@@ -3203,6 +3203,49 @@ pub(crate) async fn restore_active_live_position_timing_associations(state: &App
             || instrument.is_empty() || pattern.is_empty() || edge.is_empty()
             || model != crate::adaptive_mechanics::ADAPTIVE_MECHANICS_MODEL_VERSION
         { continue; }
+        // New associations are recoverable only when their exact account
+        // Mechanics decision and account risk plan still exist with matching
+        // owner/broker/account/instrument/edge/schema identity. Legacy records
+        // retain their existing provider-position identity checks below.
+        let account_decision_id = document.get_str("account_mechanics_decision_id").unwrap_or_default();
+        if !account_decision_id.is_empty() {
+            let risk_plan_id = document.get_str("account_risk_plan_id").unwrap_or_default();
+            let schema_fingerprint = document.get_str("schema_fingerprint").unwrap_or_default();
+            let edge_generation = document.get_i64("edge_generation").unwrap_or_default();
+            if risk_plan_id != account_decision_id || schema_fingerprint.is_empty() || edge_generation <= 0 {
+                continue;
+            }
+            let account_decisions = state.database.collection::<Document>("account_live_mechanics_decisions");
+            let account_decision = account_decisions.find_one(doc! {
+                "_id": account_decision_id,
+                "owner_uid": &owner,
+                "broker_id": &broker,
+                "account_id": &account,
+                "instrument_id": &instrument,
+                "schema_fingerprint": schema_fingerprint,
+                "edge_execution_eligible": true,
+                "edge_lifecycle.edge_id": &edge,
+                "edge_lifecycle.generation": edge_generation,
+            }, None).await;
+            if !matches!(account_decision, Ok(Some(_))) {
+                continue;
+            }
+            let risk_plans = state.database.collection::<Document>("account_live_execution_risk_plans");
+            let risk_plan = risk_plans.find_one(doc! {
+                "_id": risk_plan_id,
+                "owner_uid": &owner,
+                "broker_id": &broker,
+                "account_id": &account,
+                "instrument_id": &instrument,
+                "account_mechanics_decision_id": account_decision_id,
+                "schema_fingerprint": schema_fingerprint,
+                "edge_id": &edge,
+                "edge_generation": edge_generation,
+            }, None).await;
+            if !matches!(risk_plan, Ok(Some(_))) {
+                continue;
+            }
+        }
         let registered = match state.broker_registry.resolve(&broker) { Ok(value) => value, Err(_) => continue };
         let adapter = match registered.account_scoped_adapter(&owner,&account,&state.database).await {
             Ok(Some(value)) => value, Ok(None) => registered, Err(_) => continue,
