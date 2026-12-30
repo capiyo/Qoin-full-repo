@@ -147,6 +147,11 @@ pub struct MainstreamVectorValue {
     pub key: String,
     pub normalized_value: Option<f64>,
     pub directional_value: Option<f64>,
+    /// Mainstream value before cross-mainstream links; used for unbiased link training.
+    #[serde(default)]
+    pub base_normalized_value: Option<f64>,
+    #[serde(default)]
+    pub base_directional_value: Option<f64>,
     pub coverage: f64,
     pub feeder_keys: Vec<String>,
     #[serde(default)]
@@ -427,6 +432,8 @@ impl HierarchicalVectorLearner {
                     key: m.key.clone(),
                     normalized_value: value,
                     directional_value: value.map(|normalized| 2.0 * normalized - 1.0),
+                    base_normalized_value: value,
+                    base_directional_value: value.map(|normalized| 2.0 * normalized - 1.0),
                     coverage: direct.map(|measurement| measurement.quality).unwrap_or(0.0),
                     feeder_keys: Vec::new(),
                     direct_source: direct.map(|measurement| measurement.source.clone()),
@@ -484,6 +491,7 @@ impl HierarchicalVectorLearner {
             let value = if weight_sum > EPSILON { Some((weighted/weight_sum).clamp(0.0,1.0)) } else { None };
             mainstreams.push(MainstreamVectorValue { key:m.key.clone(), normalized_value:value,
                 directional_value:value.map(|v|2.0*v-1.0),
+                base_normalized_value:value, base_directional_value:value.map(|v|2.0*v-1.0),
                 coverage: if total_influence > EPSILON {
                     (available_influence / total_influence).clamp(0.0,1.0)
                 } else { 0.0 },
