@@ -11,6 +11,7 @@ use sha2::Digest;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_ADAPTIVE_VARIABLES: usize = 128;
+pub const ADAPTIVE_VARIABLE_REGISTRY_VERSION: u32 = 1;
 pub const ADAPTIVE_WINDOW_DURATION_MS: i64 = 5 * 60 * 1_000;
 pub const ADAPTIVE_MECHANICS_MODEL_VERSION: &str = "qoin-adaptive-temporal-v1";
 
@@ -485,6 +486,9 @@ pub struct AdaptiveRelationshipState {
     pub venue_id: String,
     pub schema_fingerprint: String,
     pub variable_keys: Vec<String>,
+    /// Explicit migration version for the persisted variable registry.
+    #[serde(default)]
+    pub variable_registry_version: u32,
     /// Versioned, persisted registry aligned to variable_keys.
     #[serde(default)]
     pub variable_registry: Vec<AdaptiveVariableRegistryEntry>,
@@ -561,6 +565,7 @@ impl AdaptiveRelationshipState {
             venue_id: schema.venue_id.clone(),
             schema_fingerprint: schema.schema_fingerprint.clone(),
             variable_keys: schema.variables.iter().map(|item| item.key.clone()).collect(),
+            variable_registry_version: ADAPTIVE_VARIABLE_REGISTRY_VERSION,
             variable_registry,
             observations: 0,
             directional_weights: schema.variables.iter().map(|item| item.prior_directional_weight).collect(),
@@ -1319,8 +1324,8 @@ impl AdaptiveRelationshipState {
             state.venue_id = schema.venue_id.clone();
         }
         let n = schema.variables.len();
-        if state.variable_registry.is_empty() {
-            // Explicit deterministic v1 migration: rebuild registry metadata from
+        if state.variable_registry.is_empty() && state.variable_registry_version == 0 {
+            // Explicit deterministic v0 -> v1 migration: rebuild registry metadata from
             // the canonical schema and preserve the legacy directional coefficients.
             let mut migrated = Self::new(schema)
                 .map_err(|error| format!("adaptive registry migration failed: {error}"))?;
@@ -1330,6 +1335,7 @@ impl AdaptiveRelationshipState {
                 }
             }
             migrated.observations = state.observations;
+            migrated.variable_registry_version = ADAPTIVE_VARIABLE_REGISTRY_VERSION;
             migrated.directional_weights = state.directional_weights.clone();
             migrated.directional_weight_observations = state.directional_weight_observations.clone();
             migrated.directional_outcomes_matured = state.directional_outcomes_matured;
@@ -1386,7 +1392,8 @@ impl AdaptiveRelationshipState {
                 !name.trim().is_empty()
                     && *timely <= calibration.scale_completed_outcomes.get(name).copied().unwrap_or(0)
             });
-        if state.instrument_id != schema.instrument_id
+        if state.variable_registry_version != ADAPTIVE_VARIABLE_REGISTRY_VERSION
+            || state.instrument_id != schema.instrument_id
             || state.venue_id != schema.venue_id
             || state.schema_fingerprint != schema.schema_fingerprint
             || state.variable_keys != keys
