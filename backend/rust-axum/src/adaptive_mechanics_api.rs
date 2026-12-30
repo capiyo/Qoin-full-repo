@@ -580,6 +580,8 @@ pub(super) async fn observe(
                 signed_outcome,
             ).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
         }
+        relationships.sync_provider_feeder_learning_state(&schema, hierarchy_schema, learner)
+            .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
     }
 
     // Feed the same hierarchy snapshot into the existing adaptive decision learner.
