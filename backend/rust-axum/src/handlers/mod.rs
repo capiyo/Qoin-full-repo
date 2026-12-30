@@ -8018,7 +8018,14 @@ pub(crate) async fn ingest(
                                                                     "retryable":true
                                                                 })));
                                                             }
-                                                            let target = (net_bps / 20.0).tanh();
+                                                            let direction = match sample.decision_action.as_str() {
+                                                                "buy" => 1.0,
+                                                                "sell" => -1.0,
+                                                                _ => 0.0,
+                                                            };
+                                                            let gross_directional_bps = gross_bps * direction;
+                                                            let net_directional_bps = gross_directional_bps - sample.round_trip_cost_bps;
+                                                            let target = (net_directional_bps / 20.0).tanh();
                                                             let status = if sample.edge_id.is_some() { "matured" } else { "matured_legacy_unlinked" };
                                                             let price_source = if event.price.is_some() { "canonical_market_event" } else { "bounded_snapshot_fallback" };
                                                             let outcome = doc! {
@@ -8039,8 +8046,11 @@ pub(crate) async fn ingest(
                                                                 "reference_price": sample.reference_price,
                                                                 "forward_price": label_price,
                                                                 "gross_forward_return_bps": gross_bps,
+                                                                "gross_directional_return_bps": gross_directional_bps,
                                                                 "round_trip_cost_bps": sample.round_trip_cost_bps,
                                                                 "net_forward_return_bps": net_bps,
+                                                                "net_directional_return_bps": net_directional_bps,
+                                                                "direction": direction as i32,
                                                                 "learning_target": target,
                                                                 "feature_values": mongodb::bson::to_bson(&sample.feature_values).unwrap_or(mongodb::bson::Bson::Null),
                                                                 "feature_qualities": mongodb::bson::to_bson(&sample.feature_qualities).unwrap_or(mongodb::bson::Bson::Null),
