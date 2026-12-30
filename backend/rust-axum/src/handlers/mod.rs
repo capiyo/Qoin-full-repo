@@ -8560,7 +8560,7 @@ pub(crate) async fn ingest(
                                                                     })));
                                                                 }
                                                             };
-                                                            let Some(checkpoint) = worker_snapshot.state.adaptive_mechanics else {
+                                                            let Some(checkpoint) = worker_snapshot.state.adaptive_mechanics.clone() else {
                                                                 return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
                                                                     "error":"account Mechanics worker checkpoint disappeared",
                                                                     "event_persisted":false,"decision_generated":false
@@ -8582,6 +8582,107 @@ pub(crate) async fn ingest(
                                                                 "persisted": true,
                                                                 "persisted_in_same_account_checkpoint": true
                                                             });
+
+                                                            // Only the exact account learner may create a timing
+                                                            // prediction for its own completed activity bar.
+                                                            if let Some(edge) = checkpoint.edge_lifecycle.as_ref()
+                                                                .filter(|edge| edge.execution_eligible(adaptive_snapshot.event_time_cutoff_ms))
+                                                            {
+                                                                let direction = match account_decision.action.as_str() {
+                                                                    "buy" => Some(1_i8),
+                                                                    "sell" => Some(-1_i8),
+                                                                    _ => None,
+                                                                };
+                                                                if let Some(direction) = direction {
+                                                                    if let (Some(calibration), Some((_, completed_bar))) = (
+                                                                        checkpoint.relationship_state.timing_calibration_for_direction(direction),
+                                                                        completed_worker_keys.iter().find(|(key, bar)|
+                                                                            key == worker_key && bar.closed_at_ms == event.ts_ms),
+                                                                    ) {
+                                                                        let sample = checkpoint.relationship_state.pending_directional_outcomes
+                                                                            .iter().rev().find(|sample|
+                                                                                sample.decision_ts_ms == adaptive_snapshot.event_time_cutoff_ms
+                                                                                    && sample.edge_id.as_deref() == Some(edge.edge_id.as_str())
+                                                                                    && sample.decision_action == account_decision.action
+                                                                            );
+                                                                        if let Some(sample) = sample {
+                                                                            let timing = worker_snapshot.state.adaptive_timing.as_ref();
+                                                                            let worker_close_price = timing.and_then(|state| state.last_bar_close_price)
+                                                                                .filter(|price| price.is_finite() && *price > 0.0);
+                                                                            let spread_bps = account_snapshot.spread_bps
+                                                                                .filter(|spread| spread.is_finite() && *spread >= 0.0);
+                                                                            if let (Some(timing), Some(worker_close_price), Some(spread_bps)) =
+                                                                                (timing, worker_close_price, spread_bps)
+                                                                            {
+                                                                                let reference_deviation_bps =
+                                                                                    (sample.reference_price - worker_close_price).abs()
+                                                                                        / worker_close_price * 10_000.0;
+                                                                                if timing.last_bar_sequence > 0
+                                                                                    && timing.last_bar_sequence == completed_bar.bar_sequence
+                                                                                    && timing.last_bar_closed_at_ms == completed_bar.closed_at_ms
+                                                                                    && completed_bar.closed_at_ms == event.ts_ms
+                                                                                    && sample.round_trip_cost_bps.is_finite()
+                                                                                    && sample.round_trip_cost_bps >= 0.0
+                                                                                    && (sample.round_trip_cost_bps - spread_bps).abs() <= 0.1
+                                                                                    && reference_deviation_bps <= spread_bps.max(0.1) + 0.1
+                                                                                {
+                                                                                    let provider_commission_bps =
+                                                                                        cached_round_trip_commission_bps(
+                                                                                            &s, worker_key, sample.reference_price, event.ts_ms,
+                                                                                        ).await;
+                                                                                    let direction_label = if direction > 0 { "BUY" } else { "SELL" };
+                                                                                    let historical_slippage_bps =
+                                                                                        cached_historical_slippage_bps(
+                                                                                            &s, worker_key, direction_label, event.ts_ms,
+                                                                                        ).await;
+                                                                                    let slippage_cost_bps = historical_slippage_bps.unwrap_or(0.0);
+                                                                                    let transaction_cost_verified =
+                                                                                        provider_commission_bps.is_some()
+                                                                                            && historical_slippage_bps.is_some();
+                                                                                    let total_estimated_cost_bps =
+                                                                                        sample.round_trip_cost_bps
+                                                                                            + provider_commission_bps.unwrap_or(0.0)
+                                                                                            + slippage_cost_bps;
+                                                                                    if total_estimated_cost_bps.is_finite()
+                                                                                        && total_estimated_cost_bps >= 0.0
+                                                                                    {
+                                                                                        let draft = crate::adaptive_timing::TimingPredictionDraft {
+                                                                                            schema_version: 4,
+                                                                                            prediction_id: format!(
+                                                                                                "{}:{}:{}",
+                                                                                                edge.model_version, edge.edge_id, sample.decision_id,
+                                                                                            ),
+                                                                                            edge_id: edge.edge_id.clone(),
+                                                                                            pattern_key: edge.relationship_fingerprint.clone(),
+                                                                                            relationship_fingerprint: edge.relationship_fingerprint.clone(),
+                                                                                            model_version: edge.model_version.clone(),
+                                                                                            mechanics_score: account_decision.score,
+                                                                                            decision_bar: completed_bar.bar_sequence,
+                                                                                            decision_ts_ms: sample.decision_ts_ms,
+                                                                                            label_due_at_ms: sample.label_due_at_ms,
+                                                                                            reference_price: sample.reference_price,
+                                                                                            direction,
+                                                                                            baseline_direction: 0,
+                                                                                            expected_move_bps: calibration.expected_move_bps,
+                                                                                            transaction_cost_bps: total_estimated_cost_bps,
+                                                                                            transaction_cost_verified,
+                                                                                            pass_id: calibration.validation_pass_id,
+                                                                                            independence_key: sample.decision_id.clone(),
+                                                                                        };
+                                                                                        if let Err(error) = s.instrument_workers
+                                                                                            .persist_timing_prediction_draft(worker_key, draft).await
+                                                                                        {
+                                                                                            tracing::warn!(workflow=%workflow, %error,
+                                                                                                edge_id=%edge.edge_id,
+                                                                                                "account-local Mechanics timing outbox write failed; entry remains fail-closed");
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
                                                             account_adaptive_decisions.insert(workflow.clone(), payload);
                                                         }
                                                         Err(error) => {
