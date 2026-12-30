@@ -7896,7 +7896,14 @@ pub(crate) async fn ingest(
                             }
                         }
                     }
-                    if account_decision.evidence_readiness.ready {
+                    let current_edge_sample_staged = checkpoint.relationship_state.pending_directional_outcomes
+                        .iter().any(|sample|
+                            sample.decision_ts_ms == account_snapshot.event_time_cutoff_ms
+                                && sample.edge_id.as_deref() == checkpoint.edge_lifecycle.as_ref()
+                                    .map(|edge| edge.edge_id.as_str())
+                                && sample.decision_action == account_decision.action
+                        );
+                    if account_decision.evidence_readiness.ready && current_edge_sample_staged {
                         if let Some(edge) = checkpoint.edge_lifecycle.as_ref()
                             .filter(|edge| edge.execution_eligible(account_snapshot.event_time_cutoff_ms))
                         {
