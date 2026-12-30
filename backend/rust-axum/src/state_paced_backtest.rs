@@ -1218,6 +1218,7 @@ fn decision_from_boundary(
                     let hierarchy = hierarchy_learner.observe(
                         hierarchy_schema, event.ts_ms, &measurements,
                     )?;
+                    relationships.observe_provider_feeder_snapshot(schema, hierarchy_schema, &hierarchy)?;
                     snapshot.variables = hierarchy.mainstreams.iter().map(|mainstream| {
                         let source_time = hierarchy.feeders.iter()
                             .filter(|feeder| feeder.mainstream_key == mainstream.key
