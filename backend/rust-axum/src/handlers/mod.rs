@@ -8631,11 +8631,9 @@ pub(crate) async fn ingest(
                                                                         event.ts_ms, &edge_state.edge_id,
                                                                     ).await {
                                                                         Ok(queued) if queued > 0 => {
-                                                                            if let Some(payload) = market_mechanics_decision.as_mut() {
-                                                                                payload["hierarchy_outcome_queued_workflows"] = serde_json::json!(queued);
-                                                                            }
-                                                                        }
-                                                                        
+                                                                             if let Some(payload) = market_mechanics_decision.as_mut() {
+                                                                                 payload["hierarchy_outcome_queued_workflows"] = serde_json::json!(queued);
+                                                                             }
                                                                              // Queue this exact edge into each eligible account workflow.
                                                                              // Mutable hierarchy state remains isolated under its account.
                                                                              for (workflow, _) in &live_account_workflows {
@@ -8671,6 +8669,7 @@ pub(crate) async fn ingest(
                                                                                      }
                                                                                  }
                                                                              }
+                                                                         }
                                                                          Ok(_) => {
                                                                             tracing::warn!(instrument_id=%definition.instrument_id, edge_id=%edge_state.edge_id,
                                                                                 "eligible edge has no provider hierarchy checkpoint to supervise");
