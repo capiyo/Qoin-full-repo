@@ -1482,3 +1482,17 @@ Review the latest code and continue by binding all close-operation reads to the 
 ### Exact next implementation action
 
 Complete the final reconciliation pass. Confirm settlement replay after partial fill-ledger append and before summary append remains exact and idempotent; compare every existing fill row's account/position/opening identity before accepting replay. Ensure partial close quantity, remaining provider inventory and settlement remaining_quantity agree, and update only the matching association under its fencing generation. Verify automatic timing-exit instructions preserve the same association identity through accepted, uncertain, partially filled, settled and closed states. Add explicit test coverage for two accounts with the same instrument, provider position ID and execution ID, plus partial close and delayed fee/FX settlement. Do not run builds, tests, compilers, formatters, scripts or CI.
+
+
+## Final close reconciliation identity and account-currency accounting — 2026-12-30 — UNTESTED
+
+- `6c008ffb33a97e489e28ecd0286163ae4e7a72cd` validates the stored close receipt's broker/account/client-idempotency/broker-order identity before provider status lookup.
+- `933cddbc587982f91acb7170ec62ce53770e4038` validates the pre-close provider position, instrument contract and receipt identity before using close execution reports.
+- `9dbbce10ec4d5e732a92e6ed67ddb09fa545151f` and `8c7fe8b410dfdc4cb9e28e8190592c818d805901` bind close-operation recovery to the exact opening timing association and test same-symbol cross-account rejection. `ee2562fe9ff11f2503fa48c35ac43c9a23c680a8` and `173c40ea9901898a9e536079773e855c2e0c05b1` also bind opening pattern/model identity to close and automatic timing-exit instructions.
+- `2b9e665489a7dcbafc6f26269f5764384fc7c68d` requires a verified live account mapping during close reconciliation.
+- `46121dab3cff4de91cf2bd9a6e8c75197b33055f` converts opening and closing prices to account currency before realized P&L calculation; `ca6f9294c850da65ae069c52a6ec1778c495b9c0` covers quote-currency fee conversion; `1521f813cf5aa2290554dbb66d1e29e2159308b0` passes the stored quote-to-account conversion into settlement; `b8a5a245e81b4beff849a9f6606ece7dcf28eabd` covers invalid-rate rejection.
+- No builds, tests, compilers, formatters, scripts or CI were run. All work is **UNTESTED**. No deployment or real broker order was performed.
+
+### Exact next implementation action
+
+Finish partial-close terminal accounting. Determine the normalized provider terminal-state contract for accepted, pending, partially filled, cancelled, expired, rejected and fully filled close orders; only settle a partial fill after the provider confirms no further fills can arrive and the fresh exact-account inventory quantity equals pre-close quantity minus verified fills. Persist each partial fill/fee/P&L idempotently without marking the position association closed; keep remaining quantity under the same opening decision and association fencing. Reconcile late fills and retries without changing previously journaled execution economics. Add tests for partial fill followed by cancellation, delayed terminal confirmation, late fill after retry, same execution ID across accounts, mixed fee currencies, and same provider position ID across accounts. Do not run builds, tests, compilers, formatters, scripts or CI.
