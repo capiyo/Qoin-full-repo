@@ -3,7 +3,7 @@
 //! Values are read only from the accepted, canonical SymbolState produced by
 //! the provider event reducer. A missing field stays unavailable; no feeder is
 //! synthesized from a mainstream variable or from a neutral default.
-use crate::{adaptive_vector_hierarchy::{FeederDefinition, FeederMeasurement, HierarchicalVectorLearner, HierarchicalVectorSchema, Normalization, MainstreamDefinition}, models::{MarketEvent, SymbolState}};
+use crate::{adaptive_vector_hierarchy::{FeederDefinition, FeederMeasurement, FeederStatus, HierarchicalVectorLearner, HierarchicalVectorSchema, Normalization, MainstreamDefinition}, models::{MarketEvent, SymbolState}};
 use mongodb::{bson::{doc, Document}, Collection};
 
 #[derive(Clone, Copy)]
@@ -12,6 +12,7 @@ struct SourceValue {
     observed_at_ms: Option<i64>,
     quality: f64,
     max_age_ms: i64,
+    status: FeederStatus,
 }
 
 fn source_value(source: &str, state: &SymbolState) -> Option<SourceValue> {
@@ -77,11 +78,22 @@ fn source_value(source: &str, state: &SymbolState) -> Option<SourceValue> {
         source if source.starts_with("unavailable:") => (None, None, 0),
         _ => return None,
     };
+    let status = if source.starts_with("unavailable:") {
+        FeederStatus::Unsupported
+    } else {
+        match value {
+            Some(raw) if !raw.is_finite() => FeederStatus::Invalid,
+            Some(_) if timestamp.is_none() => FeederStatus::Invalid,
+            Some(_) => FeederStatus::Available,
+            None => FeederStatus::Missing,
+        }
+    };
     Some(SourceValue {
         value: value.filter(|v| v.is_finite()),
         observed_at_ms: timestamp,
         quality: if value.is_some() { state.state_quality.clamp(0.0, 1.0) } else { 0.0 },
         max_age_ms,
+        status,
     })
 }
 
@@ -411,16 +423,28 @@ pub(crate) fn measurements_from_provider_state(
         for feeder in &mainstream.feeders {
             let source = source_value(&feeder.source, state)
                 .ok_or_else(|| format!("unsupported provider feeder source contract: {}", feeder.source))?;
-            let observed_at_ms = source.observed_at_ms.unwrap_or(0);
+            let observed_at_ms = source.observed_at_ms.unwrap_or(event.ts_ms);
             let age_ms = event.ts_ms.saturating_sub(observed_at_ms);
-            let causal = observed_at_ms > 0 && observed_at_ms <= event.ts_ms && age_ms <= source.max_age_ms;
+            let status = match source.status {
+                FeederStatus::Unsupported => FeederStatus::Unsupported,
+                FeederStatus::Invalid => FeederStatus::Invalid,
+                FeederStatus::Available if observed_at_ms > event.ts_ms => FeederStatus::Invalid,
+                FeederStatus::Available if age_ms > source.max_age_ms => FeederStatus::Stale,
+                FeederStatus::Available => FeederStatus::Available,
+                FeederStatus::Missing if source.observed_at_ms.is_some()
+                    && age_ms > source.max_age_ms => FeederStatus::Stale,
+                FeederStatus::Missing => FeederStatus::Missing,
+                FeederStatus::Stale => FeederStatus::Stale,
+            };
+            let available = status == FeederStatus::Available;
             result.push(FeederMeasurement {
                 key: feeder.key.clone(),
-                raw_value: if causal { source.value } else { None },
-                quality: if causal { source.quality * (1.0 - age_ms as f64 / source.max_age_ms.max(1) as f64).clamp(0.05, 1.0) } else { 0.0 },
+                raw_value: if available { source.value } else { None },
+                quality: if available { source.quality * (1.0 - age_ms as f64 / source.max_age_ms.max(1) as f64).clamp(0.05, 1.0) } else { 0.0 },
                 source: feeder.source.clone(),
-                event_time_ms: if causal { observed_at_ms } else { event.ts_ms },
+                event_time_ms: if status == FeederStatus::Stale { observed_at_ms } else { event.ts_ms },
                 available_at_ms: event.ts_ms,
+                status,
             });
         }
     }
