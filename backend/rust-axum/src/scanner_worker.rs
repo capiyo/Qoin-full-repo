@@ -847,44 +847,14 @@ async fn dispatch_state_paced_decisions_for_owner(
     if !live_session_authorized(live_control.as_ref()) { return; }
     let now_ms = chrono::Utc::now().timestamp_millis();
     let current_cutoff_ms = now_ms.saturating_sub(300_000);
-    let decisions_collection = state.state_paced_decisions.clone();
-    // State-paced decisions are shared immutable market-engine records.
-    // Account ownership belongs to each execution_attempt, not the decision.
-    // This lets every owner evaluate the exact same decision_id/vector.
-    let cursor = match decisions_collection.find(doc! {
-        "decision": { "$in": ["BUY", "SELL", "CLOSE"] },
-        "strategy_key": "qoin-vector-baseline",
-        "model_version": crate::state_paced::DEFAULT_MODEL_VERSION,
-        "window_end_ms": { "$gte": current_cutoff_ms, "$lte": now_ms + 5_000_i64 }
-    }, Some(FindOptions::builder()
-        .sort(doc! { "window_end_ms": -1 })
-        .limit(50)
-        .build())).await {
-        Ok(cursor) => cursor,
-        Err(error) => {
-            tracing::warn!(error=%error, owner_uid=%owner_uid, "state-paced scanner decision query failed");
-            return;
-        }
-    };
-    let decisions: Vec<Document> = match cursor.try_collect().await {
-        Ok(values) => values,
-        Err(error) => {
-            tracing::warn!(error=%error, owner_uid=%owner_uid, "state-paced scanner decision cursor failed");
-            return;
-        }
-    };
-    if decisions.is_empty() {
-        return;
-    }
     if owner_accounts.is_empty() {
-        for decision in &decisions {
-            if let Ok(decision_id) = decision.get_str("decision_id") {
-                record_scanner_opportunity_status(state, controls, owner_uid, decision_id,
-                    "skipped_no_account", "no active, selected, owner-mapped live broker account").await;
-            }
-        }
         return;
     }
+
+    // Live scanner direction and edge eligibility come only from the exact
+    // account worker's completed-window decision. Shared state-paced records
+    // are fetched later solely as market-window provenance for dispatch.
+    let account_decisions_collection = state.database.collection::<Document>("account_live_mechanics_decisions");
 
     // Accounts are processed serially: concurrency is bounded at one in-flight
     // dispatch per account, and a lease check fences every decision attempt.
@@ -895,36 +865,84 @@ async fn dispatch_state_paced_decisions_for_owner(
             continue;
         }
         let descriptor = crate::providers::descriptor(&broker_id);
-        for decision in &decisions {
+        let account_cursor = match account_decisions_collection.find(
+            doc! {
+                "owner_uid": owner_uid,
+                "broker_id": &broker_id,
+                "account_id": &account_id,
+                "decision_source": "completed_window",
+                "edge_execution_eligible": true,
+                "event_time_ms": { "$gte": current_cutoff_ms, "$lte": now_ms + 5_000_i64 },
+            },
+            Some(FindOptions::builder().sort(doc! { "event_time_ms": -1_i32 }).limit(50).build()),
+        ).await {
+            Ok(cursor) => cursor,
+            Err(error) => {
+                tracing::warn!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id,
+                    account_id=%account_id, "account-scoped scanner Mechanics decision query failed");
+                continue;
+            }
+        };
+        let account_decisions: Vec<Document> = match account_cursor.try_collect().await {
+            Ok(values) => values,
+            Err(error) => {
+                tracing::warn!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id,
+                    account_id=%account_id, "account-scoped scanner Mechanics decision cursor failed");
+                continue;
+            }
+        };
+        for account_record in &account_decisions {
             let lease_owned = scanner_lease_is_owned(
                 controls, owner_uid, generation, worker_id, chrono::Utc::now().timestamp_millis()
             ).await.unwrap_or(false);
             if !lease_owned {
                 tracing::warn!(owner_uid=%owner_uid, generation, "scanner lease lost; state-paced dispatch loop halted");
-                for pending in &decisions {
-                    if let Ok(pending_id) = pending.get_str("decision_id") {
+                for pending in &account_decisions {
+                    if let Ok(pending_id) = pending.get_str("_id") {
                         record_scanner_opportunity_status(state, controls, owner_uid, pending_id,
                             "skipped_lease_lost", "scanner lease lost or generation changed before submit").await;
                     }
                 }
                 return;
             }
-            let decision_id = match decision.get_str("decision_id") {
+            let account_mechanics_decision_id = match account_record.get_str("_id") {
                 Ok(value) if !value.trim().is_empty() => value.trim().to_owned(),
                 _ => continue,
             };
-            let decision_side = decision.get_str("decision").unwrap_or_default();
-            if !scanner_decision_is_supported(decision_side) { continue; }
-            let signal_side = match decision_side {
+            let account_mechanics = match account_record.get_document("decision") {
+                Ok(value) => value,
+                Err(_) => continue,
+            };
+            let decision_side = account_mechanics.get_str("action").unwrap_or_default().to_ascii_uppercase();
+            if !matches!(decision_side.as_str(), "BUY" | "SELL") { continue; }
+            let signal_side = match decision_side.as_str() {
                 "BUY" => Some(crate::broker_contract::OrderSide::Buy),
                 "SELL" => Some(crate::broker_contract::OrderSide::Sell),
-                "CLOSE" => None,
                 _ => continue,
             };
-            let raw_symbol = decision.get_str("symbol")
-                .or_else(|_| decision.get_str("instrument_id"))
-                .unwrap_or_default();
+            let raw_symbol = account_record.get_str("instrument_id").unwrap_or_default();
             let instrument_id = crate::live_execution::canonical_symbol(raw_symbol);
+            let decision_id = match state.state_paced_decisions.find_one(
+                doc! {
+                    "symbol": raw_symbol,
+                    "venue": &broker_id,
+                    "strategy_key": "qoin-vector-baseline",
+                    "window_end_ms": { "$gte": account_record.get_i64("event_time_ms").unwrap_or_default(),
+                        "$lte": now_ms + 5_000_i64 },
+                },
+                Some(FindOneOptions::builder().sort(doc! { "window_end_ms": -1_i32 }).build()),
+            ).await {
+                Ok(Some(market_decision)) => market_decision.get_str("decision_id")
+                    .unwrap_or_default().to_owned(),
+                Ok(None) => continue,
+                Err(error) => {
+                    tracing::warn!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id,
+                        account_id=%account_id, instrument=%instrument_id,
+                        "shared market provenance lookup failed; account entry remains blocked");
+                    continue;
+                }
+            };
+            if decision_id.is_empty() { continue; }
             if instrument_id.is_empty()
                 || !scanner_instrument_matches_scope(
                     instrument_scope, selected_instruments, raw_symbol, &instrument_id
@@ -932,7 +950,7 @@ async fn dispatch_state_paced_decisions_for_owner(
             {
                 continue;
             }
-            let client_order_id = match crate::live_execution::deterministic_client_order_id(&decision_id, &account_id) {
+            let client_order_id = match crate::live_execution::deterministic_client_order_id(&account_mechanics_decision_id, &account_id) {
                 Ok(value) => value,
                 Err(error) => {
                     tracing::warn!(owner_uid=%owner_uid, decision_id=%decision_id, error, "state-paced client order ID could not be derived");
@@ -1093,23 +1111,10 @@ async fn dispatch_state_paced_decisions_for_owner(
                     sum.checked_add(position.quantity)
                 ).unwrap_or(Decimal::ZERO)
             } else {
-                let raw_size = decision.get_f64("size").ok()
-                    .or_else(|| decision.get_i64("size").ok().map(|value| value as f64));
-                let raw_quantity = match raw_size.filter(|value| value.is_finite() && *value > 0.0)
-                    .and_then(|value| Decimal::from_str(&value.to_string()).ok()) {
-                    Some(value) => value,
-                    None => {
-                        let reason = "state-paced decision has no positive finite size".to_owned();
-                        record_state_paced_execution(state, owner_uid, &decision_id, &broker_id, &account_id,
-                            "skipped_invalid_size", Some(&reason), Some(&client_order_id),
-                            chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null).await;
-                        continue;
-                    }
-                };
-                match raw_quantity.checked_div(spec.contract_multiplier) {
-                    Some(native) => (native / spec.quantity_step).floor() * spec.quantity_step,
-                    None => Decimal::ZERO,
-                }
+                // Until an account-owned sizing policy is persisted, use only
+                // the provider's exact minimum valid quantity. Aggregate and
+                // broker preflight risk gates remain authoritative downstream.
+                spec.minimum_quantity
             };
             let quantity = (quantity / spec.quantity_step).floor() * spec.quantity_step;
             if quantity < spec.minimum_quantity || quantity <= Decimal::ZERO {
@@ -1151,10 +1156,10 @@ async fn dispatch_state_paced_decisions_for_owner(
                     continue;
                 }
             }
-            let protective_stop_price = if reduce_only { None } else { decision.get_f64("protective_stop_price")
-                .ok().and_then(|value| Decimal::from_str(&value.to_string()).ok())
-                .or_else(|| decision.get_str("protective_stop_price").ok()
-                    .and_then(|value| Decimal::from_str(value).ok())) };
+            // No shared market learner may supply an account's protective stop.
+            // Until an account-local risk plan supplies a native stop, dispatch
+            // remains fail-closed at the provider-guaranteed protection gate.
+            let protective_stop_price = None;
             let order = crate::broker_contract::NormalizedOrder {
                 client_order_id: client_order_id.clone(),
                 account_id: account_id.clone(),
