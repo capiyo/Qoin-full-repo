@@ -1398,7 +1398,7 @@ fn decision_from_boundary(
             }
             // Decision first, observation second: a window can never train its own signal.
             // Empty windows remain neutral but do not advance the learner's history.
-            if !snapshot.variables.is_empty() {
+            if snapshot.variables.iter().any(|item| item.value.is_some() && item.quality > 0.0) {
                 relationships
                     .observe_window(schema, &snapshot)
                     .map_err(|error| {
