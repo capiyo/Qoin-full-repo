@@ -2635,6 +2635,10 @@ mod tests {
         missing_size.insert("size", 0.0);
         assert!(validate_decision_record(&missing_size, "decision-1", "FX:EURUSD",
             crate::broker_contract::OrderSide::Buy, 110_000, 60_000, true).is_err());
+        let shared_wait_diagnostic = decision("EURUSD", "WAIT");
+        assert!(validate_decision_record(&shared_wait_diagnostic, "decision-1", "FX:EURUSD",
+            crate::broker_contract::OrderSide::Buy, 110_000, 60_000, false).is_ok(),
+            "a shared market diagnostic must not veto an independently validated account decision");
     }
 
     fn aggregate_risk_fixtures(now_ms: i64) -> (
@@ -2786,15 +2790,15 @@ mod tests {
             }
         };
         let account_a = record("owner-a", "account-a", "buy", "schema-a");
-        let account_b = record("owner-b", "account-b", "sell", "schema-b");
+        let account_b = record("owner-a", "account-b", "sell", "schema-b");
         let link_a = account_mechanics_execution_link(
             &account_a, "owner-a", "exness", "account-a", "EURUSD", "exness",
             "live-account:owner-a:account-a:EURUSD",
             crate::broker_contract::OrderSide::Buy, 100_500, 60_000,
         ).unwrap();
         let link_b = account_mechanics_execution_link(
-            &account_b, "owner-b", "exness", "account-b", "EURUSD", "exness",
-            "live-account:owner-b:account-b:EURUSD",
+            &account_b, "owner-a", "exness", "account-b", "EURUSD", "exness",
+            "live-account:owner-a:account-b:EURUSD",
             crate::broker_contract::OrderSide::Sell, 100_500, 60_000,
         ).unwrap();
         assert_ne!(link_a.edge_id, link_b.edge_id);
@@ -2803,7 +2807,7 @@ mod tests {
         assert_eq!(link_b.direction, "sell");
         assert!(account_mechanics_execution_link(
             &account_a, "owner-b", "exness", "account-b", "EURUSD", "exness",
-            "live-account:owner-b:account-b:EURUSD",
+            "live-account:owner-a:account-b:EURUSD",
             crate::broker_contract::OrderSide::Sell, 100_500, 60_000,
         ).is_err());
         assert!(account_mechanics_execution_link(
