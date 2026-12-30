@@ -11,7 +11,7 @@ use sha2::Digest;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_ADAPTIVE_VARIABLES: usize = 128;
-pub const ADAPTIVE_VARIABLE_REGISTRY_VERSION: u32 = 1;
+pub const ADAPTIVE_VARIABLE_REGISTRY_VERSION: u32 = 2;
 pub const MAX_CROSS_VARIABLE_DEPENDENCIES: usize = 2_048;
 pub const MAX_CROSS_VARIABLE_SAMPLES: usize = 48;
 pub const MIN_CROSS_VARIABLE_SAMPLES: usize = 32;
@@ -510,6 +510,7 @@ pub struct CrossVariableDependencyState {
     pub samples: Vec<CrossVariableDependencySample>,
     pub active: bool,
     pub signed_influence: f64,
+    #[serde(default)]
     pub intercept: f64,
     pub normalized_weight: f64,
     pub improvement_score: f64,
@@ -1686,6 +1687,11 @@ impl AdaptiveRelationshipState {
             migrated.last_window_end_ms = state.last_window_end_ms;
             migrated.temporal_calibration = state.temporal_calibration.clone();
             state = migrated;
+        }
+        // Registry v1 did not persist the fitted dependency intercept. The
+        // missing field deserializes to zero and is promoted deterministically.
+        if state.variable_registry_version == 1 {
+            state.variable_registry_version = ADAPTIVE_VARIABLE_REGISTRY_VERSION;
         }
         // Registry-v1 checkpoints written before causal dependency state was
         // introduced have no previous-bar vector. Migrate only the fully absent
