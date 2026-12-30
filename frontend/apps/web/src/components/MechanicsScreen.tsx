@@ -82,6 +82,8 @@ type HierarchyMainstreamView = {
   key: string;
   normalized_value: number | null;
   directional_value: number | null;
+  base_normalized_value?: number | null;
+  base_directional_value?: number | null;
   coverage: number;
   feeder_keys: string[];
 };
