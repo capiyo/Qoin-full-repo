@@ -384,6 +384,34 @@ mod tests {
     }
 
     #[test]
+    fn dynamic_hierarchy_mainstreams_match_discovered_provider_schema() {
+        let adaptive = crate::adaptive_mechanics::AdaptiveVariableSchema {
+            instrument_id: "BTC-USD".into(),
+            venue_id: "binance_usdm".into(),
+            market_type: "derivatives".into(),
+            schema_fingerprint: "adaptive-provider-schema".into(),
+            variables: vec![
+                crate::adaptive_mechanics::AdaptiveVariableDefinition {
+                    key: "realized_volatility".into(), label: "Realized volatility".into(),
+                    source: "state_paced_rolling:binance_usdm:BTCUSDT:realized_volatility".into(),
+                    prior_directional_weight: 1.0,
+                },
+                crate::adaptive_mechanics::AdaptiveVariableDefinition {
+                    key: "provider_unknown_factor".into(), label: "Unknown factor".into(),
+                    source: "provider_adapter:binance_usdm:BTCUSDT:unknown".into(),
+                    prior_directional_weight: 0.5,
+                },
+            ],
+        };
+        let hierarchy = schema_for_adaptive_variables(&adaptive);
+        assert_eq!(hierarchy.mainstreams.iter().map(|m| m.key.as_str()).collect::<Vec<_>>(),
+            vec!["realized_volatility", "provider_unknown_factor"]);
+        assert_eq!(hierarchy.mainstreams[0].feeders[0].source, "symbol_state.ewma_abs_return");
+        assert!(hierarchy.mainstreams[1].feeders[0].source.starts_with("unavailable:"));
+        assert!(hierarchy.validate().is_ok());
+    }
+
+    #[test]
     fn reads_real_provider_reduced_value_and_preserves_source_time() {
         let event = MarketEvent {
             event_id: "e1".into(), venue: "binance_usdm".into(), symbol: "BTCUSDT".into(),
