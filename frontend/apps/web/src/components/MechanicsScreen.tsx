@@ -256,8 +256,8 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
   const nodes: SceneNode[] = [
     { id: domain.name, label: domain.name, point: [0, 0, 0], kind: "center", radius: 19 },
     ...observedFeeders.map((feeder, i): SceneNode => {
-      const normalized = feeder.normalized_value;
-      const direction = feeder.directional_value ?? 0;
+      const normalized = feeder.interconnected_value ?? feeder.normalized_value;
+      const direction = feeder.interconnected_directional_value ?? feeder.directional_value ?? 0;
       return {
         id: feeder.key,
         label: feeder.key.replaceAll("_", " ").replace(/\b\w/g, letter => letter.toUpperCase()),
@@ -814,11 +814,11 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
         </div>
         <div style={{display:"grid",gap:5,padding:"8px 16px",maxHeight:140,overflowY:"auto",borderTop:"1px solid #2B3139"}}>
            <strong style={{fontSize:10,color:"#EAECEF"}}>Validated feeder relationships</strong>
-           {(isAdaptiveReplayDecision(visibleDecision) ? visibleDecision.hierarchy?.normalized_snapshot?.feeder_relationship_states?.filter(link => link.source_key.startsWith(activeDomain.key + "__") && link.target_key.startsWith(activeDomain.key + "__")) ?? [] : []).map(link => <span key={link.source_key+"->"+link.target_key} style={{fontSize:10,color:"#848E9C"}}>{link.source_key} → {link.target_key} · {link.status.toUpperCase()} · signed {link.signed_influence.toFixed(3)} · weight {link.weight.toFixed(3)} · confidence {link.confidence.toFixed(3)} · train {link.training.count} / validate {link.validation_samples}</span>)}
+           {(isAdaptiveReplayDecision(visibleDecision) ? visibleDecision.hierarchy?.normalized_snapshot?.feeder_relationship_states?.filter(link => activeDomain.feeders.includes(link.source_key) && activeDomain.feeders.includes(link.target_key)) ?? [] : []).map(link => <span key={link.source_key+"->"+link.target_key} style={{fontSize:10,color:"#848E9C"}}>{link.source_key} → {link.target_key} · {link.status.toUpperCase()} · signed {link.signed_influence.toFixed(3)} · weight {link.weight.toFixed(3)} · confidence {link.confidence.toFixed(3)} · train {link.training.count} / validate {link.validation_samples}</span>)}
            <strong style={{fontSize:10,color:"#EAECEF",marginTop:4}}>Mainstream relationships</strong>
            {(isAdaptiveReplayDecision(visibleDecision) ? visibleDecision.hierarchy?.normalized_snapshot?.mainstream_relationship_states?.filter(link => link.source_key === activeDomain.key || link.target_key === activeDomain.key) ?? [] : []).map(link => <span key={link.source_key+"->"+link.target_key} style={{fontSize:10,color:"#848E9C"}}>{link.source_key} → {link.target_key} · {link.status.toUpperCase()} · signed {link.signed_influence.toFixed(3)} · weight {link.weight.toFixed(3)} · confidence {link.confidence.toFixed(3)} · train {link.training.count} / validate {link.validation_samples}</span>)}
          </div>
-         <footer className="qoin-vector-modal-foot"><span><i className="qoin-vector-key center" /> Mainstream center</span><span><i className="qoin-vector-key feeder" /> Feeder variables</span><strong>{activeDomain.feeders.length} actual feeders · {isAdaptiveReplayDecision(visibleDecision) ? (visibleDecision.hierarchy?.normalized_snapshot?.feeder_relationship_states?.filter(link => link.status === "active" && link.source_key.startsWith(activeDomain.key + "__")).length ?? 0) : 0} active outgoing links</strong></footer>
+         <footer className="qoin-vector-modal-foot"><span><i className="qoin-vector-key center" /> Mainstream center</span><span><i className="qoin-vector-key feeder" /> Feeder variables</span><strong>{activeDomain.feeders.length} actual feeders · {isAdaptiveReplayDecision(visibleDecision) ? (visibleDecision.hierarchy?.normalized_snapshot?.feeder_relationship_states?.filter(link => link.status === "active" && activeDomain.feeders.includes(link.source_key)).length ?? 0) : 0} active outgoing links</strong></footer>
       </section>
     </div>, document.body) : null}
 
