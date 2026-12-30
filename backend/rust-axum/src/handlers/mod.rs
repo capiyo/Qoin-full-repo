@@ -10434,6 +10434,8 @@ pub(crate) async fn ingest(
     }
 
     decision_json = state_paced_live_decision_payload(decision_json);
+    decision_json["account_adaptive_decisions"] = serde_json::to_value(&account_adaptive_decisions)
+        .unwrap_or_else(|_| serde_json::json!({}));
     if let Some(hierarchy_snapshot) = hierarchy_snapshot_for_decision {
         decision_json["hierarchy"] = serde_json::json!({
             "normalized_snapshot": hierarchy_snapshot,
