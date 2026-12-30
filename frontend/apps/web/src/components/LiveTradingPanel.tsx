@@ -187,14 +187,14 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
           orderInstrumentId,
         );
         if (!active) return;
-        if (!quote.quote_ready || !quote.quote || quote.state_paced_ingested !== true) {
-          throw new Error("Selected broker has no fresh quote admitted to the state-paced engine.");
+        if (!quote.quote_ready || !quote.quote) {
+          throw new Error("Selected broker has no fresh executable quote.");
         }
         setQuoteReady(true);
         setQuoteStatus(
           "Fresh " + selectedAccount.broker_id.toUpperCase() + " quote · "
           + quote.quote.bid + " / " + quote.quote.ask
-          + " · state-paced feed connected",
+          + " · provider quote connected",
         );
         // The endpoint may also return a shared market diagnostic, but the
         // only decision used by this panel is selected from the authenticated
