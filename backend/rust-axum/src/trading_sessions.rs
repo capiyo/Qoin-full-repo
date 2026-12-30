@@ -147,7 +147,25 @@ pub(crate) async fn list(
     session.remove("credentials");
     session.remove("api_key");
     session.remove("secret");
-    Ok(Json(serde_json::json!({ "items": [session], "server_authoritative": true })))
+    let account_sessions: mongodb::Collection<Document> = state.database.collection("live_account_execution_sessions");
+    let mut cursor = account_sessions.find(
+        doc! { "owner_uid": &uid },
+        Some(mongodb::options::FindOptions::builder()
+            .sort(doc! { "updated_at_ms": -1_i32 }).limit(250).build()),
+    ).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    use futures_util::TryStreamExt;
+    let mut account_items = Vec::new();
+    while let Some(mut item) = cursor.try_next().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)? {
+        item.remove("scanner_lease_owner");
+        item.remove("worker_lease_owner");
+        item.remove("worker_fencing_generation");
+        account_items.push(item);
+    }
+    Ok(Json(serde_json::json!({
+        "items": [session],
+        "account_sessions": account_items,
+        "server_authoritative": true
+    })))
 }
 
 pub(crate) async fn start(
@@ -307,6 +325,17 @@ pub(crate) async fn start(
         }
     };
 
+    let account_sessions: mongodb::Collection<Document> = state.database.collection("live_account_execution_sessions");
+    account_sessions.update_many(
+        doc! { "owner_uid": &uid },
+        doc! { "$set": {
+            "session_state": "active",
+            "session_generation": result.get_i64("generation").unwrap_or_default(),
+            "updated_at_ms": now,
+        }},
+        None,
+    ).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+
     Ok(Json(serde_json::json!({
         "session": {
             "owner_uid": uid,
@@ -421,6 +450,21 @@ pub(crate) async fn command(
             .return_document(mongodb::options::ReturnDocument::After).build()),
     ).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
         .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let account_session_state = if enabled { "active" }
+        else if command == "pause" { "paused" }
+        else if command == "emergency_stop" { "emergency_stopped" }
+        else { "stopped" };
+    let account_sessions: mongodb::Collection<Document> = state.database.collection("live_account_execution_sessions");
+    account_sessions.update_many(
+        doc! { "owner_uid": &uid },
+        doc! { "$set": {
+            "session_state": account_session_state,
+            "session_generation": updated.get_i64("generation").unwrap_or_default(),
+            "updated_at_ms": now,
+            "last_command": &command,
+        }},
+        None,
+    ).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(Json(serde_json::json!({
         "accepted": true,
         "session": {
