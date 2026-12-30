@@ -3619,15 +3619,17 @@ mod tests {
         assert!(summarize_close_execution_reports(
             &reports, "test-broker", "account-1", "another-position", "9001", 1_000, 1_300,
         ).is_err());
-        assert!(summarize_close_execution_reports(
-            &reports, "test-broker", "account-1", "another-position", "9001", 1_000, 1_300,
-        ).is_err());
         assert!(summarize_close_execution_reports(&reports, "test-broker", "another-account", "position-1", "9001", 1_000, 1_300).is_err());
         assert!(summarize_close_execution_reports(&reports, "test-broker", "account-1", "position-1", "9001", 1_150, 1_300).is_err());
+        let mut missing_position_id = reports.clone();
+        missing_position_id[0].provider_position_id = None;
+        assert!(summarize_close_execution_reports(
+            &missing_position_id, "test-broker", "account-1", "position-1", "9001", 1_000, 1_300,
+        ).is_err());
         let duplicate = vec![first.clone(), first];
-        assert!(summarize_close_execution_reports(&duplicate, "test-broker", "account-1", "EURUSD", "position-1", "9001", 1_000, 1_300).is_err());
+        assert!(summarize_close_execution_reports(&duplicate, "test-broker", "account-1", "position-1", "9001", 1_000, 1_300).is_err());
         let out_of_order = vec![second.clone(), report("deal-3", 1_150, "0.01", "0.10")];
-        assert!(summarize_close_execution_reports(&out_of_order, "test-broker", "account-1", "EURUSD", "position-1", "9001", 1_000, 1_300).is_err());
+        assert!(summarize_close_execution_reports(&out_of_order, "test-broker", "account-1", "position-1", "9001", 1_000, 1_300).is_err());
     }
 
 
