@@ -7107,7 +7107,7 @@ pub(crate) async fn ingest(
             // receives a distinct durable checkpoint and cannot borrow another
             // workflow's learner or outcome history.
             let hierarchy_schema = crate::provider_feeder_adapter::schema_for_instrument(
-                &entry.instrument_id, &entry.venue_id, "provider_native",
+                &entry.instrument_id, &entry.venue_id, &format!("{:?}", entry.profile).to_ascii_lowercase(),
             );
             let hierarchy_checkpoints = s.database.collection::<Document>("adaptive_vector_hierarchy_checkpoints");
             let live_hierarchy_key = format!("live:{}:{}", event.venue, event.symbol);
