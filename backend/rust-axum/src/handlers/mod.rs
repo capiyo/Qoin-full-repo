@@ -5140,6 +5140,66 @@ pub(crate) async fn submit_live_order_for_owner(
         }
     };
     let _ = approval_update;
+    if crate::live_execution::requires_live_entry_session(submission.order.reduce_only) {
+        let (
+            Some(session_generation),
+            Some(worker_lease_owner),
+            Some(worker_fencing_generation),
+            Some(schema_fingerprint),
+            Some(edge_id),
+            Some(edge_generation),
+            Some(scanner_lease_owner),
+            Some(scanner_lease_generation),
+        ) = (
+            submission.live_session_generation,
+            submission.worker_lease_owner.as_deref(),
+            submission.worker_fencing_generation,
+            submission.account_edge_schema_fingerprint.as_deref(),
+            submission.account_edge_id.as_deref(),
+            submission.account_edge_generation,
+            submission.scanner_lease_owner.as_deref(),
+            submission.scanner_lease_generation,
+        ) else {
+            return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error":"backend account session fencing proof is incomplete; no broker order was submitted",
+                "dispatch_started":false
+            })));
+        };
+        match crate::live_execution::scanner_lease_is_current(
+            &s, &owner_uid, Some(scanner_lease_owner), Some(scanner_lease_generation),
+        ).await {
+            Ok(true) => {}
+            Ok(false) => return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error":"scanner lease changed during broker preflight; no broker order was submitted",
+                "dispatch_started":false
+            }))),
+            Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":error,"dispatch_started":false
+            }))),
+        }
+        let worker_key = crate::instrument_workers::InstrumentWorkerKey {
+            owner: owner_uid.clone(),
+            broker: broker_id.clone(),
+            account: submission.order.account_id.clone(),
+            instrument: submission.order.instrument_id.clone(),
+        };
+        match crate::live_execution::account_execution_session_is_current(
+            &s, &worker_key, &submission.account_mechanics_decision_id,
+            schema_fingerprint, edge_id, edge_generation,
+            scanner_lease_owner, scanner_lease_generation, session_generation,
+            worker_lease_owner, worker_fencing_generation,
+            chrono::Utc::now().timestamp_millis(),
+        ).await {
+            Ok(true) => {}
+            Ok(false) => return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error":"account execution session or worker fencing changed during broker preflight; no order was submitted",
+                "dispatch_started":false
+            }))),
+            Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":error,"dispatch_started":false
+            }))),
+        }
+    }
     let dispatch_update = match s.orders.update_one(
         doc!{"client_order_id":&submission.order.client_order_id,"owner_uid":&owner_uid,"status":"risk_approved"},
         doc!{"$set":{"dispatch_started":true,"status":"submitting","updated_at":mongodb::bson::DateTime::now()}},
