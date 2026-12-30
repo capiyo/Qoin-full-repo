@@ -2103,6 +2103,14 @@ pub(crate) async fn dispatch_state_paced_order(
     // Never trust a client-supplied account decision reference. The exact
     // record is resolved again below from authenticated owner and order scope.
     submission.account_mechanics_decision_id.clear();
+    // Session proof is backend-derived. Discard every client-supplied value
+    // before resolving the current account decision and worker lease.
+    submission.live_session_generation = None;
+    submission.worker_lease_owner = None;
+    submission.worker_fencing_generation = None;
+    submission.account_edge_schema_fingerprint = None;
+    submission.account_edge_id = None;
+    submission.account_edge_generation = None;
     if requires_live_entry_session(submission.order.reduce_only) {
         if let Err(reason) = live_dispatch_kill_switch_clear(&state, &owner_uid).await {
             return (StatusCode::LOCKED, Json(serde_json::json!({"error":reason,"dispatch_started":false}))).into_response();
