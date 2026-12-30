@@ -627,6 +627,7 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
   const [selectedDomain, setSelectedDomain] = useState<number | null>(null);
   const [chartOpen, setChartOpen] = useState(false);
   const visibleDecision = decision;
+  const accountDecisions = Object.values(visibleDecision?.account_adaptive_decisions ?? {});
   // Live and replay Mechanics both render the backend's discovered schema.
   // Known definitions provide explanatory feeder labels; unknown discovered
   // variables remain visible instead of being dropped by a market template.
@@ -732,6 +733,16 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
       <strong>{String(visibleDecision?.decision ?? visibleDecision?.action ?? "WAIT").toUpperCase() + " · Execution outcome"}</strong>
       {executionAttempts.length ? <span>{formatDecisionExecutionOutcome(executionAttempts)}</span> : <span>{visibleDecision?.decision_id ? "No execution attempt recorded." : "Decision identity unavailable."}</span>}
     </section>
+
+    {accountDecisions.length ? <section className="qoin-adaptive-temporal" aria-label="Account-specific Mechanics decisions">
+      <header><strong>Account-specific decisions</strong><span>Independent learned state</span></header>
+      <div className="qoin-adaptive-temporal-scales">
+        {accountDecisions.map((item, index) => <div key={item.broker_id + ":" + item.account_id + ":" + item.instrument_id + ":" + index}>
+          <strong>{item.broker_id ?? "Broker"} · {item.account_id ?? "Account"}</strong>
+          <span>{String(item.action ?? "WAIT").toUpperCase()} · score {item.score == null ? "—" : item.score.toFixed(4)} · edge {item.edge_lifecycle?.lifecycle_status ?? "unavailable"} · {item.edge_execution_eligible ? "account edge eligible" : "account edge not eligible"}</span>
+        </div>)}
+      </div>
+    </section> : null}
 
     {temporalEstimate ? <section className="qoin-adaptive-temporal" aria-label="Adaptive temporal intelligence">
       <header><strong>Adaptive temporal intelligence</strong><span>{edgeLifecycle?.lifecycle_status.replaceAll("_", " ") ?? temporalEstimate.lifecycle_status.replaceAll("_", " ")} · {edgeLifecycle?.dominant_scale ?? temporalEstimate.dominant_scale} scale</span></header>
