@@ -515,13 +515,31 @@ mod tests {
                     source: "provider_adapter:binance_usdm:BTCUSDT:unknown".into(),
                     prior_directional_weight: 0.5,
                 },
+                crate::adaptive_mechanics::AdaptiveVariableDefinition {
+                    key: "order_flow_imbalance".into(), label: "Order flow".into(),
+                    source: "state_paced_rolling:binance_usdm:BTCUSDT:order_flow_imbalance".into(),
+                    prior_directional_weight: 1.0,
+                },
+                crate::adaptive_mechanics::AdaptiveVariableDefinition {
+                    key: "equity_order_flow".into(), label: "Equity order flow".into(),
+                    source: "state_paced_rolling:binance_usdm:BTCUSDT:equity_order_flow".into(),
+                    prior_directional_weight: 0.5,
+                },
+                crate::adaptive_mechanics::AdaptiveVariableDefinition {
+                    key: "derivative_order_flow".into(), label: "Derivative order flow".into(),
+                    source: "state_paced_rolling:binance_usdm:BTCUSDT:derivative_order_flow".into(),
+                    prior_directional_weight: 0.5,
+                },
             ],
         };
         let hierarchy = schema_for_adaptive_variables(&adaptive);
         assert_eq!(hierarchy.mainstreams.iter().map(|m| m.key.as_str()).collect::<Vec<_>>(),
-            vec!["realized_volatility", "provider_unknown_factor"]);
+            vec!["realized_volatility", "provider_unknown_factor", "order_flow_imbalance", "equity_order_flow", "derivative_order_flow"]);
         assert_eq!(hierarchy.mainstreams[0].feeders[0].source, "symbol_state.ewma_abs_return");
         assert!(hierarchy.mainstreams[1].feeders[0].source.starts_with("unavailable:"));
+        assert_eq!(hierarchy.mainstreams[2].feeders[0].source, "symbol_state.order_flow_imbalance");
+        assert!(hierarchy.mainstreams[3].feeders[0].source.starts_with("unavailable:"));
+        assert!(hierarchy.mainstreams[4].feeders[0].source.starts_with("unavailable:"));
         assert!(hierarchy.validate().is_ok());
     }
 
