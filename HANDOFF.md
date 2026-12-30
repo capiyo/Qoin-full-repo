@@ -996,3 +996,25 @@ Refactor the existing live `handlers::ingest` path so each active `InstrumentWor
 - All source and test changes in this section are UNTESTED. No local builds, tests, formatters or CI were run.
 - The feeder interaction network and learned mainstream influence network are still not complete. Correlation matrices currently provide descriptive pair statistics; they must become causally trained, separately weighted and signed relationships that affect subsequent aggregation only after sufficient historical evidence and validation.
 - Exact next implementation action: inspect all current callers and persisted checkpoint compatibility for HierarchicalVectorLearner. Add account-scoped, checkpointed causal feeder-to-feeder interaction state, trained only from prior completed observations and matured outcomes, with signed influence separated from normalized relationship weight. Use deterministic held-out validation and reject unsupported links. Apply validated prior-state interactions to the current feeder aggregation without same-bar feedback. Add deterministic replay, migration and missing/stale/invalid regression tests. Do not run builds or tests. Afterward implement the equivalent mainstream-to-mainstream network, including direct-only variables.
+
+
+## Causal feeder and mainstream relationship networks — 2026-12-30 — UNTESTED
+
+- 575078a143a32edddf85799b70b9f4b090b27ed8 adds directed feeder-to-feeder relationship candidates for every pair within each mainstream. Each relationship persists independent training statistics, held-out baseline/model SSE, signed influence, confidence, normalized incoming weight, lifecycle status and source/normalization provenance.
+- 67a07154e9214478e62f8e08d53791329053abfb adds feeder relationship learning from matched matured edge outcomes. Deterministic edge-ID/time holdout keeps validation samples out of coefficient fitting. Links activate only after at least 16 training samples, 8 held-out samples and strict held-out MSE improvement over the no-link training-mean baseline. Active links are applied from the previous persisted state to a later bar, using an immutable same-bar feeder vector to prevent recursive feedback.
+- 761a2691fd50cfe0f3e20c846042665ffabc560a adds the equivalent directed mainstream-to-mainstream relationship learner across every mainstream node, including direct-only variables. It uses separate signed influence, confidence, normalized incoming weights, held-out validation and candidate/active/rejected lifecycle.
+- 6a2f3238db887e2bf290ed4dd93799ec08ff124a captures mainstream coordinates with the exact feeder vector attached to each edge decision and supplies both feature families to the matching matured outcome.
+- 3a84f1aa3aa83aacea7637a37ae10154e9f175fb exposes persisted relationship states in hierarchy snapshots and validates relationship dimensions/weight normalization.
+- 522ec5ae1cca7bb74a2072ee536e05a6f45e621e routes the interconnected direct-only and feeder-backed mainstream values into the existing Adaptive Mechanics observation pipeline.
+- e33c2791e3eaf1c1860abfc4509144ed8a7fa0fe uses a stable edge-key/time holdout partition rather than timestamp modulo, avoiding time-boundary partition bias.
+- 649b020cac04dfe661b008b614a0584361aaa5dd persists source provenance and normalization fingerprints with relationship states; schema migration preserves feeder links only when their source definitions and normalization fingerprints match.
+- cecd5c3313ad7e5240e626077d57d16f04055aeb excludes held-out samples until the training minimum is reached and validates relationship provenance.
+- 7432ff778d67791171ca3966bd6d67ee7ca672a3 refreshes response relationship lifecycle/evidence after outcome maturation while retaining the pre-maturity values for current-bar causality.
+- 4ee99cb979ffcdbdf7cd08cafb7104ce97a49839 validates incoming relationship weight sums and resets legacy relationship maps lacking provenance to safe candidates.
+- 6a8893541dcc74d8eb1e47ee141a9d12033fdbb feeds interconnected feeder coordinates into the unified cross-layer vector.
+- 02481ac6243f03e0966f0590fb05e7a1e69f7a01 adds source tests for stale/invalid/missing feeder exclusion and duplicate completed-bar rejection.
+- 1b1ad16a39bffa061f1c227eda47d0739a101b2f adds source tests for outcome-trained mainstream links, direct-only variable participation and relationship migration.
+
+All source changes and test additions above are **UNTESTED**. No local build, formatter, compiler, test suite or CI was run. No deployment or real broker order was performed.
+
+Next work: inspect the web and mobile Mechanics consumers and wire the persisted feeder/mainstream relationship state into the existing Mechanics visualizations without frontend-side recomputation or fabricated data. Then inspect the full scanner/Poke consumer path to confirm the same account-scoped, post-interconnection Adaptive Mechanics values are what each workflow actually consumes. Continue hardening migration, deterministic replay and account ownership; do not run builds or tests.
