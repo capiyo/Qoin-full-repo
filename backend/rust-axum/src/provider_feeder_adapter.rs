@@ -473,6 +473,7 @@ pub(crate) fn measurements_from_provider_state(
                 FeederStatus::Invalid => FeederStatus::Invalid,
                 FeederStatus::Available if observed_at_ms > event.ts_ms => FeederStatus::Invalid,
                 FeederStatus::Available if age_ms > source.max_age_ms => FeederStatus::Stale,
+                FeederStatus::Available if source.quality <= 0.0 => FeederStatus::Missing,
                 FeederStatus::Available => FeederStatus::Available,
                 FeederStatus::Missing if source.observed_at_ms.is_some()
                     && age_ms > source.max_age_ms => FeederStatus::Stale,
