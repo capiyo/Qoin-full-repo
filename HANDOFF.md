@@ -1357,3 +1357,20 @@ Continue static integration of the full account live lifecycle. Verify the indep
 
 - 0787cbe9e6d19ae9cf18f9ecc77822a242307efc computes the actual stop distance after tick rounding/client-tightening, converts it through the exact instrument contract and account-currency rate, and rejects the entry if estimated stop loss exceeds the account risk budget. The persisted risk plan now records estimated stop loss in account currency.
 - No builds/tests/compilers/formatters/scripts/CI were run.
+
+
+## Account decision dispatch and client isolation follow-through — 2026-12-30 — UNTESTED
+
+- `e3f4b8dff9f8ae867509a637aa0c116f366b8ad0` persists immutable account-scoped Mechanics decision records keyed by owner, broker, account, instrument and event time, with workflow/schema identity and execution/orders authorization explicitly false.
+- `13d4177fd556a3f8aa83fc6fe2cb47974dbd3741` changes new live-entry authorization to resolve the exact persisted account Mechanics decision and require the exact account worker lease; the shared instrument-level state-paced decision is no longer used in the live dispatch function.
+- `40a0bd8bc7da9cefaf95886630f845dc72ee9633` removes the incorrect assumption that provider ID equals venue ID. The account record's venue is validated against the provider's exact instrument contract before account entry risk planning.
+- `6501961116da54fb0ddaab6d523ce7ae7182d35c` adds a regression test for two accounts trading the same instrument with distinct edge IDs and relationship fingerprints, rejecting cross-account decision/workflow use.
+- `e8b455c22df8313b5fb3bce7cf2034c8034ae195` updates the web Live Trading panel to select only the authenticated account's Mechanics decision from the account decision map. It no longer requires a shared state-paced decision to be authoritative or to authorize the order.
+- `d490a79ed48fdc7cb221cf4c2621947efe9f913f` prevents the shared diagnostic venue from filtering the owner's account decision map. `769b304f4f71be9348dae78220c9b0db46442fff` matches records by canonical instrument identity, and `095ac70f8bb65e30310a33d2c89620f92a60a08a` applies the same canonical instrument matching in the web panel.
+- `11129652c3f7d594a59e2bddeda603680840b46f` and `729db2f63e5cbabc7ac582fcd117109ebbb1e1b5` keep account decision execution-attempt writes and instrument lookup inside the account decision collection. Account decision IDs no longer fall through to or mutate the shared market diagnostic record.
+- Shared provider quotes remain market inputs. Shared state-paced sessions, decisions and diagnostics may still run for research/market context, but live order dispatch resolves the account decision ID, edge lifecycle, schema, workflow identity, worker lease and account-local risk/timing checkpoint independently.
+- No build, test, compiler, formatter, script or CI was run. These changes are **UNTESTED**. No deployment or real broker order was performed.
+
+### Exact next implementation action
+
+Continue tracing durable Live session and position lifecycle. Confirm that each running execution session is persisted under the full owner/broker/account/instrument identity and that scanner parent controls cannot substitute another account's session/lease. Ensure worker lease fencing generation is carried into the account decision and order/risk approval, checked immediately before broker dispatch, and recoverable after backend restart without relying on phone polling. Ensure account-local open positions and reduce-only/hard-risk exits recover and reconcile from the exact broker account after restart; no global `live:{venue}:{symbol}` state-paced position may be loaded, mutated or used to authorize/veto an account session. Update scanner/Poke/API consumers and web/mobile UI status to use account session identities. Add same-owner same-instrument multi-account restart, lease-loss, disconnect, idempotency and reconciliation tests. Do not run builds, tests, compilers, formatters, scripts or CI.
