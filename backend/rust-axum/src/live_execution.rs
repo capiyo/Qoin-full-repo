@@ -1949,47 +1949,8 @@ pub(crate) async fn dispatch_state_paced_order(
             }))).into_response(),
         }
     }
-    let decision = match state.state_paced_decisions.find_one(
-        doc! {"decision_id":&decision_id}, None
-    ).await {
-        Ok(Some(decision)) => decision,
-        Ok(None) => return (StatusCode::CONFLICT, Json(serde_json::json!({
-            "error":"the referenced state-paced decision does not exist",
-            "decision_id":decision_id,
-            "dispatch_started":false
-        }))).into_response(),
-        Err(error) => {
-            tracing::error!(error=%error, decision_id=%decision_id,
-                "state-paced decision lookup failed before live order submission");
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                "error":"state-paced decision could not be verified; no broker order was submitted",
-                "dispatch_started":false
-            }))).into_response();
-        }
-    };
     let now_ms = chrono::Utc::now().timestamp_millis();
     let max_age_ms = state.state_paced_config.window_ms.saturating_mul(2).max(60_000);
-    let mut decision_for_validation = decision.clone();
-    if submission.order.reduce_only {
-        decision_for_validation.insert("reduce_only", true);
-    }
-    if let Err(reason) = validate_decision_record(
-        &decision_for_validation,
-        &decision_id,
-        &submission.order.instrument_id,
-        submission.order.side,
-        now_ms,
-        max_age_ms,
-        submission.order.reduce_only,
-    ) {
-        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
-            "error":reason,
-            "decision_id":decision_id,
-            "dispatch_started":false
-        }))).into_response();
-    }
-    let symbol = decision.get_str("symbol").unwrap_or_default();
-    let venue = decision.get_str("venue").unwrap_or_default();
     let adaptive_edge_link = if submission.order.reduce_only {
         None
     } else {
@@ -2009,6 +1970,7 @@ pub(crate) async fn dispatch_state_paced_order(
         let account_decisions = state.database.collection::<Document>("account_live_mechanics_decisions");
         let account_record = match account_decisions.find_one(
             doc! {
+                "_id": &decision_id,
                 "owner_uid": &owner_uid,
                 "broker_id": &worker_key.broker,
                 "account_id": &worker_key.account,
@@ -2017,14 +1979,12 @@ pub(crate) async fn dispatch_state_paced_order(
                 "decision_source": "completed_window",
                 "edge_execution_eligible": true,
                 "event_time_ms": { "$lte": now_ms, "$gte": now_ms.saturating_sub(max_age_ms) },
-            },
-            mongodb::options::FindOneOptions::builder()
-                .sort(doc! { "event_time_ms": -1_i32 })
-                .build(),
+            }, None,
         ).await {
             Ok(Some(record)) => record,
             Ok(None) => return (StatusCode::CONFLICT, Json(serde_json::json!({
-                "error":"no fresh account-scoped Adaptive Mechanics decision exists for this exact live account and instrument",
+                "error":"the referenced account Mechanics decision is missing, stale or belongs to another account",
+                "decision_id":decision_id,
                 "dispatch_started":false
             }))).into_response(),
             Err(error) => {
@@ -2043,54 +2003,15 @@ pub(crate) async fn dispatch_state_paced_order(
             submission.order.side, now_ms, max_age_ms,
         ) {
             Ok(link) => {
-                let account_decision_id = account_record.get_str("_id").unwrap_or_default().to_owned();
-                if account_decision_id.is_empty() {
-                    return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
-                        "error":"account Mechanics decision identity is missing",
-                        "dispatch_started":false
-                    }))).into_response();
-                }
-                submission.account_mechanics_decision_id = account_decision_id.clone();
-                submission.order.client_order_id = match deterministic_client_order_id(
-                    &account_decision_id, &account_id,
-                ) {
-                    Ok(value) => value,
-                    Err(reason) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
-                        "error":reason,"dispatch_started":false
-                    }))).into_response(),
-                };
+                submission.account_mechanics_decision_id = decision_id.clone();
                 Some(link)
-            },
+            }
             Err(reason) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
                 "error":reason,
                 "dispatch_started":false
             }))).into_response(),
         }
     };
-    let latest = match state.state_paced_decisions.find_one(
-        doc! {"symbol":symbol,"venue":venue,"strategy_key":"qoin-vector-baseline"},
-        mongodb::options::FindOneOptions::builder().sort(doc! {"window_end_ms":-1,"created_at_ms":-1}).build(),
-    ).await {
-        Ok(Some(latest)) => latest,
-        Ok(None) => return (StatusCode::CONFLICT, Json(serde_json::json!({
-            "error":"no current state-paced decision exists for this market",
-            "dispatch_started":false
-        }))).into_response(),
-        Err(error) => {
-            tracing::error!(error=%error, decision_id=%decision_id,
-                "latest state-paced decision lookup failed");
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                "error":"latest state-paced decision could not be verified",
-                "dispatch_started":false
-            }))).into_response();
-        }
-    };
-    if latest.get_str("decision_id").ok() != Some(decision_id.as_str()) {
-        return (StatusCode::CONFLICT, Json(serde_json::json!({
-            "error":"the referenced vector signal has been superseded; refresh the live decision before submitting",
-            "dispatch_started":false
-        }))).into_response();
-    }
     let broker_id = submission.broker_id.trim().to_ascii_lowercase();
     let account_id = submission.order.account_id.trim();
     // Re-check the dedicated live_trading selection at the final dispatch
