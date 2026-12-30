@@ -2471,8 +2471,30 @@ pub(crate) async fn get_algorithm_decision(
                 })))
             },
             Err(error) => {
-                tracing::error!(error=%error, owner_uid=%owner_uid, symbol=%symbol, "authoritative state-paced decision lookup failed");
-                (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"state-paced decision storage unavailable"})))
+                tracing::warn!(error=%error, owner_uid=%owner_uid, symbol=%symbol,
+                    "shared market diagnostic unavailable; resolving account Mechanics decisions independently");
+                match owner_account_mechanics_decisions(
+                    &s, &owner_uid, &crate::live_execution::canonical_symbol(&symbol), query.venue.as_deref(),
+                ).await {
+                    Ok(account_decisions) => (StatusCode::OK, Json(serde_json::json!({
+                        "symbol":symbol, "venue":query.venue, "decision_id":serde_json::Value::Null,
+                        "strategy_key":"qoin-vector-baseline", "model_version":"qoin-state-paced-v1",
+                        "selected_algorithm_id":selection.algorithm_id,
+                        "selected_algorithm_version":selection.version, "decision":"WAIT", "action":"wait",
+                        "reason":"Shared market diagnostic is unavailable; account Mechanics decisions remain independently available.",
+                        "state_paced_authoritative":false, "decision_authority":"shared_market_diagnostic",
+                        "account_adaptive_decisions":account_decisions,
+                        "research_only":false, "live_decision_authority":false,
+                        "execution_authorized":false, "orders_authorized":false
+                    }))),
+                    Err(account_error) => {
+                        tracing::error!(error=%account_error, owner_uid=%owner_uid, symbol=%symbol,
+                            "account Mechanics decision lookup also failed");
+                        (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                            "error":"account Mechanics decision storage unavailable"
+                        })))
+                    }
+                }
             }
         };
     }
