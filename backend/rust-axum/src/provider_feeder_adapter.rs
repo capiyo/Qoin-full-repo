@@ -162,23 +162,16 @@ pub(crate) fn schema_for_adaptive_variables(
             "futures_basis_carry" => Vec::new(),
             _ => Vec::new(),
         };
-        let feeders = if mapped.is_empty() {
-            vec![FeederDefinition {
-                key: format!("{}__unavailable", variable.key),
-                label: format!("{} (provider source unavailable)", variable.label),
-                source: format!("unavailable:{}", variable.source),
-                normalization: Normalization { center: 0.0, scale: 1.0, polarity: 1.0 },
-                prior_influence: variable.prior_directional_weight.abs(),
-            }]
-        } else {
-            mapped.into_iter().map(|(suffix, label, center, scale, polarity)| FeederDefinition {
-                key: format!("{}__{}", variable.key, suffix),
-                label: label.to_owned(),
-                source: format!("symbol_state.{}", suffix),
-                normalization: Normalization { center, scale, polarity },
-                prior_influence: variable.prior_directional_weight.abs(),
-            }).collect()
-        };
+        // No provider mapping means this is a direct mainstream variable,
+        // not a fabricated unavailable feeder. Genuine missing provider readings
+        // for a declared feeder are represented by FeederMeasurement::Missing.
+        let feeders = mapped.into_iter().map(|(suffix, label, center, scale, polarity)| FeederDefinition {
+            key: format!("{}__{}", variable.key, suffix),
+            label: label.to_owned(),
+            source: format!("symbol_state.{}", suffix),
+            normalization: Normalization { center, scale, polarity },
+            prior_influence: variable.prior_directional_weight.abs(),
+        }).collect();
         mainstreams.push(MainstreamDefinition {
             key: variable.key.clone(), label: variable.label.clone(), feeders,
         });
@@ -570,7 +563,8 @@ mod tests {
         assert_eq!(hierarchy.mainstreams.iter().map(|m| m.key.as_str()).collect::<Vec<_>>(),
             vec!["realized_volatility", "provider_unknown_factor", "order_flow_imbalance", "equity_order_flow", "derivative_order_flow"]);
         assert_eq!(hierarchy.mainstreams[0].feeders[0].source, "symbol_state.ewma_abs_return");
-        assert!(hierarchy.mainstreams[1].feeders[0].source.starts_with("unavailable:"));
+        assert!(hierarchy.mainstreams[1].feeders.is_empty(),
+            "an unsupported/direct-only mainstream must not receive a fabricated feeder");
         assert_eq!(hierarchy.mainstreams[2].feeders[0].source, "symbol_state.order_flow_imbalance");
         assert!(hierarchy.mainstreams[3].feeders[0].source.starts_with("unavailable:"));
         assert!(hierarchy.mainstreams[4].feeders[0].source.starts_with("unavailable:"));
