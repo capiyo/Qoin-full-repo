@@ -230,10 +230,28 @@ fn account_mechanics_execution_link(
     let workflow_id = record.get_str("hierarchy_workflow_id").unwrap_or_default();
     let event_time_ms = record.get_i64("event_time_ms").unwrap_or_default();
     let schema_fingerprint = record.get_str("schema_fingerprint").unwrap_or_default().trim();
-    let decision_id = record.get_str("_id").unwrap_or_default().trim();
     let decision = record.get_document("decision")
         .map_err(|_| "account Mechanics decision payload is missing")?;
-    let direction = decision.get_str("action").unwrap_or_default().to_ascii_lowercase();
+    let edge = record.get_document("edge_lifecycle")
+        .map_err(|_| "account Mechanics decision is missing its persisted edge lifecycle")?;
+    let edge_id = edge.get_str("edge_id").unwrap_or_default().trim();
+    let edge_instrument = edge.get_str("instrument_id").unwrap_or_default();
+    let edge_venue = edge.get_str("venue_id").unwrap_or_default();
+    let edge_schema = edge.get_str("schema_fingerprint").unwrap_or_default();
+    let relationship_fingerprint = edge.get_str("relationship_fingerprint").unwrap_or_default().trim();
+    let model_version = edge.get_str("model_version").unwrap_or_default().trim();
+    let lifecycle = edge.get_str("lifecycle_status").unwrap_or_default();
+    let direction = edge.get_str("direction").unwrap_or_default().to_ascii_lowercase();
+    let generation = edge.get_i64("generation")
+        .or_else(|_| edge.get_i32("generation").map(i64::from))
+        .unwrap_or_default();
+    let eligible_at_ms = edge.get_i64("decision_eligible_at_ms")
+        .or_else(|_| edge.get_i32("decision_eligible_at_ms").map(i64::from))
+        .unwrap_or_default();
+    let last_event_time_ms = edge.get_i64("last_event_time_ms")
+        .or_else(|_| edge.get_i32("last_event_time_ms").map(i64::from))
+        .unwrap_or_default();
+    let action = decision.get_str("action").unwrap_or_default().to_ascii_lowercase();
     let expected_direction = match side {
         crate::broker_contract::OrderSide::Buy => "buy",
         crate::broker_contract::OrderSide::Sell => "sell",
@@ -241,31 +259,50 @@ fn account_mechanics_execution_link(
     let ready = decision.get_document("evidence_readiness")
         .and_then(|readiness| readiness.get_bool("ready"))
         .unwrap_or(false);
+    let terminal_timestamp = |field: &str| edge.get(field)
+        .is_some_and(|value| !matches!(value, mongodb::bson::Bson::Null));
     if record_owner != owner_uid
         || !record_broker.eq_ignore_ascii_case(broker_id)
         || record_account != account_id
-        || !canonical_symbol(record_instrument).eq(&canonical_symbol(instrument_id))
+        || canonical_symbol(record_instrument) != canonical_symbol(instrument_id)
         || record_venue != venue_id
         || workflow_id != expected_workflow_id
-        || decision_id.is_empty()
+        || record.get_str("decision_source").ok() != Some("completed_window")
+        || record.get_bool("edge_execution_eligible").ok() != Some(true)
         || schema_fingerprint.is_empty()
         || event_time_ms <= 0
         || event_time_ms > now_ms
         || now_ms.saturating_sub(event_time_ms) > max_age_ms
+        || edge_id.is_empty()
+        || canonical_symbol(edge_instrument) != canonical_symbol(instrument_id)
+        || edge_venue != venue_id
+        || edge_schema != schema_fingerprint
+        || relationship_fingerprint.is_empty()
+        || model_version != crate::adaptive_mechanics::ADAPTIVE_MECHANICS_MODEL_VERSION
+        || lifecycle != "DECISION_ELIGIBLE"
+        || generation <= 0
         || direction != expected_direction
+        || action != expected_direction
         || !ready
         || decision.get_str("schema_fingerprint").unwrap_or_default() != schema_fingerprint
+        || eligible_at_ms <= 0
+        || eligible_at_ms > last_event_time_ms
+        || last_event_time_ms != event_time_ms
+        || last_event_time_ms > now_ms
+        || now_ms.saturating_sub(last_event_time_ms) > max_age_ms
+        || terminal_timestamp("expired_at_ms")
+        || terminal_timestamp("invalidated_at_ms")
     {
-        return Err("account Mechanics decision is stale, unready, mismatched or points to another account");
+        return Err("account Mechanics edge is stale, terminal, unready or mismatched");
     }
     Ok(AdaptiveEdgeExecutionLink {
-        edge_id: decision_id.to_owned(),
-        generation: event_time_ms,
+        edge_id: edge_id.to_owned(),
+        generation,
         direction,
-        venue_id: record_venue.to_owned(),
-        relationship_fingerprint: schema_fingerprint.to_owned(),
-        model_version: crate::adaptive_mechanics::ADAPTIVE_MECHANICS_MODEL_VERSION.to_owned(),
-        eligible_at_ms: event_time_ms,
+        venue_id: edge_venue.to_owned(),
+        relationship_fingerprint: relationship_fingerprint.to_owned(),
+        model_version: model_version.to_owned(),
+        eligible_at_ms,
     })
 }
 
@@ -1978,6 +2015,8 @@ pub(crate) async fn dispatch_state_paced_order(
                 "account_id": &worker_key.account,
                 "instrument_id": &worker_key.instrument,
                 "venue_id": &submission.broker_id,
+                "decision_source": "completed_window",
+                "edge_execution_eligible": true,
                 "event_time_ms": { "$lte": now_ms, "$gte": now_ms.saturating_sub(max_age_ms) },
             },
             mongodb::options::FindOneOptions::builder()
