@@ -224,6 +224,26 @@ mod tests {
     }
 
     #[test]
+    fn stale_provider_measurement_is_unavailable_and_zero_quality() {
+        let event = MarketEvent {
+            event_id: "e-stale".into(), venue: "binance_usdm".into(), symbol: "BTCUSDT".into(),
+            event_type: "trade".into(), ts_ms: 500_000, price: None, size: None, side: None,
+            bid: None, ask: None, bid_size: None, ask_size: None,
+            funding_rate: None, open_interest: None, liquidation_side: None,
+        };
+        let state = SymbolState {
+            venue: event.venue.clone(), symbol: event.symbol.clone(),
+            last_event_ts_ms: Some(event.ts_ms), last_price_ts_ms: Some(1_000),
+            ewma_abs_return: 0.02, state_quality: 1.0, ..SymbolState::default()
+        };
+        let values = measurements_from_provider_state(
+            &schema("symbol_state.ewma_abs_return"), &event, &state,
+        ).unwrap();
+        assert_eq!(values[0].raw_value, None);
+        assert_eq!(values[0].quality, 0.0);
+    }
+
+    #[test]
     fn missing_provider_field_stays_unavailable() {
         let event = MarketEvent {
             event_id: "e1".into(), venue: "binance_usdm".into(), symbol: "BTCUSDT".into(),
