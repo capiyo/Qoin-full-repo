@@ -6539,6 +6539,53 @@ async fn evaluate_open_position_model_exit(
     Ok(Some((position, decision)))
 }
 
+async fn persist_worker_adaptive_mechanics_decision(
+    state: &AppState,
+    worker_key: &crate::instrument_workers::InstrumentWorkerKey,
+    schema: &crate::adaptive_mechanics::AdaptiveVariableSchema,
+    hierarchy_schema: &crate::adaptive_vector_hierarchy::HierarchicalVectorSchema,
+    hierarchy_snapshot: &crate::adaptive_vector_hierarchy::HierarchicalVectorSnapshot,
+    snapshot: &crate::adaptive_mechanics::AdaptiveWindowSnapshot,
+) -> Result<crate::adaptive_mechanics::AdaptiveMechanicsDecision, String> {
+    use crate::adaptive_mechanics::{evaluate_adaptive_snapshot, AdaptiveMechanicsConfig, AdaptiveRelationshipState};
+    use crate::instrument_workers::{adaptive_mechanics_workflow_id, AdaptiveMechanicsWorkerCheckpoint};
+
+    let worker = state.instrument_workers.snapshot(worker_key).await
+        .map_err(|error| format!("worker snapshot unavailable: {error}"))?;
+    let mut relationship_state = match worker.state.adaptive_mechanics {
+        Some(checkpoint) => {
+            checkpoint.validate_for_worker(worker_key)?;
+            if checkpoint.schema.schema_fingerprint == schema.schema_fingerprint {
+                checkpoint.relationship_state.normalized_for_schema(schema)?
+            } else {
+                checkpoint.relationship_state.migrate_to_schema(&checkpoint.schema, schema)?
+            }
+        }
+        None => AdaptiveRelationshipState::new(schema)?,
+    };
+    relationship_state.register_provider_feeders(schema, hierarchy_schema)?;
+    relationship_state.sync_provider_feeder_snapshot_weights(schema, hierarchy_schema, hierarchy_snapshot)?;
+    relationship_state.observe_provider_feeder_snapshot(schema, hierarchy_schema, hierarchy_snapshot)?;
+    let decision = evaluate_adaptive_snapshot(
+        schema, &relationship_state, snapshot, &AdaptiveMechanicsConfig::default(),
+    ).map_err(|error| format!("worker Adaptive Mechanics evaluation failed: {error}"))?;
+    relationship_state.observe_window(schema, snapshot)
+        .map_err(|error| format!("worker Adaptive Mechanics window update failed: {error}"))?;
+    let checkpoint = AdaptiveMechanicsWorkerCheckpoint {
+        owner_uid: worker_key.owner.clone(),
+        broker_id: worker_key.broker.clone(),
+        account_id: worker_key.account.clone(),
+        worker_instrument_id: worker_key.instrument.clone(),
+        schema: schema.clone(),
+        relationship_state,
+        last_decision: Some(decision.clone()),
+        last_decision_at_ms: Some(snapshot.event_time_cutoff_ms),
+        hierarchy_workflow_id: adaptive_mechanics_workflow_id(worker_key),
+    };
+    state.instrument_workers.set_adaptive_mechanics_checkpoint(worker_key, checkpoint).await?;
+    Ok(decision)
+}
+
 pub(crate) async fn ingest(
     State(s): State<AppState>,
     headers: HeaderMap,
