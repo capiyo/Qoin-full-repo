@@ -3,7 +3,8 @@
 //! Values are read only from the accepted, canonical SymbolState produced by
 //! the provider event reducer. A missing field stays unavailable; no feeder is
 //! synthesized from a mainstream variable or from a neutral default.
-use crate::{adaptive_vector_hierarchy::{FeederMeasurement, HierarchicalVectorSchema}, models::{MarketEvent, SymbolState}};
+use crate::{adaptive_vector_hierarchy::{FeederDefinition, FeederMeasurement, HierarchicalVectorLearner, HierarchicalVectorSchema, Normalization, MainstreamDefinition}, models::{MarketEvent, SymbolState}};
+use mongodb::{bson::{doc, Document}, Collection};
 
 #[derive(Clone, Copy)]
 struct SourceValue {
@@ -55,6 +56,78 @@ fn source_value(source: &str, state: &SymbolState) -> Option<SourceValue> {
         observed_at_ms: timestamp,
         quality: if value.is_some() { state.state_quality.clamp(0.0, 1.0) } else { 0.0 },
     })
+}
+
+
+/// Stable, provider-neutral hierarchy schema for the canonical fields emitted by
+/// the market-event reducer. Unsupported/unobserved fields remain unavailable.
+pub(crate) fn schema_for_instrument(instrument_id: &str, venue_id: &str, market_type: &str) -> HierarchicalVectorSchema {
+    let feeder = |key: &str, label: &str, source: &str, center: f64, scale: f64, polarity: f64, prior: f64| {
+        FeederDefinition { key: key.into(), label: label.into(), source: source.into(),
+            normalization: Normalization { center, scale, polarity }, prior_influence: prior }
+    };
+    let mainstreams = vec![
+        MainstreamDefinition { key:"volatility".into(), label:"Volatility".into(), feeders:vec![
+            feeder("ewma_abs_return","EWMA absolute return","symbol_state.ewma_abs_return",0.0,0.01,1.0,1.0),
+            feeder("event_intensity","Event intensity","symbol_state.event_intensity",0.0,10.0,1.0,0.7),
+        ]},
+        MainstreamDefinition { key:"liquidity".into(), label:"Liquidity".into(), feeders:vec![
+            feeder("spread_bps","Quoted spread","symbol_state.spread_bps",2.0,10.0,-1.0,1.0),
+            feeder("liquidity_imbalance","Book liquidity imbalance","symbol_state.liquidity_imbalance",0.0,1.0,1.0,0.8),
+        ]},
+        MainstreamDefinition { key:"order_flow".into(), label:"Order flow".into(), feeders:vec![
+            feeder("order_flow_imbalance","Signed order-flow imbalance","symbol_state.order_flow_imbalance",0.0,1.0,1.0,1.0),
+            feeder("signed_quote_flow","Signed quote flow","symbol_state.signed_quote_flow",0.0,100_000.0,1.0,0.8),
+        ]},
+        MainstreamDefinition { key:"derivatives_pressure".into(), label:"Derivatives pressure".into(), feeders:vec![
+            feeder("funding_rate","Funding rate","symbol_state.funding_rate",0.0,0.001,1.0,0.8),
+            feeder("open_interest_change","Open-interest change","symbol_state.open_interest_change",0.0,0.05,1.0,0.8),
+            feeder("liquidation_pressure","Liquidation pressure","symbol_state.liquidation_pressure",0.0,100.0,1.0,0.8),
+            feeder("basis_bps","Mark/last basis","symbol_state.basis_bps",0.0,50.0,1.0,0.8),
+        ]},
+    ];
+    HierarchicalVectorSchema {
+        instrument_id: instrument_id.to_owned(), venue_id: venue_id.to_owned(),
+        market_type: market_type.to_owned(), mainstreams,
+        fingerprint: format!("provider-state-v1:{venue_id}:{instrument_id}"),
+    }
+}
+
+/// One independent learner per workflow and instrument. The checkpoint and the
+/// latest full hierarchy snapshot are replaced together in one Mongo document.
+pub(crate) async fn observe_and_persist(
+    collection: &Collection<Document>,
+    workflow_id: &str,
+    schema: &HierarchicalVectorSchema,
+    event: &MarketEvent,
+    state: &SymbolState,
+) -> Result<serde_json::Value, String> {
+    let measurements = measurements_from_provider_state(schema, event, state)?;
+    let filter = doc! { "workflow_id": workflow_id, "instrument_id": &schema.instrument_id,
+        "venue_id": &schema.venue_id, "schema_fingerprint": &schema.fingerprint };
+    let stored = collection.find_one(filter.clone(), None).await
+        .map_err(|e| format!("hierarchy checkpoint read failed: {e}"))?;
+    let mut learner = match stored.as_ref().and_then(|d| d.get_document("learner").ok()).cloned() {
+        Some(document) => mongodb::bson::from_document::<HierarchicalVectorLearner>(document)
+            .map_err(|e| format!("hierarchy learner decode failed: {e}"))?,
+        None => HierarchicalVectorLearner::new(schema)?,
+    };
+    let snapshot = learner.observe(schema, event.ts_ms, &measurements)?;
+    let learner_document = mongodb::bson::to_document(&learner)
+        .map_err(|e| format!("hierarchy learner encode failed: {e}"))?;
+    let schema_document = mongodb::bson::to_document(schema)
+        .map_err(|e| format!("hierarchy schema encode failed: {e}"))?;
+    let snapshot_document = mongodb::bson::to_document(&snapshot)
+        .map_err(|e| format!("hierarchy snapshot encode failed: {e}"))?;
+    collection.update_one(filter,
+        doc! { "$set": { "workflow_id": workflow_id, "instrument_id": &schema.instrument_id,
+            "venue_id": &schema.venue_id, "schema_fingerprint": &schema.fingerprint,
+            "schema": schema_document, "learner": learner_document,
+            "latest_snapshot": snapshot_document, "last_event_ts_ms": event.ts_ms,
+            "last_event_id": &event.event_id, "updated_at_ms": chrono::Utc::now().timestamp_millis() } },
+        Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await
+        .map_err(|e| format!("hierarchy checkpoint write failed: {e}"))?;
+    serde_json::to_value(snapshot).map_err(|e| format!("hierarchy snapshot serialization failed: {e}"))
 }
 
 /// Build one point-in-time observation per schema feeder from provider-reduced
