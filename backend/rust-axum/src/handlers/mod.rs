@@ -7101,6 +7101,90 @@ pub(crate) async fn ingest(
             }
         }
         if let Some(entry) = entry {
+            // Feed the hierarchical learner from the same accepted, provider-reduced
+            // SymbolState used by the live decision path. Every execution workflow
+            // receives a distinct durable checkpoint and cannot borrow another
+            // workflow's learner or outcome history.
+            let hierarchy_schema = crate::provider_feeder_adapter::schema_for_instrument(
+                &entry.instrument_id, &entry.venue_id, "provider_native",
+            );
+            let hierarchy_checkpoints = s.database.collection::<Document>("adaptive_vector_hierarchy_checkpoints");
+            let live_hierarchy_key = format!("live:{}:{}", event.venue, event.symbol);
+            if let Err(error) = crate::provider_feeder_adapter::observe_and_persist(
+                &hierarchy_checkpoints, &live_hierarchy_key, &hierarchy_schema, &event, &snapshot,
+            ).await {
+                tracing::error!(error=%error, workflow=%live_hierarchy_key,
+                    "live provider-fed hierarchy checkpoint failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"live adaptive hierarchy checkpoint unavailable",
+                    "event_persisted":false,"decision_generated":false
+                })));
+            }
+            {
+                let sessions = s.active_paper_sessions.lock().await;
+                for (owner_uid, paper) in sessions.iter() {
+                    let owns = paper.instrument_worker_keys(owner_uid).iter().any(|key|
+                        key.broker.eq_ignore_ascii_case(&event.venue)
+                            && key.instrument.eq_ignore_ascii_case(&event.symbol)
+                            && owned_worker_keys.contains(key));
+                    if !owns || !paper.is_active() || paper.is_paused() { continue; }
+                    let workflow = format!("appheader-poke:{owner_uid}:{}:{}", event.venue, event.symbol);
+                    if let Err(error) = crate::provider_feeder_adapter::observe_and_persist(
+                        &hierarchy_checkpoints, &workflow, &hierarchy_schema, &event, &snapshot,
+                    ).await {
+                        tracing::error!(error=%error, workflow=%workflow,
+                            "AppHeader Poke hierarchy checkpoint failed");
+                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                            "error":"AppHeader Poke hierarchy checkpoint unavailable",
+                            "event_persisted":false
+                        })));
+                    }
+                }
+            }
+            {
+                let sessions = s.card_poke_sessions.lock().await;
+                for (session_key, paper) in sessions.iter() {
+                    let owner = session_key.split('|').next().unwrap_or_default();
+                    let owns = paper.instrument_worker_keys(owner).iter().any(|key|
+                        key.broker.eq_ignore_ascii_case(&event.venue)
+                            && key.instrument.eq_ignore_ascii_case(&event.symbol)
+                            && owned_worker_keys.contains(key));
+                    if !owns || !paper.is_active() || paper.is_paused() { continue; }
+                    let workflow = format!("card-poke:{session_key}");
+                    if let Err(error) = crate::provider_feeder_adapter::observe_and_persist(
+                        &hierarchy_checkpoints, &workflow, &hierarchy_schema, &event, &snapshot,
+                    ).await {
+                        tracing::error!(error=%error, workflow=%workflow,
+                            "instrument-card Poke hierarchy checkpoint failed");
+                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                            "error":"instrument-card Poke hierarchy checkpoint unavailable",
+                            "event_persisted":false
+                        })));
+                    }
+                }
+            }
+            {
+                let sessions = s.scanner_paper_sessions.lock().await;
+                for (session_key, paper) in sessions.iter() {
+                    let owner = session_key.split('|').next().unwrap_or_default();
+                    let owns = paper.instrument_worker_keys(owner).iter().any(|key|
+                        key.broker.eq_ignore_ascii_case(&event.venue)
+                            && key.instrument.eq_ignore_ascii_case(&event.symbol)
+                            && owned_worker_keys.contains(key));
+                    if !owns || !paper.is_active() || paper.is_paused() { continue; }
+                    let workflow = format!("scanner-paper:{session_key}");
+                    if let Err(error) = crate::provider_feeder_adapter::observe_and_persist(
+                        &hierarchy_checkpoints, &workflow, &hierarchy_schema, &event, &snapshot,
+                    ).await {
+                        tracing::error!(error=%error, workflow=%workflow,
+                            "scanner paper hierarchy checkpoint failed");
+                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                            "error":"scanner paper hierarchy checkpoint unavailable",
+                            "event_persisted":false
+                        })));
+                    }
+                }
+            }
             // Atomically claim the event timestamp before evaluating so concurrent
             // duplicate deliveries cannot both produce a tick preview.
             let tick_claimed = s.adaptive_tick_cache.write().ok()
