@@ -459,6 +459,7 @@ pub struct AdaptiveFeederRegistryEntry {
     pub update_path: String,
     pub learning_observations: u64,
     pub last_observed_at_ms: Option<i64>,
+    pub stale_after_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -557,6 +558,7 @@ impl AdaptiveRelationshipState {
                     update_path: "provider_observation".into(),
                     learning_observations: 0,
                     last_observed_at_ms: None,
+                    stale_after_ms: None,
                 }],
                 aggregation_rule: "normalized_weighted_mean".into(),
                 cross_variable_dependencies: Vec::new(),
@@ -662,6 +664,7 @@ impl AdaptiveRelationshipState {
                     last_observed_at_ms: entry.feeders.iter()
                         .find(|previous| previous.key == feeder.key && previous.source == feeder.source)
                         .and_then(|previous| previous.last_observed_at_ms),
+                    stale_after_ms: crate::provider_feeder_adapter::feeder_max_age_ms(&feeder.source),
                 });
             }
             entry.feeders = next_feeders;
@@ -1676,6 +1679,7 @@ fn registry_matches_schema(
                             && !feeder.normalization.trim().is_empty()
                             && !feeder.update_path.trim().is_empty()
                             && feeder.last_observed_at_ms.is_none_or(|timestamp| timestamp > 0)
+                            && feeder.stale_after_ms.is_none_or(|age| age > 0)
                     })
             }
             && entry.feeders.iter().map(|feeder| feeder.key.as_str()).collect::<BTreeSet<_>>().len() == entry.feeders.len()
