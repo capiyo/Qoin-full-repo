@@ -1983,8 +1983,29 @@ pub(crate) async fn get_position_operation(
                                                                             Ok(settlement)=>{
                                                                                 let fill_ledger=state.database.collection::<Document>("broker_execution_ledger");
                                                                                 let settlement_ledger=state.database.collection::<Document>("broker_position_settlements");
+                                                                                let close_identity = crate::execution_accounting::PositionCloseIdentity {
+                                                                                    owner_uid: owner_uid.clone(),
+                                                                                    opening_account_mechanics_decision_id: operation.get_str("opening_account_mechanics_decision_id").ok().map(str::to_owned),
+                                                                                    opening_account_risk_plan_id: operation.get_str("opening_account_risk_plan_id").ok().map(str::to_owned),
+                                                                                    opening_schema_fingerprint: operation.get_str("opening_schema_fingerprint").ok().map(str::to_owned),
+                                                                                    opening_edge_id: operation.get_str("opening_edge_id").ok().map(str::to_owned),
+                                                                                    opening_edge_generation: operation.get_i64("opening_edge_generation").ok(),
+                                                                                    opening_session_generation: operation.get_i64("opening_session_generation").ok(),
+                                                                                    opening_worker_fencing_generation: operation.get_i64("opening_worker_fencing_generation").ok(),
+                                                                                    association_fencing_generation: operation.get_i64("association_fencing_generation").ok(),
+                                                                                };
+                                                                                if settlement.broker_id != broker_id
+                                                                                    || settlement.account_id != account_id
+                                                                                    || settlement.position_id != position_id
+                                                                                    || operation.get_str("instrument_id").ok()
+                                                                                        .is_some_and(|instrument| instrument != settlement.instrument_id)
+                                                                                {
+                                                                                    reconciliation_error = Some("close settlement identity does not match the exact durable operation and provider position".into());
+                                                                                    reconciliation_status = Some("accounting_pending".into());
+                                                                                    continue;
+                                                                                }
                                                                                 match crate::execution_accounting::persist_position_close_settlement(
-                                                                                    &fill_ledger,&settlement_ledger,&owner_uid,&idempotency_key,&settlement
+                                                                                    &fill_ledger,&settlement_ledger,&close_identity,&idempotency_key,&settlement
                                                                                 ).await {
                                                                                     Ok(())=>{
                                                                                         match mongodb::bson::to_document(&settlement) {
