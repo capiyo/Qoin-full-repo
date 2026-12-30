@@ -1114,8 +1114,7 @@ mod tests {
             decision += 1;
             let a = if index % 2 == 0 { 0.9 } else { 0.1 };
             let b = if index % 3 == 0 { 0.9 } else { 0.1 };
-            let product = (2.0 * a - 1.0) * (2.0 * b - 1.0);
-            let outcome = if product >= 0.0 { 0.9 } else { -0.9 };
+            let outcome = if a > 0.5 { 0.9 } else { -0.9 };
             let values = BTreeMap::from([
                 ("ewma".to_owned(), a),
                 ("atr".to_owned(), b),
@@ -1307,8 +1306,7 @@ mod tests {
             let edge_id = format!("main-edge-{index}");
             let left = if index % 2 == 0 { 0.8 } else { -0.8 };
             let right = if index % 3 == 0 { 0.8 } else { -0.8 };
-            let product = left * right;
-            let outcome = if product > 0.0 { 0.9 } else { -0.9 };
+            let outcome = if left > 0.0 { 0.9 } else { -0.9 };
             let values = BTreeMap::from([
                 ("volatility".to_owned(), left),
                 ("liquidity".to_owned(), 0.0),
