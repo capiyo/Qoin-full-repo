@@ -4325,7 +4325,8 @@ mod causal_dependency_promotion_tests {
         });
         learner.variable_registry.iter_mut().find(|entry| entry.key == "target").unwrap()
             .cross_variable_dependencies = vec!["source".into()];
-        learner.last_completed_values = vec![Some(0.4), Some(0.2)];
+        let last_value = ((MAX_CROSS_VARIABLE_SAMPLES - 1) as f64 * 0.37).sin() * 0.8;
+        learner.last_completed_values = vec![Some(last_value), Some(last_value)];
         learner.last_completed_at_ms = Some(last_at);
         for step in 1..=16 {
             let event_time = last_at + step * ADAPTIVE_WINDOW_DURATION_MS;
