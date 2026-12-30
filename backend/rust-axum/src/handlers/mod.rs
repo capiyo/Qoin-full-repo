@@ -7707,18 +7707,90 @@ pub(crate) async fn ingest(
                     || account_snapshot.event_time_cutoff_ms <= last)
             {
                 let decisions = s.database.collection::<Document>("account_live_mechanics_decisions");
-                if let Ok(Some(record)) = decisions.find_one(
-                    doc! {
-                        "owner_uid": &worker_key.owner,
-                        "broker_id": &worker_key.broker,
-                        "account_id": &worker_key.account,
-                        "instrument_id": &worker_key.instrument,
-                        "decision_source": "completed_window",
-                    },
-                    Some(FindOneOptions::builder().sort(doc! { "event_time_ms": -1_i32 }).build()),
+                let decision_record_id = format!(
+                    "{}:{}|{}:{}|{}:{}|{}:{}|{}|window",
+                    worker_key.owner.len(), worker_key.owner,
+                    worker_key.broker.len(), worker_key.broker,
+                    worker_key.account.len(), worker_key.account,
+                    worker_key.instrument.len(), worker_key.instrument,
+                    account_snapshot.event_time_cutoff_ms,
+                );
+                let exact_record = match decisions.find_one(
+                    doc! { "_id": &decision_record_id, "owner_uid": &worker_key.owner },
+                    None,
                 ).await {
+                    Ok(value) => value,
+                    Err(error) => {
+                        tracing::error!(workflow=%workflow, %error,
+                            "account decision idempotency lookup failed");
+                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                            "error":"account decision record lookup unavailable",
+                            "event_persisted":false,"decision_generated":false
+                        })));
+                    }
+                };
+                if let Some(record) = exact_record {
                     if let Ok(payload) = account_mechanics_record_payload(&record, &worker_key.owner) {
                         account_adaptive_decisions.insert(workflow.clone(), payload);
+                    }
+                } else if let Some(checkpoint) = before.state.adaptive_mechanics.as_ref().filter(|checkpoint|
+                    checkpoint.relationship_state.last_window_end_ms == Some(account_snapshot.event_time_cutoff_ms)
+                        && checkpoint.last_decision_at_ms == Some(account_snapshot.event_time_cutoff_ms)
+                ) {
+                    if let Some(decision) = checkpoint.last_decision.clone() {
+                        let edge_lifecycle = checkpoint.edge_lifecycle.clone();
+                        let edge_execution_eligible = edge_lifecycle.as_ref().is_some_and(|edge|
+                            edge.execution_eligible(account_snapshot.event_time_cutoff_ms));
+                        let decision_document = doc! {
+                            "_id": &decision_record_id,
+                            "owner_uid": &worker_key.owner,
+                            "broker_id": &worker_key.broker,
+                            "account_id": &worker_key.account,
+                            "instrument_id": &worker_key.instrument,
+                            "venue_id": &schema.venue_id,
+                            "event_time_ms": account_snapshot.event_time_cutoff_ms,
+                            "schema_fingerprint": &schema.schema_fingerprint,
+                            "hierarchy_workflow_id": workflow,
+                            "decision_source": "completed_window",
+                            "edge_lifecycle": mongodb::bson::to_bson(&edge_lifecycle)
+                                .unwrap_or(mongodb::bson::Bson::Null),
+                            "edge_execution_eligible": edge_execution_eligible,
+                            "decision": mongodb::bson::to_bson(&decision)
+                                .map_err(|error| format!("account Mechanics decision recovery serialization failed: {error}"))?,
+                            "execution_authorized": false,
+                            "orders_authorized": false,
+                            "source": "account_scoped_adaptive_mechanics_worker_recovery",
+                        };
+                        if let Err(error) = decisions.update_one(
+                            doc! { "_id": &decision_record_id, "owner_uid": &worker_key.owner },
+                            doc! { "$setOnInsert": decision_document.clone() },
+                            Some(UpdateOptions::builder().upsert(true).build()),
+                        ).await {
+                            tracing::error!(workflow=%workflow, %error,
+                                "account Mechanics decision record recovery failed");
+                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                "error":"account Mechanics decision recovery unavailable",
+                                "event_persisted":false,"decision_generated":false
+                            })));
+                        }
+                        if let Ok(payload) = account_mechanics_record_payload(&decision_document, &worker_key.owner) {
+                            account_adaptive_decisions.insert(workflow.clone(), payload);
+                        }
+                    }
+                } else {
+                    if let Ok(Some(record)) = decisions.find_one(
+                        doc! {
+                            "owner_uid": &worker_key.owner,
+                            "broker_id": &worker_key.broker,
+                            "account_id": &worker_key.account,
+                            "instrument_id": &worker_key.instrument,
+                            "decision_source": "completed_window",
+                        },
+                        Some(FindOneOptions::builder().sort(doc! { "event_time_ms": -1_i32 }).build()),
+                    ).await {
+                        if let Ok(payload) = account_mechanics_record_payload(&record, &worker_key.owner) {
+                            account_adaptive_decisions.insert(workflow.clone(), payload);
+                        }
                     }
                 }
                 continue;
