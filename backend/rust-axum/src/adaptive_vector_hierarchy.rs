@@ -1312,6 +1312,30 @@ mod tests {
     }
 
     #[test]
+    fn legacy_feeder_only_pending_outcomes_remain_idempotent_after_mainstream_upgrade() {
+        let s = schema();
+        let mut learner = HierarchicalVectorLearner::new(&s).unwrap();
+        let feeders = BTreeMap::from([
+            ("ewma".to_owned(), 0.7),
+            ("atr".to_owned(), 0.6),
+        ]);
+        learner.queue_edge_outcome("legacy-pending", 500, feeders.clone()).unwrap();
+        learner.queue_edge_outcome_with_mainstreams(
+            "legacy-pending", 500, feeders.clone(),
+            BTreeMap::from([("volatility".to_owned(), 0.2), ("liquidity".to_owned(), -0.1)]),
+        ).unwrap();
+        assert_eq!(learner.pending_outcomes.len(), 1);
+        assert!(learner.pending_outcomes[0].mainstream_values.is_empty());
+        let conflict = BTreeMap::from([
+            ("ewma".to_owned(), 0.9),
+            ("atr".to_owned(), 0.6),
+        ]);
+        assert!(learner.queue_edge_outcome_with_mainstreams(
+            "legacy-pending", 500, conflict, BTreeMap::new(),
+        ).is_err());
+    }
+
+    #[test]
     fn relationship_updates_only_affect_the_next_completed_bar() {
         let s = schema();
         let mut learner = HierarchicalVectorLearner::new(&s).unwrap();
