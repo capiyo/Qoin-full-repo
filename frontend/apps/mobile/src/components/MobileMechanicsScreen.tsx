@@ -463,6 +463,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
   const replayExecution=replayFrame?.decision.execution??null;
   const candidateProfileDecision=visibleDecision?.market_mechanics;
   const adaptiveReplay=visibleDecision as AdaptiveReplayDecision|null;
+  const accountDecisions=Object.values(visibleDecision?.account_adaptive_decisions??{});
   const isAdaptiveReplay=isAdaptiveReplayDecision(visibleDecision);
   const activeProfileDecision=mechanicsProfile&&candidateProfileDecision?.profile===mechanicsProfile?candidateProfileDecision:null;
   const decisionAction=String(isAdaptiveReplay?(adaptiveReplay?.action??visibleDecision?.decision??""):(mechanicsProfile?(activeProfileDecision?.decision??""):(visibleDecision?.decision??visibleDecision?.action??""))).toUpperCase();
@@ -492,6 +493,14 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
       : <Text style={{color:"#848E9C",fontSize:11}}>{visibleDecision?.decision_id?"No execution attempt recorded.":"Decision identity unavailable."}</Text>}
     </View>
     <ScrollView style={styles.measurementsScroll} contentContainerStyle={styles.measurementsContent} showsVerticalScrollIndicator={false}>
+      {accountDecisions.length>0?<View style={styles.temporalPanel}>
+        <View style={styles.temporalHeading}><Text style={styles.temporalTitle}>Account decisions</Text><Text style={styles.temporalStatus}>Independent state</Text></View>
+        {accountDecisions.map((item,index)=><View key={(item.broker_id??"broker")+":"+(item.account_id??"account")+":"+index} style={styles.temporalEdge}>
+          <Text style={styles.temporalLabel}>{item.broker_id??"Broker"} · {item.account_id??"Account"}</Text>
+          <Text style={styles.temporalValue}>{String(item.action??"WAIT").toUpperCase()} · score {item.score==null?"—":fmt(item.score,4)}</Text>
+          <Text style={styles.temporalMeta}>Edge {item.edge_lifecycle?.lifecycle_status??"unavailable"} · {item.edge_execution_eligible?"eligible":"not eligible"}</Text>
+        </View>)}
+      </View>:null}
       {temporalEstimate?<View style={styles.temporalPanel}>
         <View style={styles.temporalHeading}><Text style={styles.temporalTitle}>Adaptive time</Text><Text style={styles.temporalStatus}>{temporalEstimate.lifecycle_status.replaceAll("_"," ")}</Text></View>
         {edgeLifecycle?<View style={styles.temporalEdge}>
