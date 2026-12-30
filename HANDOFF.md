@@ -1312,3 +1312,16 @@ Complete the account session/position lifecycle and remaining order reconciliati
 ### Exact next implementation action
 
 Static-inspect the new independent account hierarchy/tick/window path for type and schema correctness, then complete account live session/position ownership and recovery. Ensure every account workflow has its own schema fingerprint, event/availability times, feeder/mainstream hierarchy, tick learner, completed-window learner, edge lifecycle, outcome queue, risk plan and execution attempt. Ensure global adaptive_mechanics_runtime_states, adaptive_tick_cache, state_paced_sessions and state_paced_decisions cannot gate or mutate those account paths. Verify all live entry/exit dispatches use exact account decision IDs and full owner/broker/account/instrument leases. Add multi-account same-instrument, cold-cache, missing-global-session, app-disconnect, restart, duplicate-event and reconciliation tests. Do not run builds/tests/scripts/CI.
+
+
+## Account-specific tick learning and hierarchy isolation regression — 2026-12-30 — UNTESTED
+
+- Account tick snapshots are now built from the same account hierarchy source as completed windows and are fed into that exact worker checkpoint before window evaluation. The legacy account tick loop inside the shared adaptive_tick_cache block was removed.
+- Account hierarchy feeder outcomes are queued using the account checkpoint's own eligible edge ID; the shared global edge no longer gates account outcome training.
+- A new same-instrument/two-account regression test builds distinct account hierarchy snapshots for EURUSD/Exness and asserts their Mechanics window and tick inputs remain distinct despite identical instrument, venue, schema and timestamp.
+- Existing execution-link regression coverage also verifies two accounts trading the same instrument have different edge IDs/relationship fingerprints and rejects cross-account ownership/direction mismatches.
+- No builds/tests/compilers/formatters/scripts/CI were run. The new regression tests are UNTESTED.
+
+### Exact next implementation action
+
+Continue static integration of the full account live lifecycle. Verify the independent account hierarchy update is idempotent under duplicate provider events, account window cadence is independent of shared cache/session state, and account outcome queues remain idempotent. Then ensure every account live session/position is durable under owner/broker/account/instrument identity and survives phone disconnect, app close, backend restart and lease fencing. Inspect all remaining state-paced session/decision/cache references and prove they are diagnostic-only. Add same-owner multi-account concurrency, cold-cache, no-global-session, restart, duplicate-event, risk-plan invalidation, idempotency and reconciliation tests. Do not run builds/tests/scripts/CI.
