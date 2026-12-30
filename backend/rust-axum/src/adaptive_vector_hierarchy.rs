@@ -119,6 +119,11 @@ pub struct NormalizedFeeder {
     #[serde(default)]
     pub matured_outcomes: u64,
     pub contribution: Option<f64>,
+    /// Normalized value after applying previously validated feeder interactions.
+    #[serde(default)]
+    pub interconnected_value: Option<f64>,
+    #[serde(default)]
+    pub interconnected_directional_value: Option<f64>,
     pub source: String,
     pub event_time_ms: i64,
     pub available_at_ms: i64,
@@ -191,6 +196,35 @@ impl PairAccumulator {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FeederRelationshipState {
+    pub source_key: String,
+    pub target_key: String,
+    /// Training-only predictor/outcome statistics.
+    pub training: PairAccumulator,
+    /// Held-out errors against the training-mean no-link baseline.
+    pub validation_samples: u64,
+    pub validation_baseline_sse: f64,
+    pub validation_model_sse: f64,
+    pub signed_influence: f64,
+    /// Normalized independently over active incoming links for this target.
+    pub weight: f64,
+    pub confidence: f64,
+    pub status: String,
+}
+impl FeederRelationshipState {
+    fn new(source_key: String, target_key: String) -> Self {
+        Self { source_key, target_key, training: PairAccumulator::default(),
+            validation_samples: 0, validation_baseline_sse: 0.0,
+            validation_model_sse: 0.0, signed_influence: 0.0,
+            weight: 0.0, confidence: 0.0, status: "candidate".to_owned() }
+    }
+    fn training_slope(&self) -> f64 {
+        if self.training.count < 16 || self.training.m2_left <= EPSILON { 0.0 }
+        else { (self.training.co_moment / self.training.m2_left).clamp(-1.0, 1.0) }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PendingFeederOutcome {
     pub edge_id: String,
     pub decision_ts_ms: i64,
@@ -207,6 +241,10 @@ pub struct HierarchicalVectorLearner {
     pub feeder_outcome_counts: BTreeMap<String, u64>,
     #[serde(default)]
     pub pending_outcomes: Vec<PendingFeederOutcome>,
+    /// Directed feeder-to-feeder relationships, restricted to a shared parent
+    /// mainstream. Keys are stable source/target pairs and persist in checkpoints.
+    #[serde(default)]
+    pub feeder_relationships: BTreeMap<String, FeederRelationshipState>,
     /// Complete mainstream x mainstream relationship state, row-major.
     pub mainstream_pairs: Vec<PairAccumulator>,
     /// Complete feeder + mainstream + market aggregate relationship state, row-major.
@@ -235,8 +273,21 @@ impl HierarchicalVectorLearner {
         layer_keys.push("market:aggregate".to_owned());
         let n = mainstream_keys.len();
         let layer_n = layer_keys.len();
+        let mut feeder_relationships = BTreeMap::new();
+        for mainstream in &schema.mainstreams {
+            for source in &mainstream.feeders {
+                for target in &mainstream.feeders {
+                    if source.key != target.key {
+                        let key = format!("{}->{}", source.key, target.key);
+                        feeder_relationships.insert(key, FeederRelationshipState::new(
+                            source.key.clone(), target.key.clone()));
+                    }
+                }
+            }
+        }
         Ok(Self { schema_fingerprint: schema.fingerprint.clone(), feeder_keys,
             mainstream_keys, feeder_influence: influence, feeder_outcome_counts: BTreeMap::new(), pending_outcomes: Vec::new(),
+            feeder_relationships,
             mainstream_pairs: vec![PairAccumulator::default(); n*n], layer_keys,
             layer_pairs: vec![PairAccumulator::default(); layer_n*layer_n],
             observations: 0, last_event_time_ms: None })
@@ -258,7 +309,7 @@ impl HierarchicalVectorLearner {
         if self.schema_fingerprint != schema.fingerprint || self.feeder_keys != expected_feeders
             || self.mainstream_keys != expected_main || self.mainstream_pairs.len() != expected_main.len().pow(2)
             || self.layer_keys != expected_layer_keys || self.layer_pairs.len() != expected_layer_keys.len().pow(2)
-            || event_time_ms <= 0 || self.last_event_time_ms.is_some_and(|last| event_time_ms < last) {
+            || event_time_ms <= 0 || self.last_event_time_ms.is_some_and(|last| event_time_ms <= last) {
             return Err("hierarchical learner identity, dimensions or chronology mismatch".into());
         }
         let mut direct_seen = BTreeSet::new();
@@ -297,6 +348,24 @@ impl HierarchicalVectorLearner {
         }
         let mut normalized = Vec::new();
         let mut mainstreams = Vec::new();
+        // Preserve raw normalized feeder coordinates first. All active incoming
+        // interactions are then evaluated from this immutable same-bar vector,
+        // preventing order-dependent propagation or circular same-bar feedback.
+        let mut base_feeder_values = BTreeMap::<String, (f64, f64, f64, FeederStatus, String, i64, i64)>::new();
+        for mainstream in &schema.mainstreams {
+            for feeder in &mainstream.feeders {
+                let observed = measurements.iter().find(|item| item.key == feeder.key);
+                let valid = observed.filter(|item| item.source == feeder.source
+                    && item.status == FeederStatus::Available && item.quality > 0.0);
+                if let (Some(raw), Some(observed)) = (valid.and_then(|item| item.raw_value), valid) {
+                    if let Some(value) = feeder.normalization.apply(raw) {
+                        base_feeder_values.insert(feeder.key.clone(), (value, 2.0 * value - 1.0,
+                            observed.quality, FeederStatus::Available, observed.source.clone(),
+                            observed.event_time_ms, observed.available_at_ms));
+                    }
+                }
+            }
+        }
         for m in &schema.mainstreams {
             if m.feeders.is_empty() {
                 let direct = direct_measurements.iter().find(|measurement| measurement.key == m.key);
@@ -319,20 +388,30 @@ impl HierarchicalVectorLearner {
                 let observed = measurements.iter().find(|o| o.key == f.key);
                 let valid = observed.filter(|o| o.source == f.source && o.status == FeederStatus::Available
                     && o.quality > 0.0 && o.raw_value.is_some());
-                let value = valid.and_then(|o| f.normalization.apply(o.raw_value?));
-                let quality = valid.map(|o| o.quality).unwrap_or(0.0);
+                let base = base_feeder_values.get(&f.key);
+                let value = base.map(|item| item.0);
+                let quality = base.map(|item| item.2).unwrap_or(0.0);
                 let influence = *self.feeder_influence.get(&f.key).unwrap_or(&0.0);
                 total_influence += influence;
-                let directional = value.map(|v| 2.0*v-1.0);
-                let contribution = directional.map(|v| v * influence * quality);
-                if let (Some(v), Some(o)) = (value, valid) {
+                let directional = base.map(|item| item.1);
+                let interaction_delta = self.feeder_relationships.values()
+                    .filter(|relationship| relationship.target_key == f.key && relationship.status == "active")
+                    .filter_map(|relationship| base_feeder_values.get(&relationship.source_key)
+                        .map(|source| source.1 * relationship.signed_influence * relationship.weight))
+                    .sum::<f64>();
+                let interconnected_directional = directional.map(|raw| (raw + interaction_delta).clamp(-1.0, 1.0));
+                let interconnected_value = interconnected_directional.map(|signed| ((signed + 1.0) * 0.5).clamp(0.0, 1.0));
+                let contribution = interconnected_directional.map(|v| v * influence * quality);
+                if let (Some(v), Some(o)) = (interconnected_value, valid) {
                     weighted += v * influence * quality; weight_sum += influence * quality;
                     available_influence += influence * quality;
                     normalized.push(NormalizedFeeder { key:f.key.clone(), mainstream_key:m.key.clone(),
-                        status:FeederStatus::Available, normalized_value:Some(v),
+                        status:FeederStatus::Available, normalized_value:value,
                         directional_value:directional, quality, learned_influence:influence,
                         matured_outcomes:self.feeder_outcome_counts.get(&f.key).copied().unwrap_or(0),
-                        contribution, source:o.source.clone(), event_time_ms:o.event_time_ms,
+                        contribution, interconnected_value:Some(v),
+                        interconnected_directional_value:interconnected_directional,
+                        source:o.source.clone(), event_time_ms:o.event_time_ms,
                         available_at_ms:o.available_at_ms });
                 } else {
                     let unavailable = observed;
@@ -341,7 +420,8 @@ impl HierarchicalVectorLearner {
                         normalized_value:None, directional_value:None, quality:0.0,
                         learned_influence:influence,
                         matured_outcomes:self.feeder_outcome_counts.get(&f.key).copied().unwrap_or(0),
-                        contribution:None,
+                        contribution:None, interconnected_value:None,
+                        interconnected_directional_value:None,
                         source:unavailable.map(|o|o.source.clone()).unwrap_or_else(|| f.source.clone()),
                         event_time_ms:unavailable.map(|o|o.event_time_ms).unwrap_or(event_time_ms),
                         available_at_ms:unavailable.map(|o|o.available_at_ms).unwrap_or(event_time_ms) });
@@ -463,6 +543,11 @@ impl HierarchicalVectorLearner {
         }
         let mut migrated = Self::new(schema)?;
         let old = Self::restore(old_schema, &self.checkpoint().map_err(|e| e.to_string())?)?;
+        for (key, relationship) in &old.feeder_relationships {
+            if migrated.feeder_relationships.contains_key(key) {
+                migrated.feeder_relationships.insert(key.clone(), relationship.clone());
+            }
+        }
         for (new_index, key) in migrated.feeder_keys.iter().enumerate() {
             if let Some(old_index) = old.feeder_keys.iter().position(|candidate| candidate == key) {
                 if let Some(weight) = old.feeder_influence.get(key) {
@@ -552,7 +637,89 @@ impl HierarchicalVectorLearner {
         };
         let sample = self.pending_outcomes.remove(index);
         self.learn_outcome(schema, &sample.feeder_values, signed_outcome, 0.01)?;
+        self.learn_feeder_relationships(schema, &sample.feeder_values, decision_ts_ms, signed_outcome)?;
         Ok(true)
+    }
+
+    /// Train directed within-mainstream links only when the corresponding
+    /// edge outcome matures. A deterministic timestamp partition keeps held-out
+    /// samples out of coefficient fitting. Active links are applied on later bars.
+    fn learn_feeder_relationships(&mut self, schema: &HierarchicalVectorSchema,
+        feeder_values: &BTreeMap<String, f64>, decision_ts_ms: i64, signed_outcome: f64) -> Result<(), String> {
+        if decision_ts_ms <= 0 || !signed_outcome.is_finite()
+            || !(-1.0..=1.0).contains(&signed_outcome) {
+            return Err("invalid causal feeder relationship label".into());
+        }
+        let mut updates = Vec::<(String, bool, f64)>::new();
+        for mainstream in &schema.mainstreams {
+            for source in &mainstream.feeders {
+                let Some(source_value) = feeder_values.get(&source.key) else { continue; };
+                for target in &mainstream.feeders {
+                    if source.key == target.key { continue; }
+                    let Some(target_value) = feeder_values.get(&target.key) else { continue; };
+                    let key = format!("{}->{}", source.key, target.key);
+                    // Pair interaction is a distinct conditioning feature. It
+                    // captures whether source/target co-activation relates to
+                    // the realized outcome, not merely their same-bar correlation.
+                    let feature = (2.0 * source_value - 1.0) * (2.0 * target_value - 1.0);
+                    let held_out = decision_ts_ms.rem_euclid(5) == 0;
+                    let relationship = self.feeder_relationships.get_mut(&key)
+                        .ok_or_else(|| format!("missing feeder relationship state: {key}"))?;
+                    if held_out {
+                        let baseline = relationship.training.mean_right;
+                        let slope = relationship.training_slope();
+                        let prediction = (baseline + slope * (feature - relationship.training.mean_left))
+                            .clamp(-1.0, 1.0);
+                        relationship.validation_samples = relationship.validation_samples.saturating_add(1);
+                        relationship.validation_baseline_sse += (signed_outcome - baseline).powi(2);
+                        relationship.validation_model_sse += (signed_outcome - prediction).powi(2);
+                    } else {
+                        relationship.training.observe(feature, signed_outcome);
+                        relationship.signed_influence = relationship.training.correlation();
+                    }
+                    updates.push((key, held_out, feature));
+                }
+            }
+        }
+        // Require both sufficient independent training and held-out evidence.
+        // A link is active only when its held-out squared error beats the
+        // training-mean no-link baseline by a strict, deterministic margin.
+        for relationship in self.feeder_relationships.values_mut() {
+            if relationship.training.count >= 16 && relationship.validation_samples >= 8 {
+                let baseline = relationship.validation_baseline_sse;
+                let model = relationship.validation_model_sse;
+                let improvement = if baseline > EPSILON { ((baseline - model) / baseline).clamp(0.0, 1.0) } else { 0.0 };
+                if model + 1e-9 < baseline && improvement >= 0.001
+                    && relationship.signed_influence.abs() >= 0.05 {
+                    relationship.status = "active".to_owned();
+                    relationship.confidence = (improvement
+                        * relationship.validation_samples as f64
+                        / (relationship.validation_samples as f64 + 32.0)).clamp(0.0, 1.0);
+                } else {
+                    relationship.status = "rejected".to_owned();
+                    relationship.confidence = 0.0;
+                    relationship.weight = 0.0;
+                }
+            }
+        }
+        // Normalize only validated active incoming links, independently for
+        // each target feeder. Unvalidated candidates carry exactly zero weight.
+        for mainstream in &schema.mainstreams {
+            for target in &mainstream.feeders {
+                let total = self.feeder_relationships.values()
+                    .filter(|relationship| relationship.target_key == target.key && relationship.status == "active")
+                    .map(|relationship| relationship.signed_influence.abs() * relationship.confidence)
+                    .sum::<f64>();
+                for relationship in self.feeder_relationships.values_mut()
+                    .filter(|relationship| relationship.target_key == target.key) {
+                    relationship.weight = if relationship.status == "active" && total > EPSILON {
+                        (relationship.signed_influence.abs() * relationship.confidence / total).clamp(0.0, 1.0)
+                    } else { 0.0 };
+                }
+            }
+        }
+        let _ = updates;
+        Ok(())
     }
 
     pub fn checkpoint(&self) -> Result<Vec<u8>, serde_json::Error> { serde_json::to_vec(self) }
@@ -565,6 +732,29 @@ impl HierarchicalVectorLearner {
             || state.layer_keys!=expected.layer_keys
             || state.layer_pairs.len()!=expected.layer_pairs.len()
             || state.feeder_influence.len()!=expected.feeder_influence.len()
+            || state.feeder_relationships.keys().collect::<Vec<_>>() != expected.feeder_relationships.keys().collect::<Vec<_>>()
+            || state.feeder_relationships.values().any(|relationship| {
+                relationship.source_key == relationship.target_key
+                    || !expected.feeder_keys.contains(&relationship.source_key)
+                    || !expected.feeder_keys.contains(&relationship.target_key)
+                    || !schema.mainstreams.iter().any(|mainstream|
+                        mainstream.feeders.iter().any(|feeder| feeder.key == relationship.source_key)
+                        && mainstream.feeders.iter().any(|feeder| feeder.key == relationship.target_key))
+                    || relationship.training.count > state.observations.saturating_add(512)
+                    || relationship.validation_samples > 1_000_000
+                    || !relationship.signed_influence.is_finite() || !(-1.0..=1.0).contains(&relationship.signed_influence)
+                    || !relationship.weight.is_finite() || !(0.0..=1.0).contains(&relationship.weight)
+                    || !relationship.confidence.is_finite() || !(0.0..=1.0).contains(&relationship.confidence)
+                    || !relationship.validation_baseline_sse.is_finite() || relationship.validation_baseline_sse < 0.0
+                    || !relationship.validation_model_sse.is_finite() || relationship.validation_model_sse < 0.0
+                    || !["candidate","active","rejected"].contains(&relationship.status.as_str())
+                    || relationship.training.count > 0 && (
+                        !relationship.training.mean_left.is_finite() || !relationship.training.mean_right.is_finite()
+                        || !relationship.training.co_moment.is_finite() || !relationship.training.m2_left.is_finite()
+                        || !relationship.training.m2_right.is_finite() || relationship.training.m2_left < -EPSILON
+                        || relationship.training.m2_right < -EPSILON)
+                    || (relationship.status != "active" && relationship.weight != 0.0)
+            })
             || state.pending_outcomes.len() > 512
             || state.pending_outcomes.iter().any(|sample| sample.edge_id.trim().is_empty()
                 || sample.decision_ts_ms <= 0 || sample.feeder_values.is_empty()
