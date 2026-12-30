@@ -425,7 +425,10 @@ pub(crate) fn measurements_from_provider_state(
                 .ok_or_else(|| format!("unsupported provider feeder source contract: {}", feeder.source))?;
             let observed_at_ms = source.observed_at_ms.unwrap_or(event.ts_ms);
             let age_ms = event.ts_ms.saturating_sub(observed_at_ms);
-            let status = match source.status {
+            let status = if observed_at_ms <= 0 {
+                if source.status == FeederStatus::Unsupported { FeederStatus::Unsupported }
+                else { FeederStatus::Invalid }
+            } else { match source.status {
                 FeederStatus::Unsupported => FeederStatus::Unsupported,
                 FeederStatus::Invalid => FeederStatus::Invalid,
                 FeederStatus::Available if observed_at_ms > event.ts_ms => FeederStatus::Invalid,
@@ -435,7 +438,7 @@ pub(crate) fn measurements_from_provider_state(
                     && age_ms > source.max_age_ms => FeederStatus::Stale,
                 FeederStatus::Missing => FeederStatus::Missing,
                 FeederStatus::Stale => FeederStatus::Stale,
-            };
+            }};
             let available = status == FeederStatus::Available;
             result.push(FeederMeasurement {
                 key: feeder.key.clone(),
