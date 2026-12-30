@@ -3777,6 +3777,48 @@ mod provider_feeder_registry_tests {
     }
 
     #[test]
+    fn provider_feeder_observations_are_counted_with_source_and_timestamp_provenance() {
+        use crate::adaptive_vector_hierarchy::{FeederMeasurement, FeederStatus, HierarchicalVectorLearner};
+        let schema = super::adaptive_mechanics_registry_replay_tests::replay_schema();
+        let hierarchy = HierarchicalVectorSchema {
+            instrument_id: schema.instrument_id.clone(),
+            venue_id: schema.venue_id.clone(),
+            market_type: schema.market_type.clone(),
+            fingerprint: "provider-feeder-observation-test-v1".into(),
+            mainstreams: schema.variables.iter().map(|variable| MainstreamDefinition {
+                key: variable.key.clone(), label: variable.label.clone(), feeders: vec![
+                    FeederDefinition { key: format!("{}:source", variable.key), label: "Provider source".into(),
+                        source: match variable.key.as_str() {
+                            "flow" => "symbol_state.order_flow_imbalance",
+                            "momentum" => "symbol_state.session_momentum",
+                            _ => "symbol_state.ewma_abs_return",
+                        }.into(),
+                        normalization: Normalization { center: 0.0, scale: 1.0, polarity: 1.0 },
+                        prior_influence: 1.0 },
+                ],
+            }).collect(),
+        };
+        let measurements = hierarchy.mainstreams.iter().flat_map(|mainstream| mainstream.feeders.iter())
+            .map(|feeder| FeederMeasurement {
+                key: feeder.key.clone(), raw_value: Some(0.2), quality: 1.0,
+                source: feeder.source.clone(), event_time_ms: 1_000, available_at_ms: 1_000,
+                status: FeederStatus::Available,
+            }).collect::<Vec<_>>();
+        let mut hierarchy_learner = HierarchicalVectorLearner::new(&hierarchy).unwrap();
+        let hierarchy_snapshot = hierarchy_learner.observe(&hierarchy, 1_000, &measurements).unwrap();
+
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        learner.register_provider_feeders(&schema, &hierarchy).unwrap();
+        learner.observe_provider_feeder_snapshot(&schema, &hierarchy, &hierarchy_snapshot).unwrap();
+        learner.observe_window(&schema, &super::adaptive_mechanics_registry_replay_tests::replay_window(&schema, 0)).unwrap();
+        assert!(learner.variable_registry.iter().all(|variable|
+            variable.feeders.iter().all(|feeder| feeder.learning_observations == 1
+                && feeder.last_observed_at_ms == Some(1_000))));
+        let restored = AdaptiveRelationshipState::restore_checkpoint(&schema, &learner.serialize_checkpoint().unwrap()).unwrap();
+        assert_eq!(restored.variable_registry, learner.variable_registry);
+    }
+
+    #[test]
     fn feeder_registry_rejects_mismatched_or_duplicate_provider_sources() {
         let schema = super::adaptive_mechanics_registry_replay_tests::replay_schema();
         let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
