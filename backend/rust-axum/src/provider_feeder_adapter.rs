@@ -47,6 +47,7 @@ fn source_value(source: &str, state: &SymbolState) -> Option<SourceValue> {
             state.basis_bps,
             state.last_price_ts_ms, 30_000,
         ),
+        source if source.starts_with("unavailable:") => (None, None, 0),
         _ => return None,
     };
     Some(SourceValue {
@@ -57,37 +58,62 @@ fn source_value(source: &str, state: &SymbolState) -> Option<SourceValue> {
     })
 }
 
-/// Stable, provider-neutral hierarchy schema for the canonical fields emitted by
-/// the market-event reducer. Unsupported/unobserved fields remain unavailable.
-pub(crate) fn schema_for_instrument(instrument_id: &str, venue_id: &str, market_type: &str) -> HierarchicalVectorSchema {
-    let feeder = |key: &str, label: &str, source: &str, center: f64, scale: f64, polarity: f64, prior: f64| {
-        FeederDefinition { key: key.into(), label: label.into(), source: source.into(),
-            normalization: Normalization { center, scale, polarity }, prior_influence: prior }
-    };
-    let mainstreams = vec![
-        MainstreamDefinition { key:"volatility".into(), label:"Volatility".into(), feeders:vec![
-            feeder("ewma_abs_return","EWMA absolute return","symbol_state.ewma_abs_return",0.0,0.01,1.0,1.0),
-            feeder("event_intensity","Event intensity","symbol_state.event_intensity",0.0,10.0,1.0,0.7),
-        ]},
-        MainstreamDefinition { key:"liquidity".into(), label:"Liquidity".into(), feeders:vec![
-            feeder("spread_bps","Quoted spread","symbol_state.spread_bps",2.0,10.0,-1.0,1.0),
-            feeder("liquidity_imbalance","Book liquidity imbalance","symbol_state.liquidity_imbalance",0.0,1.0,1.0,0.8),
-        ]},
-        MainstreamDefinition { key:"order_flow".into(), label:"Order flow".into(), feeders:vec![
-            feeder("order_flow_imbalance","Signed order-flow imbalance","symbol_state.order_flow_imbalance",0.0,1.0,1.0,1.0),
-            feeder("signed_quote_flow","Signed quote flow","symbol_state.signed_quote_flow",0.0,100_000.0,1.0,0.8),
-        ]},
-        MainstreamDefinition { key:"derivatives_pressure".into(), label:"Derivatives pressure".into(), feeders:vec![
-            feeder("funding_rate","Funding rate","symbol_state.funding_rate",0.0,0.001,1.0,0.8),
-            feeder("open_interest_change","Open-interest change","symbol_state.open_interest_change",0.0,0.05,1.0,0.8),
-            feeder("liquidation_pressure","Liquidation pressure","symbol_state.liquidation_pressure",0.0,100.0,1.0,0.8),
-            feeder("basis_bps","Mark/last basis","symbol_state.basis_bps",0.0,50.0,1.0,0.8),
-        ]},
-    ];
+/// Build a dynamic feeder hierarchy whose mainstream keys exactly match the
+/// discovered provider-capability schema. Unsupported capabilities remain unavailable.
+pub(crate) fn schema_for_adaptive_variables(
+    adaptive: &crate::adaptive_mechanics::AdaptiveVariableSchema,
+) -> HierarchicalVectorSchema {
+    let mut mainstreams = Vec::with_capacity(adaptive.variables.len());
+    for variable in &adaptive.variables {
+        let mapped: Vec<(&str, &str, f64, f64, f64)> = match variable.key.as_str() {
+            "order_flow_imbalance" | "equity_order_flow" | "derivative_order_flow" =>
+                vec![("order_flow_imbalance", "Signed order-flow imbalance", 0.0, 1.0, 1.0),
+                     ("signed_quote_flow", "Signed quote flow", 0.0, 100_000.0, 1.0)],
+            "liquidity_spread" | "market_depth_liquidity" =>
+                vec![("spread_bps", "Quoted spread", 2.0, 10.0, -1.0),
+                     ("liquidity_imbalance", "Book liquidity imbalance", 0.0, 1.0, 1.0)],
+            "realized_volatility" =>
+                vec![("ewma_abs_return", "EWMA absolute return", 0.0, 0.01, 1.0),
+                     ("event_intensity", "Event intensity", 0.0, 10.0, 1.0)],
+            "open_interest_change" =>
+                vec![("open_interest_change", "Open-interest change", 0.0, 0.05, 1.0)],
+            "funding_pressure" =>
+                vec![("funding_rate", "Funding rate", 0.0, 0.001, 1.0),
+                     ("basis_bps", "Mark/last basis", 0.0, 50.0, 1.0)],
+            "liquidation_pressure" =>
+                vec![("liquidation_pressure", "Liquidation pressure", 0.0, 100.0, 1.0)],
+            "futures_basis_carry" =>
+                vec![("basis_bps", "Mark/last basis", 0.0, 50.0, 1.0),
+                     ("funding_rate", "Funding rate", 0.0, 0.001, 1.0)],
+            _ => Vec::new(),
+        };
+        let feeders = if mapped.is_empty() {
+            vec![FeederDefinition {
+                key: format!("{}__unavailable", variable.key),
+                label: format!("{} (provider source unavailable)", variable.label),
+                source: format!("unavailable:{}", variable.source),
+                normalization: Normalization { center: 0.0, scale: 1.0, polarity: 1.0 },
+                prior_influence: variable.prior_directional_weight.abs().max(0.01),
+            }]
+        } else {
+            mapped.into_iter().map(|(suffix, label, center, scale, polarity)| FeederDefinition {
+                key: format!("{}__{}", variable.key, suffix),
+                label: label.to_owned(),
+                source: format!("symbol_state.{}", suffix),
+                normalization: Normalization { center, scale, polarity },
+                prior_influence: variable.prior_directional_weight.abs().max(0.01),
+            }).collect()
+        };
+        mainstreams.push(MainstreamDefinition {
+            key: variable.key.clone(), label: variable.label.clone(), feeders,
+        });
+    }
     HierarchicalVectorSchema {
-        instrument_id: instrument_id.to_owned(), venue_id: venue_id.to_owned(),
-        market_type: market_type.to_owned(), mainstreams,
-        fingerprint: format!("provider-state-v1:{venue_id}:{instrument_id}"),
+        instrument_id: adaptive.instrument_id.clone(),
+        venue_id: adaptive.venue_id.clone(),
+        market_type: adaptive.market_type.clone(),
+        mainstreams,
+        fingerprint: format!("provider-feeder-v2:{}", adaptive.schema_fingerprint),
     }
 }
 
