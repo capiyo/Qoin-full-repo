@@ -85,7 +85,7 @@ type HierarchyMainstreamView = {
 type HierarchySnapshotView = {
   event_time_ms?: number;
   feeders: HierarchyFeederView[];
-  mainstreams: HierarchyMainstreamView[];
+  mainstreams?: HierarchyMainstreamView[];
   layer_keys: string[];
   all_layer_relationships: number[][];
 };
@@ -171,7 +171,7 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
   if (mode === "main") {
     const positions = fibonacciSphere(domains.length, 2.45, 0.42);
     const nodes = domains.map((domain, i): SceneNode => {
-      const mainstream = hierarchy?.mainstreams.find(item => item.key === domain.key);
+      const mainstream = hierarchy?.mainstreams?.find(item => item.key === domain.key);
       const rawValue = mainstream?.directional_value ?? featureValue(decision, domain.key, marketProfile);
       const value = rawValue == null ? influence(domain.key) : Math.max(-1, Math.min(1, rawValue));
       const base = positions[i];
