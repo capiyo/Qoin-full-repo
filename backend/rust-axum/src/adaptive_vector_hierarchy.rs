@@ -217,6 +217,15 @@ impl PairAccumulator {
 pub struct FeederRelationshipState {
     pub source_key: String,
     pub target_key: String,
+    /// Stable source definitions retained with the learned relationship.
+    #[serde(default)]
+    pub source_provenance: String,
+    #[serde(default)]
+    pub target_provenance: String,
+    /// Fingerprint of the two input normalization definitions (feeders) or
+    /// signed mainstream coordinate contract.
+    #[serde(default)]
+    pub normalization_fingerprint: String,
     /// Training-only predictor/outcome statistics.
     pub training: PairAccumulator,
     /// Held-out errors against the training-mean no-link baseline.
@@ -230,8 +239,10 @@ pub struct FeederRelationshipState {
     pub status: String,
 }
 impl FeederRelationshipState {
-    fn new(source_key: String, target_key: String) -> Self {
-        Self { source_key, target_key, training: PairAccumulator::default(),
+    fn new(source_key: String, target_key: String, source_provenance: String,
+        target_provenance: String, normalization_fingerprint: String) -> Self {
+        Self { source_key, target_key, source_provenance, target_provenance,
+            normalization_fingerprint, training: PairAccumulator::default(),
             validation_samples: 0, validation_baseline_sse: 0.0,
             validation_model_sse: 0.0, signed_influence: 0.0,
             weight: 0.0, confidence: 0.0, status: "candidate".to_owned() }
@@ -304,8 +315,12 @@ impl HierarchicalVectorLearner {
                 for target in &mainstream.feeders {
                     if source.key != target.key {
                         let key = format!("{}->{}", source.key, target.key);
+                        let normalization_fingerprint = format!("{}|{}",
+                            serde_json::to_string(&source.normalization).unwrap_or_default(),
+                            serde_json::to_string(&target.normalization).unwrap_or_default());
                         feeder_relationships.insert(key, FeederRelationshipState::new(
-                            source.key.clone(), target.key.clone()));
+                            source.key.clone(), target.key.clone(), source.source.clone(),
+                            target.source.clone(), normalization_fingerprint));
                     }
                 }
             }
@@ -316,7 +331,10 @@ impl HierarchicalVectorLearner {
                 if source.key != target.key {
                     let key = format!("{}->{}", source.key, target.key);
                     mainstream_relationships.insert(key, FeederRelationshipState::new(
-                        source.key.clone(), target.key.clone()));
+                        source.key.clone(), target.key.clone(),
+                        format!("adaptive_mainstream:{}", source.key),
+                        format!("adaptive_mainstream:{}", target.key),
+                        "signed-mainstream-coordinate-v1".to_owned()));
                 }
             }
         }
@@ -600,12 +618,17 @@ impl HierarchicalVectorLearner {
         let mut migrated = Self::new(schema)?;
         let old = Self::restore(old_schema, &self.checkpoint().map_err(|e| e.to_string())?)?;
         for (key, relationship) in &old.feeder_relationships {
-            if migrated.feeder_relationships.contains_key(key) {
+            if migrated.feeder_relationships.get(key).is_some_and(|next|
+                next.normalization_fingerprint == relationship.normalization_fingerprint
+                    && next.source_provenance == relationship.source_provenance
+                    && next.target_provenance == relationship.target_provenance) {
                 migrated.feeder_relationships.insert(key.clone(), relationship.clone());
             }
         }
         for (key, relationship) in &old.mainstream_relationships {
-            if migrated.mainstream_relationships.contains_key(key) {
+            if migrated.mainstream_relationships.get(key).is_some_and(|next|
+                next.source_provenance == relationship.source_provenance
+                    && next.target_provenance == relationship.target_provenance) {
                 migrated.mainstream_relationships.insert(key.clone(), relationship.clone());
             }
         }
