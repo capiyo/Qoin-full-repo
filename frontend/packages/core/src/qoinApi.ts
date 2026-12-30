@@ -187,6 +187,20 @@ export type QoinAdaptiveHierarchy = {
   persisted_in_same_account_checkpoint?: boolean;
 };
 
+export type QoinAccountAdaptiveDecision = {
+  owner_uid?: string;
+  broker_id?: string;
+  account_id?: string;
+  instrument_id?: string;
+  action?: string;
+  score?: number;
+  event_time_ms?: number;
+  evidence_readiness?: { ready?: boolean; [key: string]: unknown };
+  edge_lifecycle?: QoinEdgeLifecycleState | null;
+  edge_execution_eligible?: boolean;
+  hierarchy?: QoinAdaptiveHierarchy | null;
+};
+
 export type QoinVectorDecision = {
   symbol: string;
   venue?: string;
@@ -200,6 +214,8 @@ export type QoinVectorDecision = {
   entry_trace?: { entry_score?: number; learned_score?: number; live_score?: number; learned_weight?: number; live_weight?: number; angular_trigger_radians?: number; angular_trigger_threshold_radians?: number; angular_trigger_passed?: boolean; angular_trigger_source?: string };
   /** Persisted account-scoped feeder/mainstream network attached to Adaptive Mechanics decisions. */
   hierarchy?: QoinAdaptiveHierarchy | null;
+  /** Exact owner/broker/account/instrument Adaptive Mechanics decisions; never shared across accounts. */
+  account_adaptive_decisions?: Record<string, QoinAccountAdaptiveDecision>;
   /** Market-specific adaptive feature gate attached by the live ingestion engine. */
   market_mechanics?: QoinMarketMechanicsDecision | null;
   temporal?: QoinAdaptiveTemporalEstimate | null;
