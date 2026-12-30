@@ -1274,3 +1274,15 @@ Finish account-owned risk plan, and verify all live API consumers now pass the a
 ### Exact next implementation action
 
 Finish the account session/position lifecycle and reconcile the new risk plan end-to-end. Confirm the plan is recomputed from fresh owner/account data at dispatch, linked to the persisted order and fill, and invalidated on quote/account/edge generation changes. Ensure reduce-only exits and hard-risk exits do not depend on an entry risk plan. Audit every remaining shared state-paced session/decision/cache consumer and keep it diagnostic-only. Then make Live start/resume/stop and scanner workers use durable full-key owner/broker/account/instrument sessions with fencing, heartbeat recovery and phone-disconnect continuity. Add same-owner same-instrument multi-account concurrency, risk, idempotency, restart, lease-loss and reconciliation tests. Do not run builds/tests/scripts/CI.
+
+
+## Account decision REST and authority contract — 2026-12-30 — UNTESTED
+
+- `9be2de3ceef7102e7b7224719967bc1f2c52cd92` adds a reusable account decision payload decoder, supports direct lookup by account decision record ID, and returns owner-scoped account decisions even when no shared market diagnostic exists. The shared GET decision endpoint no longer uses owner execution attempts to choose the shared diagnostic.
+- `1224ef909c6531fb8ee541e7901d5eabba8a0d45` keeps account edge eligibility separate from full execution/order authorization in REST responses.
+- `935d3181631ff3e46b1d020cdcc60a1f0279364b` applies the same account decision authority contract to streamed Mechanics payloads.
+- No builds/tests/compilers/formatters/scripts/CI were run. Changes are UNTESTED.
+
+### Exact next implementation action
+
+Review the complete Live session and execution attempt lifecycle after the decision-authority split. Verify account decision IDs are accepted by the live order API, persisted with the order, reflected in the risk approval, attached to execution attempts and returned by the owner-scoped attempts API. Confirm scanner account decisions can start and resume durable sessions independently of the shared market diagnostic, and that phone disconnect, app close, worker restart and lease fencing do not stop or duplicate an authorized account session. Ensure reduce-only/hard-risk exits remain independently available. Add same-owner multi-account, same-instrument, restart/replay, concurrent retry and reconciliation tests. No builds/tests/scripts/CI.
