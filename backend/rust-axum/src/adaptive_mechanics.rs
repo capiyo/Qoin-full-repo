@@ -700,14 +700,21 @@ impl AdaptiveRelationshipState {
             {
                 return Err("provider feeder snapshot contains duplicate or invalid provenance".into());
             }
-            let entry = self.variable_registry.iter_mut()
-                .flat_map(|variable| variable.feeders.iter_mut())
-                .find(|registered| registered.key == feeder.key)
-                .ok_or_else(|| format!("unregistered provider feeder snapshot: {}", feeder.key))?;
-            if entry.source != feeder.source
+            let (mainstream_key, entry) = self.variable_registry.iter_mut().find_map(|variable| {
+                let key = variable.key.clone();
+                variable.feeders.iter_mut()
+                    .find(|registered| registered.key == feeder.key)
+                    .map(|registered| (key, registered))
+            }).ok_or_else(|| format!("unregistered provider feeder snapshot: {}", feeder.key))?;
+            if mainstream_key != feeder.mainstream_key
+                || entry.source != feeder.source
                 || entry.last_observed_at_ms.is_some_and(|last| snapshot.event_time_ms <= last)
+                || (feeder.status == crate::adaptive_vector_hierarchy::FeederStatus::Available
+                    && feeder.normalized_value.is_none())
+                || (feeder.status != crate::adaptive_vector_hierarchy::FeederStatus::Available
+                    && feeder.normalized_value.is_some())
             {
-                return Err("provider feeder source or chronology does not match its registry".into());
+                return Err("provider feeder source, mainstream, status or chronology does not match its registry".into());
             }
             if feeder.status == crate::adaptive_vector_hierarchy::FeederStatus::Available
                 && feeder.normalized_value.is_some() && feeder.quality > 0.0
