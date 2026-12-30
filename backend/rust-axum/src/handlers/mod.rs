@@ -2271,6 +2271,7 @@ fn account_mechanics_record_payload(
         object.insert("account_id".into(), serde_json::json!(record.get_str("account_id").unwrap_or_default()));
         object.insert("instrument_id".into(), serde_json::json!(record.get_str("instrument_id").unwrap_or_default()));
         object.insert("decision_record_id".into(), serde_json::json!(record.get_str("_id").unwrap_or_default()));
+        object.insert("decision_id".into(), serde_json::json!(record.get_str("_id").unwrap_or_default()));
         object.insert("event_time_ms".into(), serde_json::json!(record.get_i64("event_time_ms").unwrap_or_default()));
         object.insert("schema_fingerprint".into(), serde_json::json!(record.get_str("schema_fingerprint").unwrap_or_default()));
         object.insert("edge_lifecycle".into(), mongodb::bson::from_bson::<serde_json::Value>(
@@ -8705,14 +8706,16 @@ pub(crate) async fn ingest(
                                                             payload["live_decision_authority"] = serde_json::json!(true);
                                                             payload["execution_authorized"] = serde_json::json!(false);
                                                             payload["orders_authorized"] = serde_json::json!(false);
-                                                            payload["decision_record_id"] = serde_json::json!(format!(
+                                                            let account_decision_record_id = format!(
                                                                 "{}:{}|{}:{}|{}:{}|{}:{}|{}|window",
                                                                 worker_key.owner.len(), worker_key.owner,
                                                                 worker_key.broker.len(), worker_key.broker,
                                                                 worker_key.account.len(), worker_key.account,
                                                                 worker_key.instrument.len(), worker_key.instrument,
                                                                 adaptive_snapshot.event_time_cutoff_ms,
-                                                            ));
+                                                            );
+                                                            payload["decision_record_id"] = serde_json::json!(account_decision_record_id);
+                                                            payload["decision_id"] = serde_json::json!(account_decision_record_id);
                                                             payload["edge_lifecycle"] = serde_json::to_value(
                                                                 checkpoint.edge_lifecycle.clone(),
                                                             ).unwrap_or(serde_json::Value::Null);
