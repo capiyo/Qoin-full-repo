@@ -652,6 +652,9 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
     : baseDomains;
   const domains = visibleDomains;
   const [executionAttempts, setExecutionAttempts] = useState<QoinDecisionExecutionAttempt[]>([]);
+  const [accountExecutionAttempts, setAccountExecutionAttempts] = useState<Record<string, QoinDecisionExecutionAttempt[]>>({});
+  const accountDecisionIds = accountDecisions.map(item => item.decision_record_id).filter((id): id is string => !!id);
+  const accountDecisionIdsKey = accountDecisionIds.join("|");
   const [temporalHistory, setTemporalHistory] = useState<QoinAdaptiveTemporalEvent[]>([]);
   const [edgeHistory, setEdgeHistory] = useState<QoinEdgeLifecycleObservation[]>([]);
   const [temporalCalibration, setTemporalCalibration] = useState<QoinTemporalCalibration | null>(null);
@@ -670,6 +673,29 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
     const timer = window.setInterval(loadExecutionAttempts, 5000);
     return () => { active = false; window.clearInterval(timer); };
   }, [visibleDecision?.decision_id]);
+  useEffect(() => {
+    let active = true;
+    const ids = accountDecisionIdsKey ? accountDecisionIdsKey.split("|") : [];
+    if (!ids.length) {
+      setAccountExecutionAttempts({});
+      return () => { active = false; };
+    }
+    const load = () => {
+      Promise.all(ids.map(async id => {
+        try {
+          const response = await getQoinDecisionExecutionAttempts(id);
+          return [id, response.items ?? []] as const;
+        } catch {
+          return [id, []] as const;
+        }
+      })).then(items => {
+        if (active) setAccountExecutionAttempts(Object.fromEntries(items));
+      });
+    };
+    load();
+    const timer = window.setInterval(load, 5000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [accountDecisionIdsKey]);
   const temporalEstimate = visibleDecision?.temporal
     ?? visibleDecision?.market_mechanics?.temporal
     ?? (visibleDecision?.vector_trace?.temporal as NonNullable<QoinVectorDecision["temporal"]> | undefined)
@@ -740,6 +766,7 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
         {accountDecisions.map((item, index) => <div key={item.broker_id + ":" + item.account_id + ":" + item.instrument_id + ":" + index}>
           <strong>{item.broker_id ?? "Broker"} · {item.account_id ?? "Account"}</strong>
           <span>{String(item.action ?? "WAIT").toUpperCase()} · score {item.score == null ? "—" : item.score.toFixed(4)} · edge {item.edge_lifecycle?.lifecycle_status ?? "unavailable"} · {item.edge_execution_eligible ? "account edge eligible" : "account edge not eligible"}</span>
+          <span>{item.decision_record_id && (accountExecutionAttempts[item.decision_record_id]?.length ?? 0) ? formatDecisionExecutionOutcome(accountExecutionAttempts[item.decision_record_id]) : "No account execution attempt recorded."}</span>
         </div>)}
       </div>
     </section> : null}
