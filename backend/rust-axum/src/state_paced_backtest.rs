@@ -1872,6 +1872,12 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         }
         _ => None,
     };
+    let adaptive_hierarchy_schema = adaptive_schema.as_ref()
+        .map(crate::provider_feeder_adapter::schema_for_adaptive_variables);
+    let mut adaptive_hierarchy_learner = adaptive_hierarchy_schema.as_ref()
+        .map(crate::adaptive_vector_hierarchy::HierarchicalVectorLearner::new)
+        .transpose()
+        .map_err(|error| format!("adaptive hierarchy learner initialization failed: {error}"))?;
     let mut adaptive_relationships = adaptive_schema
         .as_ref()
         .map(AdaptiveRelationshipState::new)
@@ -2025,6 +2031,8 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
                 metadata.market_profile,
                 metadata.instrument_id.as_deref(),
                 adaptive_schema.as_ref(),
+                adaptive_hierarchy_schema.as_ref(),
+                adaptive_hierarchy_learner.as_mut(),
                 adaptive_relationships.as_mut(),
                 &adaptive_config,
                 adaptive_edge_lifecycle.as_mut(),
@@ -2063,6 +2071,11 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
             "schema_fingerprint": schema.schema_fingerprint,
             "variable_keys": schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>(),
             "config": adaptive_config,
+            "feeder_hierarchy": adaptive_hierarchy_schema.as_ref().map(|hierarchy| serde_json::json!({
+                "schema_fingerprint": hierarchy.fingerprint,
+                "mainstream_keys": hierarchy.mainstreams.iter().map(|item| item.key.clone()).collect::<Vec<_>>(),
+                "feeder_keys": hierarchy.mainstreams.iter().flat_map(|item| item.feeders.iter().map(|feeder| feeder.key.clone())).collect::<Vec<_>>(),
+            })),
         })),
         "source": &metadata,
     });
