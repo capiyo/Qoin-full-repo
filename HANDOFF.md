@@ -1424,3 +1424,16 @@ Continue the same account-owned position lifecycle through the final close and r
 ### Exact next implementation action
 
 Continue through provider execution reports and settlement reconciliation. Verify that partial close fills, remaining position quantity, commissions/fees, realized P&L, provider position absence and timing association closure all carry and compare the same owner/broker/account/instrument/provider-position identity plus opening decision/risk-plan/schema/edge references. Reconcile operation IDs and idempotency keys across retries and backend restarts; never mark a close settled from position absence alone. Add ignored Mongo integration tests for two accounts holding the same symbol and even the same provider position ID, partial-close/remaining-quantity transitions, fee/P&L accounting, restart recovery, stale association fencing, and automatic/manual close concurrency. Do not run builds, tests, compilers, formatters, scripts or CI.
+
+
+## Provider close-report identity and settlement hardening — 2026-12-30 — UNTESTED
+
+- `3bb375e02185e6765f7e39d87c6a3920180a1b38` adds opening account decision/risk-plan/edge/session references to the durable close operation when the exact timing association exists; `3dbb228de95cc0034c2c89772550f26f6a7e4249` keeps provider-verified reduce-only close available if optional timing metadata cannot be read.
+- `f2b3a412f31e02da65c77cdbb5fa3ea62a8ab8bf` and `0b23b37122b043cf3b135fd77699fcd9217b2e5c` make close-fill reconciliation require each provider execution report to match the exact broker, account, broker order and provider-native position ID. Missing or different provider position IDs cannot be treated as settled fills.
+- `897db0fe869be0c3c4d8bafcc17afc21ff72eb8c` and `50fe4a5db0ea65964f6ebc99058db7268276418c` update the regression fixtures and add missing/wrong provider-position identity cases.
+- `27f1855dd0cf918c6fe2c51f8822609c9d9e5588` requires fresh, identity-valid provider position inventory before close/protection settlement convergence is assessed. `f232132fe3585eb7de55f108a9901da343b681e1` preserves instrument identity recovery from legacy pre-close snapshots.
+- No builds, tests, compilers, formatters, scripts or CI were run. These changes remain **UNTESTED**. No deployment or real broker order was performed.
+
+### Exact next implementation action
+
+Finish the position settlement path by carrying the account association identity into close-operation reconciliation and settlement ledger writes. Before settling, verify the durable pre-close position snapshot, provider receipt, execution reports, current inventory, instrument contract and opening association all agree on owner/broker/account/provider-position identity; validate exact remaining quantity for partial closes. Persist the account decision/risk-plan/schema/edge references into settlement records and verify they are immutable across idempotent retries. Add same-position-ID across two accounts, partial close, fees/realized-P&L, stale inventory, report-ID mismatch and restart recovery regression cases. Do not run builds, tests, compilers, formatters, scripts or CI.
