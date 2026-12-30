@@ -137,6 +137,7 @@ struct AdaptiveEdgeExecutionLink {
     generation: i64,
     direction: String,
     venue_id: String,
+    schema_fingerprint: String,
     relationship_fingerprint: String,
     model_version: String,
     eligible_at_ms: i64,
@@ -164,6 +165,7 @@ fn adaptive_opportunity_execution_link(
     let edge_instrument = edge.get_str("instrument_id").unwrap_or_default();
     let edge_venue = edge.get_str("venue_id").unwrap_or_default();
     let direction = edge.get_str("direction").unwrap_or_default().to_ascii_lowercase();
+    let schema_fingerprint = edge.get_str("schema_fingerprint").unwrap_or_default().trim();
     let relationship_fingerprint = edge.get_str("relationship_fingerprint").unwrap_or_default().trim();
     let model_version = edge.get_str("model_version").unwrap_or_default().trim();
     let expected_direction = match side {
@@ -182,6 +184,7 @@ fn adaptive_opportunity_execution_link(
         .or_else(|_| edge.get_i32("generation").map(i64::from))
         .unwrap_or_default();
     if edge_id.is_empty() || edge_id.len() > 160
+        || schema_fingerprint.is_empty()
         || relationship_fingerprint.is_empty() || relationship_fingerprint.len() > 192
         || model_version != crate::adaptive_mechanics::ADAPTIVE_MECHANICS_MODEL_VERSION
         || canonical_symbol(edge_instrument) != canonical_symbol(instrument_id)
@@ -204,6 +207,7 @@ fn adaptive_opportunity_execution_link(
         generation,
         direction,
         venue_id: edge_venue.to_owned(),
+        schema_fingerprint: schema_fingerprint.to_owned(),
         relationship_fingerprint: relationship_fingerprint.to_owned(),
         model_version: model_version.to_owned(),
         eligible_at_ms,
@@ -300,6 +304,7 @@ fn account_mechanics_execution_link(
         generation,
         direction,
         venue_id: edge_venue.to_owned(),
+        schema_fingerprint: edge_schema.to_owned(),
         relationship_fingerprint: relationship_fingerprint.to_owned(),
         model_version: model_version.to_owned(),
         eligible_at_ms,
@@ -2260,18 +2265,16 @@ pub(crate) async fn dispatch_state_paced_order(
                 "dispatch_started":false
             }))).into_response();
         };
-        let checkpoint_edge_matches = checkpoint.schema.schema_fingerprint == edge.relationship_fingerprint
-            || checkpoint.schema.schema_fingerprint == edge.relationship_fingerprint;
         let Some(checkpoint_edge) = checkpoint.edge_lifecycle.as_ref().filter(|value|
             value.edge_id == edge.edge_id && value.generation as i64 == edge.generation
-                && value.schema_fingerprint == checkpoint.schema.schema_fingerprint
+                && value.schema_fingerprint == edge.schema_fingerprint
         ) else {
             return (StatusCode::CONFLICT, Json(serde_json::json!({
                 "error":"account edge lifecycle no longer matches its owning worker checkpoint",
                 "dispatch_started":false
             }))).into_response();
         };
-        if !checkpoint_edge_matches {
+        if checkpoint.schema.schema_fingerprint != edge.schema_fingerprint {
             return (StatusCode::CONFLICT, Json(serde_json::json!({
                 "error":"account edge schema does not match its owning worker checkpoint",
                 "dispatch_started":false
