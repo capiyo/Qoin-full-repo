@@ -235,6 +235,7 @@ export function SettingsScreen() {
       });
       const current = await getQoinTradingSessions();
       setLiveSession(current.items[0] ?? result.session);
+      setAccountLiveSessions(current.account_sessions ?? []);
       setSessionMessage(result.accepted
         ? "Backend accepted the live-session request. Order dispatch remains subject to server-side funding, capability, risk, protection, reconciliation and release gates."
         : result.message || "Backend did not accept the live-session request.");
@@ -254,6 +255,7 @@ export function SettingsScreen() {
         : command.charAt(0).toUpperCase() + command.slice(1) + " requested. Waiting for backend confirmation.");
       const current = await getQoinTradingSessions();
       setLiveSession(current.items[0] ?? null);
+      setAccountLiveSessions(current.account_sessions ?? []);
     } catch (error) {
       setSessionMessage(error instanceof Error ? error.message : "Session command failed.");
     } finally {
