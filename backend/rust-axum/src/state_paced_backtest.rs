@@ -1408,15 +1408,13 @@ fn decision_from_boundary(
                     }
                 }
             }
-            // Decision first, observation second: a window can never train its own signal.
-            // Empty windows remain neutral but do not advance the learner's history.
-            if snapshot.variables.iter().any(|item| item.value.is_some() && item.quality > 0.0) {
-                relationships
-                    .observe_window(schema, &snapshot)
-                    .map_err(|error| {
-                        format!("adaptive backtest learning update failed: {error}")
-                    })?;
-            }
+            // Decision first, observation second: every completed bar advances
+            // chronology. Missing coordinates remain None and do not train pairs.
+            relationships
+                .observe_window(schema, &snapshot)
+                .map_err(|error| {
+                    format!("adaptive backtest learning update failed: {error}")
+                })?;
             let mut decision_value = serde_json::to_value(decision)
                 .map_err(|error| format!("adaptive decision serialization failed: {error}"))?;
             decision_value["edge_lifecycle"] = serde_json::to_value(&next_edge)
