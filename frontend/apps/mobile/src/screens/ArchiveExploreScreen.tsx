@@ -136,6 +136,31 @@ function DecisionTracePanel({ decision }: { decision: QoinVectorDecision }) {
 }
 
 
+function MobileBrokerCollectionPanel() {
+  const [catalogue, setCatalogue] = useState<Awaited<ReturnType<typeof getQoinBrokerCatalogue>> | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    getQoinBrokerCatalogue().then(value => { if (active) setCatalogue(value); })
+      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : "Provider directory unavailable."); });
+    return () => { active = false; };
+  }, []);
+  if (error) return <Text style={styles.noteCopy}>{error}</Text>;
+  if (!catalogue) return <Text style={styles.noteCopy}>Loading provider directory…</Text>;
+  return <View style={{gap:10}}>
+    {catalogue.items.map(item => <View key={item.id} style={{padding:12,borderRadius:12,borderWidth:1,borderColor:"#2B3139",backgroundColor:"#181A20",gap:4}}>
+      <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:8}}>
+        <Text style={{color:"#EAECEF",fontSize:14,fontWeight:"700",flex:1}}>{item.name}</Text>
+        <Text style={{color:item.selectable?"#F0B90B":"#848E9C",fontSize:10,fontWeight:"700"}}>{item.selectable?"AVAILABLE":"NOT SELECTABLE"}</Text>
+      </View>
+      <Text style={{color:"#848E9C",fontSize:11}}>{item.provider_kind.replaceAll("_"," ")} · {item.asset_classes}</Text>
+      <Text style={{color:"#B7BDC6",fontSize:11}}>{item.execution_status}</Text>
+      <Text style={{color:"#848E9C",fontSize:10}}>{item.note}</Text>
+    </View>)}
+    <Text style={styles.noteCopy}>{catalogue.warning}</Text>
+  </View>;
+}
+
 function MobileOperatingCyclePanel({ authenticated, accountKey, onRequireAuth }: { authenticated: boolean; accountKey: string; onRequireAuth: () => void }) {
   const [observation,setObservation]=useState("5"),[evaluation,setEvaluation]=useState("60"),[session,setSession]=useState("480");
   const [symbol,setSymbol]=useState("BTCUSDT"),[venue,setVenue]=useState("binance_usdm"),[currency,setCurrency]=useState("USDT");
@@ -148,7 +173,7 @@ function MobileOperatingCyclePanel({ authenticated, accountKey, onRequireAuth }:
     let active=true;
     const load=()=>Promise.all([getQoinOperatingCycle(),getQoinPaperSession()]).then(([c,p])=>{
       if(!active)return;setCycle(c);setPaper(p);
-      if(loadedForUser.current!==accountKey){setObservation(String(c.config.observation_minutes));setEvaluation(String(c.config.weight_evaluation_minutes));setSession(String(c.config.session_minutes));
+      if(loadedForUser.current!==accountKey){setObservation(String(c.config.minimum_observations));setEvaluation(String(c.config.minimum_signal_evaluations));setSession(String(c.config.session_minutes));
         const savedAccount=c.config.paper_accounts[0];if(savedAccount){setSymbol(savedAccount.symbol);setVenue(savedAccount.venue);setCurrency(savedAccount.quote_currency);setCapital(String(savedAccount.initial_cash));setNotional(String(savedAccount.notional_per_trade));setFee(String(savedAccount.fee_bps));setSlippage(String(savedAccount.slippage_bps));}else{setSymbol("BTCUSDT");setVenue("binance_usdm");setCurrency("USDT");setCapital("100");setNotional("25");setFee("10");setSlippage("5");}
         loadedForUser.current=accountKey;}
     }).catch(error=>{if(active)setStatus(error instanceof Error?error.message:"Operating cycle unavailable.");});
@@ -166,14 +191,14 @@ function MobileOperatingCyclePanel({ authenticated, accountKey, onRequireAuth }:
     if(action==="configure"&&!valid){setStatus("Check instrument, venue, currency, capital, notional and costs.");return;}
     setBusy(true);setStatus("");
     try{
-      if(action==="configure")await configureQoinOperatingCycle({observation_minutes:Number(observation),weight_evaluation_minutes:Number(evaluation),session_minutes:Number(session),mode:"paper",paper_accounts:[account]});
+      if(action==="configure")await configureQoinOperatingCycle({minimum_observations:Number(observation),minimum_signal_evaluations:Number(evaluation),session_minutes:Number(session),mode:"paper",paper_accounts:[account]});
       else if(action==="start")await startQoinOperatingCycle();else await stopQoinOperatingCycle();
       const [c,p]=await Promise.all([getQoinOperatingCycle(),getQoinPaperSession()]);setCycle(c);setPaper(p);
       setStatus(action==="stop"?"Cycle stopped.":action==="start"?"Paper cycle started.":"Configuration saved.");
     }catch(error){setStatus(error instanceof Error?error.message:"Operating cycle action failed.");}finally{setBusy(false);}
   };
   const fields:[[string,string,(v:string)=>void,string],[string,string,(v:string)=>void,string],[string,string,(v:string)=>void,string],[string,string,(v:string)=>void,string],[string,string,(v:string)=>void,string],[string,string,(v:string)=>void,string],[string,string,(v:string)=>void,string],[string,string,(v:string)=>void,string],[string,string,(v:string)=>void,string],[string,string,(v:string)=>void,string]]=[
-    ["Observation minutes",observation,setObservation,"numeric"],["Weight evaluation minutes",evaluation,setEvaluation,"numeric"],["Paper session minutes",session,setSession,"numeric"],
+    ["Minimum observations",observation,setObservation,"numeric"],["Minimum signal evaluations",evaluation,setEvaluation,"numeric"],["Paper session minutes",session,setSession,"numeric"],
     ["Engine symbol",symbol,setSymbol,"default"],["Venue ID",venue,setVenue,"default"],["Quote currency",currency,setCurrency,"default"],
     ["Starting capital",capital,setCapital,"decimal-pad"],["Entry notional",notional,setNotional,"decimal-pad"],["Fee (bps)",fee,setFee,"decimal-pad"],["Slippage (bps)",slippage,setSlippage,"decimal-pad"]
   ];
