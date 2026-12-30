@@ -1333,6 +1333,50 @@ pub(crate) async fn close_live_position_for_owner(
             "dispatch_started":false
         }))).into_response();
     }
+    let timing_associations = state.database.collection::<Document>("live_position_timing_associations");
+    let timing_association = match timing_associations.find_one(doc! {
+        "owner_uid": &owner_uid,
+        "broker_id": broker_id.to_ascii_lowercase(),
+        "account_id": &account_id,
+        "provider_position_id": &position_id,
+        "instrument_id": &pre_close_position.instrument_id,
+    }, None).await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id,
+                account_id=%account_id, position_id=%position_id,
+                "opening account association lookup failed before position close");
+            let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
+                "status":"association_lookup_unavailable",
+                "error":"opening account association could not be verified before close",
+                "updated_at_ms":chrono::Utc::now().timestamp_millis()
+            }}, None).await;
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"opening account association could not be verified; no close request was sent",
+                "dispatch_started":false
+            }))).into_response();
+        }
+    };
+    if timing_association.as_ref().is_some_and(|association|
+        association.get_str("instrument_id").ok() != Some(pre_close_position.instrument_id.as_str())
+            || association.get_str("owner_uid").ok() != Some(owner_uid.as_str())
+            || !association.get_str("broker_id").unwrap_or_default().eq_ignore_ascii_case(&broker_id)
+            || association.get_str("account_id").ok() != Some(account_id.as_str())
+            || association.get_str("provider_position_id").ok() != Some(position_id.as_str())
+    ) {
+        let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
+            "status":"association_identity_mismatch",
+            "error":"opening timing association does not match the exact provider position identity",
+            "updated_at_ms":chrono::Utc::now().timestamp_millis()
+        }}, None).await;
+        return (StatusCode::CONFLICT, Json(serde_json::json!({
+            "error":"opening timing association does not match the exact owner/broker/account/instrument/position; no close request was sent",
+            "dispatch_started":false
+        }))).into_response();
+    }
+    let association_field = |name: &str| timing_association.as_ref()
+        .and_then(|association| association.get(name)).cloned()
+        .unwrap_or(mongodb::bson::Bson::Null);
     let account_snapshot = match adapter.account_snapshot(&owner_uid, &account_id).await {
         Ok(snapshot) => snapshot,
         Err(error) => {
@@ -1427,6 +1471,15 @@ pub(crate) async fn close_live_position_for_owner(
             "account_currency":account_snapshot.account_currency.to_ascii_uppercase(),
             "account_snapshot_observed_at_ms":account_snapshot.observed_at_ms,
             "accounting_status":"awaiting_execution_reports",
+            "instrument_id": &pre_close_position.instrument_id,
+            "opening_account_mechanics_decision_id": association_field("account_mechanics_decision_id"),
+            "opening_account_risk_plan_id": association_field("account_risk_plan_id"),
+            "opening_schema_fingerprint": association_field("schema_fingerprint"),
+            "opening_edge_id": association_field("opening_edge_id"),
+            "opening_edge_generation": association_field("edge_generation"),
+            "opening_session_generation": association_field("session_generation"),
+            "opening_worker_fencing_generation": association_field("worker_fencing_generation"),
+            "association_fencing_generation": association_field("association_fencing_generation"),
             "updated_at_ms":chrono::Utc::now().timestamp_millis()
         }},
         None,
