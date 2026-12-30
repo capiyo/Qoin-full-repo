@@ -510,6 +510,7 @@ pub struct CrossVariableDependencyState {
     pub samples: Vec<CrossVariableDependencySample>,
     pub active: bool,
     pub signed_influence: f64,
+    pub intercept: f64,
     pub normalized_weight: f64,
     pub improvement_score: f64,
     pub baseline_validation_mse: f64,
@@ -1960,6 +1961,8 @@ fn cross_variable_state_valid(
             || dependency.samples.len() > MAX_CROSS_VARIABLE_SAMPLES
             || !dependency.signed_influence.is_finite()
             || !(-1.0..=1.0).contains(&dependency.signed_influence)
+            || !dependency.intercept.is_finite()
+            || !(-1.0..=1.0).contains(&dependency.intercept)
             || !dependency.normalized_weight.is_finite()
             || !(0.0..=1.0).contains(&dependency.normalized_weight)
             || !dependency.improvement_score.is_finite()
@@ -1975,7 +1978,8 @@ fn cross_variable_state_valid(
             || dependency.samples.last().is_some_and(|sample|
                 state.last_completed_at_ms.is_none_or(|last| sample.event_time_ms > last))
             || (!dependency.active && (dependency.normalized_weight != 0.0
-                || dependency.signed_influence != 0.0 || dependency.improvement_score != 0.0))
+                || dependency.signed_influence != 0.0 || dependency.intercept != 0.0
+                || dependency.improvement_score != 0.0))
             || (dependency.active && (dependency.normalized_weight <= 0.0
                 || dependency.failed_validation_passes >= CROSS_VARIABLE_DEACTIVATION_FAILURES
                 || dependency.samples.len() < MIN_CROSS_VARIABLE_SAMPLES
@@ -2012,7 +2016,7 @@ fn cross_variable_state_valid(
     true
 }
 
-fn dependency_validation(samples: &[CrossVariableDependencySample]) -> Option<(f64, f64, f64)> {
+fn dependency_validation(samples: &[CrossVariableDependencySample]) -> Option<(f64, f64, f64, f64)> {
     if samples.len() < MIN_CROSS_VARIABLE_SAMPLES { return None; }
     let training_len = samples.len().saturating_mul(3) / 4;
     let validation = samples.get(training_len..)?;
@@ -2030,19 +2034,19 @@ fn dependency_validation(samples: &[CrossVariableDependencySample]) -> Option<(f
         || !covariance.is_finite() || variance_x <= 1e-12 {
         return None;
     }
-    let slope = covariance / variance_x;
-    let intercept = mean_y - slope * mean_x;
+    let slope = (covariance / variance_x).clamp(-1.0, 1.0);
+    let intercept = (mean_y - slope * mean_x).clamp(-1.0, 1.0);
     if !slope.is_finite() || !intercept.is_finite() { return None; }
     let baseline_mse = validation.iter().map(|sample| {
         (sample.target_value - sample.previous_target_value).powi(2)
     }).sum::<f64>() / validation.len() as f64;
     let linked_mse = validation.iter().map(|sample| {
-        (sample.target_value - (intercept + slope * sample.source_value)).powi(2)
+        (sample.target_value - (intercept + slope * sample.source_value).clamp(-1.0, 1.0)).powi(2)
     }).sum::<f64>() / validation.len() as f64;
     if !baseline_mse.is_finite() || !linked_mse.is_finite() || baseline_mse <= 1e-12 {
         return None;
     }
-    Some((slope, baseline_mse, linked_mse))
+    Some((slope.clamp(-1.0, 1.0), intercept.clamp(-1.0, 1.0), baseline_mse, linked_mse))
 }
 
 /// Advance every dependency candidate once, using only the previous completed
@@ -2085,6 +2089,7 @@ fn update_cross_variable_dependencies(
                         samples: Vec::new(),
                         active: false,
                         signed_influence: 0.0,
+                        intercept: 0.0,
                         normalized_weight: 0.0,
                         improvement_score: 0.0,
                         baseline_validation_mse: 0.0,
@@ -2109,7 +2114,7 @@ fn update_cross_variable_dependencies(
                 if dependency.samples.len() > MAX_CROSS_VARIABLE_SAMPLES {
                     dependency.samples.remove(0);
                 }
-                if let Some((slope, baseline_mse, linked_mse)) =
+                if let Some((slope, intercept, baseline_mse, linked_mse)) =
                     dependency_validation(&dependency.samples) {
                     dependency.baseline_validation_mse = baseline_mse;
                     dependency.linked_validation_mse = linked_mse;
@@ -2118,7 +2123,8 @@ fn update_cross_variable_dependencies(
                     dependency.last_validation_at_ms = Some(event_time_ms);
                     if linked_mse + 1e-12 < baseline_mse && slope.abs() > 1e-9 {
                         dependency.active = true;
-                        dependency.signed_influence = slope.clamp(-1.0, 1.0);
+                        dependency.signed_influence = slope;
+                        dependency.intercept = intercept;
                         dependency.improvement_score =
                             ((baseline_mse - linked_mse) / baseline_mse).clamp(0.0, 1.0);
                         dependency.validation_passes = dependency.validation_passes.saturating_add(1);
@@ -2129,6 +2135,7 @@ fn update_cross_variable_dependencies(
                         if dependency.failed_validation_passes >= CROSS_VARIABLE_DEACTIVATION_FAILURES {
                             dependency.active = false;
                             dependency.signed_influence = 0.0;
+                            dependency.intercept = 0.0;
                             dependency.normalized_weight = 0.0;
                             dependency.improvement_score = 0.0;
                         }
@@ -2574,8 +2581,13 @@ pub fn evaluate_adaptive_snapshot(
             let target_index = schema.variables.iter().position(|variable| variable.key == dependency.target_key)
                 .ok_or(AdaptiveMechanicsError::InvalidSnapshot)?;
             if values[target_index].is_some() {
-                if let Some(previous_source_value) = relationships.last_completed_values[source_index] {
-                    let contribution = previous_source_value * dependency.signed_influence * dependency.normalized_weight;
+                if let (Some(previous_source_value), Some(previous_target_value)) = (
+                    relationships.last_completed_values[source_index],
+                    relationships.last_completed_values[target_index],
+                ) {
+                    let predicted_target = dependency.intercept
+                        + dependency.signed_influence * previous_source_value;
+                    let contribution = (predicted_target - previous_target_value) * dependency.normalized_weight;
                     if !contribution.is_finite() {
                         return Err(AdaptiveMechanicsError::InvalidSnapshot);
                     }
@@ -4345,7 +4357,7 @@ mod causal_dependency_promotion_tests {
         let last_at = samples.last().unwrap().event_time_ms;
         learner.cross_variable_dependencies.push(CrossVariableDependencyState {
             source_key: "source".into(), target_key: "target".into(), samples,
-            active: true, signed_influence: 1.0, normalized_weight: 1.0,
+            active: true, signed_influence: 1.0, intercept: 0.0, normalized_weight: 1.0,
             improvement_score: 1.0, baseline_validation_mse: 0.1,
             linked_validation_mse: 0.0, validation_samples: 12,
             validation_passes: 1, failed_validation_passes: 0,
