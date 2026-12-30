@@ -8566,7 +8566,7 @@ pub(crate) async fn ingest(
                                                                     "event_persisted":false,"decision_generated":false
                                                                 })));
                                                             };
-                                                            let mut payload = serde_json::to_value(account_decision)
+                                                            let mut payload = serde_json::to_value(&account_decision)
                                                                 .unwrap_or(serde_json::Value::Null);
                                                             payload["edge_lifecycle"] = serde_json::to_value(
                                                                 checkpoint.edge_lifecycle.clone(),
