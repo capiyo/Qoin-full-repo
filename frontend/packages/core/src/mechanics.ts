@@ -20,6 +20,9 @@ export type MechanicsVector = {
   magnitude: number | null;
   weight: number | null;
   spacing: number | null;
+  hierarchyNormalizedValue?: number | null;
+  hierarchyDirectionalValue?: number | null;
+  hierarchyCoverage?: number;
   origin: MechanicsPoint;
   end: MechanicsPoint;
 };
