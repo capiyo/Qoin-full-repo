@@ -6595,6 +6595,42 @@ async fn persist_worker_adaptive_mechanics_decision(
         hierarchy_workflow_id: adaptive_mechanics_workflow_id(worker_key),
     };
     state.instrument_workers.set_adaptive_mechanics_checkpoint(worker_key, checkpoint).await?;
+
+    // Publish an immutable, exact-account decision record. The shared
+    // instrument diagnostic is never a substitute for this owner/broker/
+    // account/instrument-scoped decision and cannot mutate this record.
+    let decision_record_id = format!(
+        "{}:{}|{}:{}|{}:{}|{}:{}|{}",
+        worker_key.owner.len(), worker_key.owner,
+        worker_key.broker.len(), worker_key.broker,
+        worker_key.account.len(), worker_key.account,
+        worker_key.instrument.len(), worker_key.instrument,
+        tick.event_time_ms,
+    );
+    let account_decisions = state.database.collection::<Document>("account_live_mechanics_decisions");
+    let decision_document = doc! {
+        "_id": &decision_record_id,
+        "owner_uid": &worker_key.owner,
+        "broker_id": &worker_key.broker,
+        "account_id": &worker_key.account,
+        "instrument_id": &worker_key.instrument,
+        "venue_id": &schema.venue_id,
+        "event_time_ms": tick.event_time_ms,
+        "schema_fingerprint": &schema.schema_fingerprint,
+        "hierarchy_workflow_id": adaptive_mechanics_workflow_id(worker_key),
+        "decision": mongodb::bson::to_bson(&decision)
+            .map_err(|error| format!("account Mechanics decision serialization failed: {error}"))?,
+        "execution_authorized": false,
+        "orders_authorized": false,
+        "source": "account_scoped_adaptive_mechanics_worker",
+    };
+    account_decisions.update_one(
+        doc! { "_id": &decision_record_id },
+        doc! { "$setOnInsert": decision_document },
+        Some(UpdateOptions::builder().upsert(true).build()),
+    ).await.map_err(|error| format!(
+        "account-scoped Mechanics decision persistence failed: {error}"
+    ))?;
     Ok(decision)
 }
 
