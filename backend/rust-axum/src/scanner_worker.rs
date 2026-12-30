@@ -674,6 +674,9 @@ pub(crate) async fn record_state_paced_execution(
         .map(str::to_owned));
     let adaptive_edge_eligible_at_ms = option_i64(adaptive_edge.as_ref()
         .and_then(|approval| approval.get_i64("adaptive_edge_eligible_at_ms").ok()));
+    let account_risk_plan_id = option_string(adaptive_edge.as_ref()
+        .and_then(|approval| approval.get_str("account_risk_plan_id").ok())
+        .map(str::to_owned));
     let attempt = doc! {
         "owner_uid": owner_uid,
         "broker_id": broker_id,
@@ -697,6 +700,7 @@ pub(crate) async fn record_state_paced_execution(
         "adaptive_edge_direction": adaptive_edge_direction.clone(),
         "adaptive_edge_venue_id": adaptive_edge_venue_id.clone(),
         "adaptive_edge_eligible_at_ms": adaptive_edge_eligible_at_ms.clone(),
+        "account_risk_plan_id": account_risk_plan_id.clone(),
         "updated_at_ms": now_ms
     };
     let mut set_fields = doc! {
@@ -719,6 +723,7 @@ pub(crate) async fn record_state_paced_execution(
         "execution_adaptive_edge_direction": adaptive_edge_direction,
         "execution_adaptive_edge_venue_id": adaptive_edge_venue_id,
         "execution_adaptive_edge_eligible_at_ms": adaptive_edge_eligible_at_ms,
+        "execution_account_risk_plan_id": account_risk_plan_id,
         "execution_updated_at_ms": now_ms
     };
     // Per-owner recency is separate from the shared record's global latest
