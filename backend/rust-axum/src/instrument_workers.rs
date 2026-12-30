@@ -58,8 +58,7 @@ impl AdaptiveMechanicsWorkerCheckpoint {
     pub fn validate_for_worker(&self, key: &InstrumentWorkerKey) -> Result<(), String> {
         if self.owner_uid != key.owner || self.broker_id != key.broker
             || self.account_id != key.account || self.worker_instrument_id != key.instrument
-            || self.schema.venue_id != key.broker
-            || self.hierarchy_workflow_id != adaptive_mechanics_workflow_id(key)
+                        || self.hierarchy_workflow_id != adaptive_mechanics_workflow_id(key)
             || self.last_decision_at_ms.is_some_and(|timestamp| timestamp <= 0)
         {
             return Err("Adaptive Mechanics checkpoint worker identity mismatch".into());
@@ -89,8 +88,8 @@ pub struct InstrumentWorkerState {
     pub patterns: HashMap<String, serde_json::Value>,
     pub thresholds: HashMap<String, f64>,
     pub learning_state: serde_json::Value,
-    /// Per-worker activity-bar timing state; absent only for legacy checkpoints
-    /// until the canonical provider instrument specification is first observed.
+    /// Per-worker Adaptive Mechanics state, scoped to this exact worker identity.
+    /// Never initialized by copying a shared instrument-level learner.
     #[serde(default)]
     pub adaptive_mechanics: Option<AdaptiveMechanicsWorkerCheckpoint>,
     #[serde(default)]
@@ -1062,7 +1061,8 @@ fn migrate_worker_state_schema(mut state: InstrumentWorkerState) -> Result<Instr
             }
             state.provider_activity_threshold = None;
             state.provider_activity_accumulator = 0.0;
-            state.schema_version = 5;
+            state.adaptive_mechanics = None;
+            state.schema_version = 6;
         }
         5 => {
             // The worker-local Adaptive Mechanics slot is new in v6. It starts
