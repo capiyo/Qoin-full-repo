@@ -636,6 +636,14 @@ pub(crate) async fn record_state_paced_execution(
         .and_then(|record| record.get_str("instrument_id").ok())
         .map(str::to_owned)
         .or_else(|| None);
+    let instrument_id = match instrument_id {
+        Some(value) => Some(value),
+        None => state.state_paced_decisions.find_one(
+            scanner_decision_record_filter(decision_id),
+            Some(FindOneOptions::builder().projection(doc! {"symbol":1}).build()),
+        ).await.ok().flatten()
+            .and_then(|record| record.get_str("symbol").ok().map(str::to_owned)),
+    };
     let adaptive_edge = if let Some(client_order_id) = client_order_id {
         let approvals = state.database.collection::<Document>("portfolio_risk_approvals");
         match approvals.find_one(doc! {
