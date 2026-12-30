@@ -4819,7 +4819,7 @@ pub(crate) async fn submit_live_order_for_owner(
     owner_uid: String,
     submission: BrokerOrderSubmission,
 ) -> impl IntoResponse {
-    if !live_execution_release_approved() {
+    if !submission.order.reduce_only && !live_execution_release_approved() {
         return (StatusCode::LOCKED, Json(serde_json::json!({
             "error":"live execution release approval is not enabled; no order was submitted",
             "dispatch_started":false
@@ -4828,49 +4828,51 @@ pub(crate) async fn submit_live_order_for_owner(
     if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
         return (status, Json(serde_json::json!({"error":"user account is unavailable; order rejected","dispatch_started":false})));
     }
-    match crate::payments::live_wallet_eligibility(&s, &owner_uid).await {
-        Ok((true, _, _)) => {}
-        Ok((false, balance_kes, Some(minimum_kes))) => {
-            return (StatusCode::PAYMENT_REQUIRED, Json(serde_json::json!({
-                "error":"cleared Qoin wallet funds are below the configured live-trading threshold",
-                "wallet_balance_kes":balance_kes,"wallet_minimum_kes":minimum_kes,"dispatch_started":false
-            })));
+    if !submission.order.reduce_only {
+        match crate::payments::live_wallet_eligibility(&s, &owner_uid).await {
+            Ok((true, _, _)) => {}
+            Ok((false, balance_kes, Some(minimum_kes))) => {
+                return (StatusCode::PAYMENT_REQUIRED, Json(serde_json::json!({
+                    "error":"cleared Qoin wallet funds are below the configured live-trading threshold",
+                    "wallet_balance_kes":balance_kes,"wallet_minimum_kes":minimum_kes,"dispatch_started":false
+                })));
+            }
+            Ok((false, balance_kes, None)) => {
+                return (StatusCode::LOCKED, Json(serde_json::json!({
+                    "error":"QOIN_LIVE_MIN_WALLET_KES is not configured; live trading remains locked",
+                    "wallet_balance_kes":balance_kes,"dispatch_started":false
+                })));
+            }
+            Err(status) => return (status, Json(serde_json::json!({
+                "error":"Qoin wallet eligibility could not be verified; order rejected","dispatch_started":false
+            }))),
         }
-        Ok((false, balance_kes, None)) => {
-            return (StatusCode::LOCKED, Json(serde_json::json!({
-                "error":"QOIN_LIVE_MIN_WALLET_KES is not configured; live trading remains locked",
-                "wallet_balance_kes":balance_kes,"dispatch_started":false
-            })));
+        let enabled = match s.trading_controls.find_one(doc!{"_id":"execution"}, None).await {
+            Ok(Some(control)) => control.get_bool("enabled").unwrap_or(false),
+            Ok(None) => false,
+            Err(error) => {
+                tracing::error!(error=%error, "trading kill-switch lookup failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"trading control unavailable; order rejected"})));
+            }
+        };
+        if !enabled {
+            return (StatusCode::LOCKED, Json(serde_json::json!({"error":"trading kill switch is engaged; order rejected"})));
         }
-        Err(status) => return (status, Json(serde_json::json!({
-            "error":"Qoin wallet eligibility could not be verified; order rejected","dispatch_started":false
-        }))),
-    }
-    let enabled = match s.trading_controls.find_one(doc!{"_id":"execution"}, None).await {
-        Ok(Some(control)) => control.get_bool("enabled").unwrap_or(false),
-        Ok(None) => false,
-        Err(error) => {
-            tracing::error!(error=%error, "trading kill-switch lookup failed");
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"trading control unavailable; order rejected"})));
+        match crate::live_execution::scanner_lease_is_current(
+            &s,
+            &owner_uid,
+            submission.scanner_lease_owner.as_deref(),
+            submission.scanner_lease_generation,
+        ).await {
+            Ok(true) => {}
+            Ok(false) => return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error":"scanner lease is missing, expired or has been replaced",
+                "dispatch_started":false
+            }))),
+            Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":error,"dispatch_started":false
+            }))),
         }
-    };
-    if !enabled {
-        return (StatusCode::LOCKED, Json(serde_json::json!({"error":"trading kill switch is engaged; order rejected"})));
-    }
-    match crate::live_execution::scanner_lease_is_current(
-        &s,
-        &owner_uid,
-        submission.scanner_lease_owner.as_deref(),
-        submission.scanner_lease_generation,
-    ).await {
-        Ok(true) => {}
-        Ok(false) => return (StatusCode::LOCKED, Json(serde_json::json!({
-            "error":"scanner lease is missing, expired or has been replaced",
-            "dispatch_started":false
-        }))),
-        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "error":error,"dispatch_started":false
-        }))),
     }
     let broker_id = submission.broker_id.trim().to_ascii_lowercase();
     if broker_id.is_empty() || broker_id.len() > 64 {
