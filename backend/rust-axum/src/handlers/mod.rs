@@ -7577,6 +7577,7 @@ pub(crate) async fn ingest(
                                     && current.schema.schema_fingerprint == entry.schema.schema_fingerprint
                                     && event.ts_ms > current.last_tick_event_time_ms
                                     && event.ts_ms > current.checkpoint_updated_at_ms {
+                                    current.learner = entry.learner.clone();
                                     let trained = match current.learner.observe_tick(&current.schema, &tick) {
                                         Ok(value) => value,
                                         Err(error) => { tracing::warn!(%error, instrument_id=%entry.instrument_id, "adaptive tick relationship sample rejected"); false }
