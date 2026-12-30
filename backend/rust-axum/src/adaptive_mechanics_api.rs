@@ -640,6 +640,12 @@ pub(super) async fn observe(
                 observation.quality = if observation.value.is_some() {
                     mainstream.coverage.clamp(0.0, 1.0)
                 } else { 0.0 };
+                observation.source = mainstream.direct_source.clone()
+                    .unwrap_or_else(|| format!("adaptive_hierarchy:{}", mainstream.key));
+                observation.event_time_ms = mainstream.event_time_ms
+                    .unwrap_or(request.snapshot.event_time_cutoff_ms);
+                observation.available_at_ms = mainstream.available_at_ms
+                    .unwrap_or(request.snapshot.event_time_cutoff_ms);
             }
         }
     }
