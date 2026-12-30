@@ -164,12 +164,25 @@ function VariableMeasurements({frame}:{frame:MechanicsFrame}) {
 }
 type HierarchyFeederView = {
   key:string; mainstream_key:string; status:"available"|"missing"|"stale"|"invalid"|"unsupported"|string; normalized_value:number|null;
-  directional_value:number|null; quality:number; learned_influence:number; source:string;
+  directional_value:number|null; interconnected_value?:number|null; interconnected_directional_value?:number|null;
+  quality:number; learned_influence:number; source:string;
   event_time_ms?:number; available_at_ms?:number;
 };
 type HierarchyMainstreamView = { key:string; normalized_value:number|null; directional_value:number|null; coverage:number; feeder_keys:string[] };
+type HierarchyRelationshipView = {
+  source_key:string; target_key:string; source_provenance:string; target_provenance:string;
+  normalization_fingerprint:string; training:{count:number}; validation_samples:number;
+  validation_baseline_sse:number; validation_model_sse:number; signed_influence:number;
+  weight:number; confidence:number; status:"candidate"|"active"|"rejected"|string;
+};
+type HierarchySnapshotView = {
+  event_time_ms?:number; feeders:HierarchyFeederView[]; mainstreams?:HierarchyMainstreamView[];
+  normalized_market_vector?:Array<number|null>; market_normalized_value?:number|null;
+  market_directional_value?:number|null; layer_keys:string[]; all_layer_relationships:number[][];
+  feeder_relationship_states?:HierarchyRelationshipView[]; mainstream_relationship_states?:HierarchyRelationshipView[];
+};
 type AdaptiveReplayDecision = QoinVectorDecision & {
-  hierarchy?:{normalized_snapshot?:{event_time_ms?:number;feeders:HierarchyFeederView[];mainstreams?:HierarchyMainstreamView[];normalized_market_vector?:Array<number|null>;market_normalized_value?:number|null;market_directional_value?:number|null;layer_keys:string[];all_layer_relationships:number[][]}}|null;
+  hierarchy?:{normalized_snapshot?:HierarchySnapshotView}|null;
   feature_names?:string[];
   feature_values?:Array<number|null>;
   attention?:number[][];
@@ -218,7 +231,8 @@ function FeederCanvas({feeders,width,hierarchy,mainstreamKey}:{feeders:Hierarchy
       return {x:500+(ndcX*.5+.5)*1000,y:340+(.5-ndcY*.5)*680,z:vz,scale:Math.max(.25,Math.min(3,7.2/(7.2-vz)))};
     };
     const base=feeders.map((feeder,i)=>{
-      const value=feeder.directional_value==null?0:Math.max(-1,Math.min(1,feeder.directional_value));
+      const connected=feeder.interconnected_directional_value??feeder.directional_value;
+      const value=connected==null?0:Math.max(-1,Math.min(1,connected));
       const y=1-(i/Math.max(1,feeders.length-1))*2,ring=Math.sqrt(Math.max(0,1-y*y)),angle=golden*i+.7;
       const p:[number,number,number]=[
         Math.cos(angle)*ring*radius*(1+Math.abs(value)*.12),
@@ -243,12 +257,12 @@ function FeederCanvas({feeders,width,hierarchy,mainstreamKey}:{feeders:Hierarchy
     const curve=(a:number[],c:number[],b:number[],t:number)=>{
       const u=1-t;return a.map((v,i)=>v*u*u+2*c[i]*u*t+b[i]*t*t);
     };
-    const layerIndex=new Map((hierarchy?.layer_keys??[]).map((key,index)=>[key,index]));
-    const matrix=hierarchy?.all_layer_relationships??[];
+    const feederLinks=hierarchy?.feeder_relationship_states??[];
     const learnedStrength=(left:string,right:string)=>{
-      const a=layerIndex.get(left),b=layerIndex.get(right);
-      const value=a!=null&&b!=null?matrix[a]?.[b]:undefined;
-      return typeof value==="number"&&Number.isFinite(value)?Math.max(0,Math.min(1,Math.abs(value))):0;
+      const source=left.replace(/^feeder:/,""),target=right.replace(/^feeder:/,"");
+      const forward=feederLinks.find(link=>link.source_key===source&&link.target_key===target&&link.status==="active");
+      const reverse=feederLinks.find(link=>link.source_key===target&&link.target_key===source&&link.status==="active");
+      return Math.max(forward?forward.weight*forward.confidence:0,reverse?reverse.weight*reverse.confidence:0);
     };
     let edgeIndex=0;
     for(let i=0;i<nodes.length;i++)for(let j=i+1;j<nodes.length;j++){
@@ -258,7 +272,7 @@ function FeederCanvas({feeders,width,hierarchy,mainstreamKey}:{feeders:Hierarchy
       edgeIndex++;
     }
     const spokes=nodes.map((node,i)=>({key:"spoke-"+i,d:"M"+center.x+" "+center.y+" L"+node.point.x+" "+node.point.y,
-      opacity:.08+learnedStrength("feeder:"+feeders[i].key,"mainstream:"+mainstreamKey)*.78}));
+      opacity:.08+Math.max(0,Math.min(1,feeders[i].learned_influence*feeders[i].quality))*.78}));
     // Desktop's three orthogonal 2.85-radius guide planes.
     const guides=Array.from({length:3},(_,plane)=>{
       const pts=Array.from({length:97},(_,step)=>{
@@ -376,17 +390,10 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     const adaptive=visibleDecision as AdaptiveReplayDecision|null;
     const positions=adaptive?.variable_positions??adaptive?.adaptive_v2?.variable_positions;
     const hierarchy=adaptive?.hierarchy?.normalized_snapshot;
-    const layerIndex=new Map((hierarchy?.layer_keys??[]).map((key,index)=>[key,index]));
-    const matrix=hierarchy?.all_layer_relationships??[];
-    const hierarchyWires:Array<{from:string;to:string;weight:number}>=[];
-    for(let left=0;left<(hierarchy?.mainstreams?.length??0);left++){
-      for(let right=left+1;right<(hierarchy?.mainstreams.length??0);right++){
-        const a=hierarchy!.mainstreams![left],b=hierarchy!.mainstreams![right];
-        const ai=layerIndex.get("mainstream:"+a.key),bi=layerIndex.get("mainstream:"+b.key);
-        const weight=ai!=null&&bi!=null?matrix[ai]?.[bi]:undefined;
-        if(typeof weight==="number"&&Number.isFinite(weight))hierarchyWires.push({from:a.key,to:b.key,weight});
-      }
-    }
+    const hierarchyWires=(hierarchy?.mainstream_relationship_states??[])
+      .filter(link=>link.status==="active")
+      .map(link=>({from:link.source_key,to:link.target_key,
+        weight:link.signed_influence*link.weight*link.confidence}));
     const positioned={...base,vectors:base.vectors.map(vector=>{
       const mainstream=hierarchy?.mainstreams?.find(item=>item.key===vector.name);
       const hierarchyFields=mainstream?{
@@ -405,7 +412,8 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
       const end=direction==null?origin:{x:origin.x+Math.cos(direction)*length,y:origin.y+Math.sin(direction)*length};
       return {...vector,...hierarchyFields,origin,end};
     })};
-    return hierarchyWires.length?{...positioned,wires:hierarchyWires}:positioned;
+    return Array.isArray(hierarchy?.mainstream_relationship_states)
+      ?{...positioned,wires:hierarchyWires}:positioned;
   },[visibleDecision,mechanicsProfile]);
   const displayFrame=useMemo(()=>getMechanicsMotionFrame(motion.current,clock()),[frameTick,frame]);
   const selected=selection.selectedId?frame.vectors.find(v=>v.name===selection.selectedId)??null:null;
