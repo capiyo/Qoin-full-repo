@@ -4092,7 +4092,7 @@ mod adaptive_mechanics_registry_replay_tests {
         let config = AdaptiveMechanicsConfig::default();
         let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
         let mut trace = Vec::new();
-        for index in 0..12 {
+        for index in 0..64 {
             let window = replay_window(&schema, index);
             // Decision is always computed before the current completed bar is learned.
             let decision = evaluate_adaptive_snapshot(&schema, &learner, &window, &config).unwrap();
@@ -4110,7 +4110,7 @@ mod adaptive_mechanics_registry_replay_tests {
     fn adaptive_mechanics_registry_replay_matches_identical_and_mid_restart_runs() {
         let normal = run_replay(None);
         let identical = run_replay(None);
-        let restarted = run_replay(Some(6));
+        let restarted = run_replay(Some(32));
         assert_eq!(normal, identical, "identical event streams must produce identical snapshots, decisions and checkpoint bytes");
         assert_eq!(normal, restarted, "checkpoint restart must preserve every registry and learner coordinate");
     }
@@ -4256,5 +4256,74 @@ mod provider_feeder_registry_tests {
         hierarchy.mainstreams[0].feeders[0].source = "unavailable:provider".into();
         hierarchy.instrument_id = "another-instrument".into();
         assert!(learner.register_provider_feeders(&schema, &hierarchy).is_err());
+    }
+}
+
+
+#[cfg(test)]
+mod causal_dependency_promotion_tests {
+    use super::*;
+
+    fn schema() -> AdaptiveVariableSchema {
+        let metadata = InstrumentFeatureMetadata {
+            instrument_id: "dependency-test".into(), venue_id: "provider".into(),
+            market_type: "forex".into(), supported_variable_keys: vec!["source".into(), "target".into()],
+        };
+        let capabilities = vec![
+            ProviderVariableCapability { key: "source".into(), label: "Source".into(),
+                source: "provider:source".into(), prior_directional_weight: 0.5, enabled: true },
+            ProviderVariableCapability { key: "target".into(), label: "Target".into(),
+                source: "provider:target".into(), prior_directional_weight: 0.5, enabled: true },
+        ];
+        discover_adaptive_schema(&metadata, &capabilities).unwrap()
+    }
+
+    fn window(schema: &AdaptiveVariableSchema, index: usize, target: f64) -> AdaptiveWindowSnapshot {
+        let start = 1_800_000_000_000_i64 + index as i64 * ADAPTIVE_WINDOW_DURATION_MS;
+        let cutoff = start + ADAPTIVE_WINDOW_DURATION_MS;
+        let source = (index as f64 * 0.37).sin() * 0.8;
+        AdaptiveWindowSnapshot {
+            instrument_id: schema.instrument_id.clone(), venue_id: schema.venue_id.clone(),
+            window_start_ms: start, event_time_cutoff_ms: cutoff,
+            variables: vec![
+                AdaptiveVariableObservation { key: "source".into(), value: Some(source), quality: 1.0,
+                    source: "provider:source".into(), event_time_ms: cutoff - 1_000, available_at_ms: cutoff - 500 },
+                AdaptiveVariableObservation { key: "target".into(), value: Some(target), quality: 1.0,
+                    source: "provider:target".into(), event_time_ms: cutoff - 1_000, available_at_ms: cutoff - 500 },
+            ],
+            spread_bps: Some(1.0), spread_age_ms: Some(100),
+        }
+    }
+
+    #[test]
+    fn previous_completed_bar_link_requires_strict_held_out_improvement_and_replays() {
+        let schema = schema();
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        for index in 0..40 {
+            let target = if index == 0 { 0.0 } else {
+                (((index - 1) as f64) * 0.37).sin() * 0.8
+            };
+            learner.observe_window(&schema, &window(&schema, index, target)).unwrap();
+        }
+        let dependency = learner.cross_variable_dependencies.iter()
+            .find(|dependency| dependency.source_key == "source" && dependency.target_key == "target")
+            .expect("causal source-to-target candidate must be recorded");
+        assert!(dependency.samples.len() >= MIN_CROSS_VARIABLE_SAMPLES);
+        assert!(dependency.active, "the held-out link must strictly outperform the previous-target baseline");
+        assert!(dependency.linked_validation_mse < dependency.baseline_validation_mse);
+        assert!(dependency.signed_influence > 0.0);
+        assert!((dependency.normalized_weight - 1.0).abs() < 1e-9);
+
+        let checkpoint = learner.serialize_checkpoint().unwrap();
+        let restored = AdaptiveRelationshipState::restore_checkpoint(&schema, &checkpoint).unwrap();
+        assert_eq!(restored, learner);
+        let next_index = 40;
+        let next_target = (39.0 * 0.37).sin() * 0.8;
+        let next = window(&schema, next_index, next_target);
+        let decision = evaluate_adaptive_snapshot(&schema, &restored, &next,
+            &AdaptiveMechanicsConfig::default()).unwrap();
+        assert!(decision.active_cross_variable_dependencies.iter()
+            .any(|key| key == "source->target"));
+        assert_ne!(decision.cross_variable_contributions[1], 0.0);
     }
 }
