@@ -1939,6 +1939,21 @@ pub(crate) async fn get_position_operation(
                                             let instrument_spec=operation.get_document("instrument_spec").ok()
                                                 .and_then(|value|mongodb::bson::from_document::<crate::broker_contract::InstrumentSpec>(value.clone()).ok());
                                             if let (Some(receipt),Some(pre_close_position),Some(account_currency),Some(instrument_spec))=(receipt,pre_close_position,account_currency,instrument_spec) {
+                                                let operation_instrument = operation.get_str("instrument_id").unwrap_or_default();
+                                                if !receipt.broker_id.eq_ignore_ascii_case(&broker_id)
+                                                    || receipt.account_id != account_id
+                                                    || receipt.client_order_id != idempotency_key
+                                                    || receipt.broker_order_id.trim().is_empty()
+                                                    || pre_close_position.validate(&broker_id, &account_id).is_err()
+                                                    || pre_close_position.position_id != position_id
+                                                    || (!operation_instrument.is_empty() && operation_instrument != pre_close_position.instrument_id)
+                                                    || instrument_spec.validate().is_err()
+                                                    || !instrument_spec.broker_id.eq_ignore_ascii_case(&broker_id)
+                                                    || instrument_spec.instrument_id != pre_close_position.instrument_id
+                                                {
+                                                    reconciliation_error = Some("pre-close snapshot, instrument contract and provider receipt do not share the exact durable position identity".into());
+                                                    reconciliation_status = Some("accounting_pending".into());
+                                                } else {
                                                 match adapter.execution_reports(
                                                     &owner_uid,&account_id,&receipt.broker_order_id,from_ms,to_ms
                                                 ).await {
@@ -2056,6 +2071,7 @@ pub(crate) async fn get_position_operation(
                                                         }
                                                     }
                                                     Err(error)=>reconciliation_error=Some(error.to_string()),
+                                                }
                                                 }
                                             } else {
                                                 reconciliation_error=Some("pre-close position, account currency, instrument specification or broker receipt is missing; settlement cannot be reconstructed".into());
