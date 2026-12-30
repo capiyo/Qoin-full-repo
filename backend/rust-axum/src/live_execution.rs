@@ -2901,6 +2901,48 @@ mod tests {
     }
 
     #[test]
+    fn account_local_stop_is_bound_to_equity_contract_and_timing_calibration() {
+        use crate::broker_contract::{BrokerAccountSnapshot, OrderSide, PortfolioRiskPolicy};
+        let now_ms = 100_000_i64;
+        let (mut order, _, instrument, quote) = aggregate_risk_fixtures(now_ms);
+        let account = BrokerAccountSnapshot {
+            broker_id: "test-broker".into(),
+            account_id: "account-1".into(),
+            account_currency: "USD".into(),
+            balance: Some(Decimal::from(10_000)),
+            account_healthy: true,
+            trading_enabled: true,
+            equity: Decimal::from(10_000),
+            available_margin: Decimal::from(10_000),
+            gross_exposure: Decimal::ZERO,
+            daily_realized_pnl: Decimal::ZERO,
+            daily_unrealized_pnl: Decimal::ZERO,
+            open_positions: 0,
+            pending_orders: 0,
+            observed_at_ms: now_ms - 100,
+        };
+        let policy = PortfolioRiskPolicy::default();
+        let (buy_stop, risk_budget, _) = account_local_protective_stop_price(
+            &order, &quote, &instrument, &account, &policy, 100.0,
+        ).unwrap();
+        assert!(buy_stop < quote.bid);
+        let buy_loss = (quote.bid - buy_stop) * order.quantity
+            * instrument.contract_multiplier * instrument.price_currency_to_account_rate;
+        assert!(buy_loss <= risk_budget);
+        order.side = OrderSide::Sell;
+        let (sell_stop, sell_budget, _) = account_local_protective_stop_price(
+            &order, &quote, &instrument, &account, &policy, 100.0,
+        ).unwrap();
+        assert!(sell_stop > quote.ask);
+        let sell_loss = (sell_stop - quote.ask) * order.quantity
+            * instrument.contract_multiplier * instrument.price_currency_to_account_rate;
+        assert!(sell_loss <= sell_budget);
+        assert!(account_local_protective_stop_price(
+            &order, &quote, &instrument, &account, &policy, 0.0,
+        ).is_err());
+    }
+
+    #[test]
     fn adaptive_opportunity_requires_current_persisted_matching_edge_eligibility() {
         let mut opportunity = doc! {
             "strategy_version": "adaptive-mechanics-v1",
