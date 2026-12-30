@@ -2414,14 +2414,31 @@ pub(crate) async fn get_decision_execution_attempts(
     if decision_id.trim().is_empty() || decision_id.len() > 128 {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"valid decision_id is required"})));
     }
+    let projection = Some(FindOneOptions::builder()
+        .projection(doc! {"_id":0,"execution_attempts":1}).build());
     let record = match s.state_paced_decisions.find_one(
-        doc! {"decision_id": &decision_id},
-        Some(FindOneOptions::builder().projection(doc! {"_id":0,"execution_attempts":1}).build())
+        doc! {"decision_id": &decision_id}, projection.clone(),
     ).await {
         Ok(Some(record)) => record,
-        Ok(None) => return (StatusCode::NOT_FOUND, Json(serde_json::json!({
-            "error":"decision not found for this owner", "decision_id":decision_id
-        }))),
+        Ok(None) => {
+            let account_decisions = s.database.collection::<Document>("account_live_mechanics_decisions");
+            match account_decisions.find_one(
+                doc! {"_id": &decision_id, "owner_uid": &owner_uid}, projection,
+            ).await {
+                Ok(Some(record)) => record,
+                Ok(None) => return (StatusCode::NOT_FOUND, Json(serde_json::json!({
+                    "error":"account or market decision not found for this owner",
+                    "decision_id":decision_id
+                }))),
+                Err(error) => {
+                    tracing::error!(error=%error, owner_uid=%owner_uid, decision_id=%decision_id,
+                        "account decision execution-attempt lookup failed");
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"account decision execution attempts unavailable"
+                    })));
+                }
+            }
+        }
         Err(error) => {
             tracing::error!(error=%error, owner_uid=%owner_uid, decision_id=%decision_id,
                 "decision execution-attempt lookup failed");
