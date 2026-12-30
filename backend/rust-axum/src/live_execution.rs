@@ -2002,8 +2002,7 @@ pub(crate) async fn get_position_operation(
                                                                                 {
                                                                                     reconciliation_error = Some("close settlement identity does not match the exact durable operation and provider position".into());
                                                                                     reconciliation_status = Some("accounting_pending".into());
-                                                                                    continue;
-                                                                                }
+                                                                                } else {
                                                                                 match crate::execution_accounting::persist_position_close_settlement(
                                                                                     &fill_ledger,&settlement_ledger,&close_identity,&idempotency_key,&settlement
                                                                                 ).await {
@@ -2026,6 +2025,7 @@ pub(crate) async fn get_position_operation(
                                                                                         reconciliation_error=Some(format!("broker fills were reconciled but durable settlement ledger append failed: {error}"));
                                                                                         reconciliation_status=Some("accounting_pending".into());
                                                                                     }
+                                                                                }
                                                                                 }
                                                                             }
                                                                             Err(error)=>{
