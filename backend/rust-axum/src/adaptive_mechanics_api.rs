@@ -711,7 +711,8 @@ pub(super) async fn observe(
                         .filter_map(|feeder| feeder.normalized_value.map(|value| (feeder.key.clone(), value)))
                         .collect::<std::collections::BTreeMap<_, _>>();
                     let mainstream_values = hierarchy_snapshot.mainstreams.iter()
-                        .filter_map(|mainstream| mainstream.directional_value
+                        .filter_map(|mainstream| mainstream.base_directional_value
+                            .or(mainstream.directional_value)
                             .map(|value| (mainstream.key.clone(), value)))
                         .collect::<std::collections::BTreeMap<_, _>>();
                     if !feeder_values.is_empty() || !mainstream_values.is_empty() {
