@@ -206,6 +206,8 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
           item.broker_id?.toLowerCase() === selectedAccount.broker_id.toLowerCase()
           && item.account_id === selectedAccount.account_id
           && canonicalInstrumentId(item.instrument_id ?? "") === canonicalInstrumentId(orderInstrumentId)
+          && item.live_decision_authority === true
+          && item.edge_execution_eligible === true
         );
         const action = accountDecision?.action?.toUpperCase();
         if (active) {
