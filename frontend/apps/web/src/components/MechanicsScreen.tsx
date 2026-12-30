@@ -774,7 +774,7 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
             const age = hierarchy?.event_time_ms != null && feeder.event_time_ms != null ? Math.max(0, hierarchy.event_time_ms - feeder.event_time_ms) : null;
             return <div key={feeder.key} style={{display:"grid",gap:3,padding:"7px 0",borderBottom:"1px solid #2B3139"}}>
               <strong style={{fontSize:11,color:"#EAECEF"}}>{feeder.key.replaceAll("_"," ")} · {feeder.normalized_value == null ? "UNAVAILABLE" : feeder.normalized_value.toFixed(4)}</strong>
-              <span style={{fontSize:10,color:"#848E9C"}}>{feeder.status.toUpperCase()} · Direction {feeder.directional_value == null ? "—" : feeder.directional_value.toFixed(4)} · Quality {feeder.quality.toFixed(3)} · Age {age == null ? "—" : Math.round(age/1000)+"s"}</span>
+              <span style={{fontSize:10,color:"#848E9C"}}>{(feeder.status ?? "missing").toUpperCase()} · Direction {feeder.directional_value == null ? "—" : feeder.directional_value.toFixed(4)} · Quality {feeder.quality.toFixed(3)} · Age {age == null ? "—" : Math.round(age/1000)+"s"}</span>
               <span style={{fontSize:10,color:"#848E9C"}}>Source: {feeder.source}</span>
             </div>;
           })}
