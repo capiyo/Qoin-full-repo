@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_HIERARCHY_DIMENSIONS: usize = 1024;
+pub const MAX_HIERARCHY_RELATIONSHIPS: usize = 65_536;
 const EPSILON: f64 = 1e-9;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -55,9 +56,12 @@ impl HierarchicalVectorSchema {
         let mut feeder_keys = BTreeSet::new();
         let mut feeder_sources = BTreeSet::new();
         let mut count = 0usize;
+        let mut relationship_count = self.mainstreams.len().saturating_mul(self.mainstreams.len().saturating_sub(1));
         for m in &self.mainstreams {
             if m.key.trim().is_empty() || m.label.trim().is_empty()
                 || !main_keys.insert(m.key.as_str()) { return Err("invalid or duplicate mainstream".into()); }
+            relationship_count = relationship_count.saturating_add(
+                m.feeders.len().saturating_mul(m.feeders.len().saturating_sub(1)));
             for f in &m.feeders {
                 count += 1;
                 if f.key.trim().is_empty() || f.label.trim().is_empty() || f.source.trim().is_empty()
@@ -71,6 +75,9 @@ impl HierarchicalVectorSchema {
             }
         }
         if count > MAX_HIERARCHY_DIMENSIONS { return Err("hierarchical vector exceeds dimension limit".into()); }
+        if relationship_count > MAX_HIERARCHY_RELATIONSHIPS {
+            return Err("hierarchical relationship network exceeds safety limit".into());
+        }
         if self.fingerprint.trim().is_empty() { return Err("hierarchical schema fingerprint is missing".into()); }
         Ok(())
     }
@@ -165,6 +172,10 @@ pub struct HierarchicalVectorSnapshot {
     pub layer_keys: Vec<String>,
     #[serde(default)]
     pub all_layer_relationships: Vec<Vec<f64>>,
+    #[serde(default)]
+    pub feeder_relationship_states: Vec<FeederRelationshipState>,
+    #[serde(default)]
+    pub mainstream_relationship_states: Vec<MainstreamRelationshipState>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -522,7 +533,9 @@ impl HierarchicalVectorLearner {
             event_time_ms, feeders:normalized, mainstreams, market_vector:values,
             normalized_market_vector, market_normalized_value, market_directional_value:market_value,
             cross_mainstream_relationships:relationships, layer_keys:self.layer_keys.clone(),
-            all_layer_relationships })
+            all_layer_relationships,
+            feeder_relationship_states:self.feeder_relationships.values().cloned().collect(),
+            mainstream_relationship_states:self.mainstream_relationships.values().cloned().collect() })
     }
 
     /// Outcome feedback updates only feeders present in the original decision sample.
@@ -868,6 +881,26 @@ impl HierarchicalVectorLearner {
                     || !relationship.validation_model_sse.is_finite() || relationship.validation_model_sse < 0.0
                     || !["candidate","active","rejected"].contains(&relationship.status.as_str())
                     || (relationship.status != "active" && relationship.weight != 0.0)
+            })
+            || state.mainstream_relationships.values().any(|relationship| {
+                relationship.training.count > state.observations.saturating_add(512)
+                    || (relationship.training.count > 0 && (
+                        !relationship.training.mean_left.is_finite() || !relationship.training.mean_right.is_finite()
+                        || !relationship.training.co_moment.is_finite() || !relationship.training.m2_left.is_finite()
+                        || !relationship.training.m2_right.is_finite() || relationship.training.m2_left < -EPSILON
+                        || relationship.training.m2_right < -EPSILON))
+            })
+            || schema.mainstreams.iter().any(|target| {
+                let total = state.mainstream_relationships.values()
+                    .filter(|relationship| relationship.target_key == target.key && relationship.status == "active")
+                    .map(|relationship| relationship.weight).sum::<f64>();
+                total > 0.0 && (total - 1.0).abs() > 1e-6
+            })
+            || schema.mainstreams.iter().any(|target| {
+                let total = state.feeder_relationships.values()
+                    .filter(|relationship| relationship.target_key == target.key && relationship.status == "active")
+                    .map(|relationship| relationship.weight).sum::<f64>();
+                total > 0.0 && (total - 1.0).abs() > 1e-6
             })
             || state.feeder_relationships.values().any(|relationship| {
                 relationship.source_key == relationship.target_key
