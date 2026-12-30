@@ -2139,8 +2139,8 @@ mod tests {
             account:"account".into(), instrument:instrument.into() }
     }
 
-    #[test]
-    fn adaptive_mechanics_tick_checkpoint_is_bound_to_exact_account_worker() {
+    #[tokio::test]
+    async fn adaptive_mechanics_tick_checkpoint_is_bound_to_exact_account_worker() {
         let worker = key("EURUSD");
         let metadata = crate::adaptive_mechanics::InstrumentFeatureMetadata {
             instrument_id: worker.instrument.clone(),
@@ -2207,6 +2207,18 @@ mod tests {
         ] {
             assert!(checkpoint.validate_for_worker(&mismatched).is_err());
         }
+
+        let supervisor = InstrumentWorkerSupervisor::new(Some(1), Some(1));
+        supervisor.start_worker(worker.clone(), None).await.unwrap();
+        let mut signals = supervisor.subscribe_live();
+        supervisor.set_adaptive_mechanics_checkpoint(&worker, checkpoint.clone()).await.unwrap();
+        let signal = tokio::time::timeout(Duration::from_secs(1), signals.recv())
+            .await.unwrap().unwrap();
+        assert_eq!(signal.key, worker);
+        assert_eq!(signal.payload["execution_authorized"], serde_json::Value::Bool(false));
+        assert_eq!(signal.payload["workflow_id"], adaptive_mechanics_workflow_id(&signal.key));
+        assert_eq!(signal.payload["decision_at_ms"], serde_json::json!(timestamp));
+        supervisor.stop_worker(&signal.key).await.unwrap();
     }
 
     #[test]
