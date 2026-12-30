@@ -3406,3 +3406,108 @@ mod authoritative_variable_registry_tests {
         assert!(AdaptiveRelationshipState::restore_checkpoint(&schema, &corrupt).is_err());
     }
 }
+
+
+#[cfg(test)]
+mod adaptive_mechanics_registry_replay_tests {
+    use super::*;
+
+    fn replay_schema() -> AdaptiveVariableSchema {
+        let metadata = InstrumentFeatureMetadata {
+            instrument_id: "replay-eurusd".into(),
+            venue_id: "provider-replay".into(),
+            market_type: "forex".into(),
+            supported_variable_keys: vec!["flow".into(), "volatility".into(), "momentum".into()],
+        };
+        let capabilities = vec![
+            ProviderVariableCapability { key: "flow".into(), label: "Flow".into(),
+                source: "provider:trades".into(), prior_directional_weight: 0.4, enabled: true },
+            ProviderVariableCapability { key: "volatility".into(), label: "Volatility".into(),
+                source: "provider:atr".into(), prior_directional_weight: -0.3, enabled: true },
+            ProviderVariableCapability { key: "momentum".into(), label: "Momentum".into(),
+                source: "provider:bars".into(), prior_directional_weight: 0.3, enabled: true },
+        ];
+        discover_adaptive_schema(&metadata, &capabilities).unwrap()
+    }
+
+    fn replay_window(schema: &AdaptiveVariableSchema, index: usize) -> AdaptiveWindowSnapshot {
+        let start = 1_800_000_000_000_i64 + index as i64 * ADAPTIVE_WINDOW_DURATION_MS;
+        let cutoff = start + ADAPTIVE_WINDOW_DURATION_MS;
+        let phase = index as f64 * 0.31;
+        let values = [
+            ("flow", Some(phase.sin())),
+            ("volatility", if index == 4 { None } else { Some(phase.cos() * 0.7) }),
+            ("momentum", Some((phase * 0.6).sin())),
+        ];
+        AdaptiveWindowSnapshot {
+            instrument_id: schema.instrument_id.clone(),
+            venue_id: schema.venue_id.clone(),
+            window_start_ms: start,
+            event_time_cutoff_ms: cutoff,
+            variables: schema.variables.iter().map(|definition| {
+                let value = values.iter().find(|(key, _)| *key == definition.key.as_str())
+                    .and_then(|(_, value)| *value);
+                let stale = index == 7 && definition.key == "momentum";
+                AdaptiveVariableObservation {
+                    key: definition.key.clone(),
+                    value,
+                    quality: if value.is_some() { if stale { 0.5 } else { 1.0 } } else { 0.0 },
+                    source: definition.source.clone(),
+                    event_time_ms: cutoff - if stale { 120_000 } else { 1_000 },
+                    available_at_ms: cutoff - if stale { 110_000 } else { 500 },
+                }
+            }).collect(),
+            spread_bps: Some(1.0),
+            spread_age_ms: Some(if index == 7 { 120_000 } else { 100 }),
+        }
+    }
+
+    fn run_replay(restart_after: Option<usize>) -> (Vec<(AdaptiveWindowSnapshot, AdaptiveMechanicsDecision)>, Vec<u8>) {
+        let schema = replay_schema();
+        let config = AdaptiveMechanicsConfig::default();
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        let mut trace = Vec::new();
+        for index in 0..12 {
+            let window = replay_window(&schema, index);
+            // Decision is always computed before the current completed bar is learned.
+            let decision = evaluate_adaptive_snapshot(&schema, &learner, &window, &config).unwrap();
+            trace.push((window.clone(), decision));
+            learner.observe_window(&schema, &window).unwrap();
+            if restart_after == Some(index + 1) {
+                let checkpoint = learner.serialize_checkpoint().unwrap();
+                learner = AdaptiveRelationshipState::restore_checkpoint(&schema, &checkpoint).unwrap();
+            }
+        }
+        (trace, learner.serialize_checkpoint().unwrap())
+    }
+
+    #[test]
+    fn adaptive_mechanics_registry_replay_matches_identical_and_mid_restart_runs() {
+        let normal = run_replay(None);
+        let identical = run_replay(None);
+        let restarted = run_replay(Some(6));
+        assert_eq!(normal, identical, "identical event streams must produce identical snapshots, decisions and checkpoint bytes");
+        assert_eq!(normal, restarted, "checkpoint restart must preserve every registry and learner coordinate");
+    }
+
+    #[test]
+    fn registry_replay_rejects_duplicate_out_of_order_and_invalid_feeders() {
+        let schema = replay_schema();
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        let first = replay_window(&schema, 0);
+        learner.observe_window(&schema, &first).unwrap();
+
+        let mut duplicate = replay_window(&schema, 1);
+        duplicate.variables.push(duplicate.variables[0].clone());
+        assert!(matches!(learner.observe_window(&schema, &duplicate),
+            Err(AdaptiveMechanicsError::DuplicateObservation(_))));
+
+        let mut invalid = replay_window(&schema, 1);
+        invalid.variables[0].value = Some(f64::NAN);
+        assert_eq!(learner.observe_window(&schema, &invalid), Err(AdaptiveMechanicsError::InvalidSnapshot));
+
+        assert_eq!(learner.observe_window(&schema, &first), Err(AdaptiveMechanicsError::OutOfOrderWindow));
+        assert!(learner.variable_registry.iter().any(|entry| entry.learning_observations > 0));
+        assert!(learner.variable_registry.iter().all(|entry| entry.learning_observations <= learner.observations));
+    }
+}
