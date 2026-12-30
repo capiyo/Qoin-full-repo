@@ -198,6 +198,9 @@ pub(crate) struct BrokerOrderSubmission {
     /// Defaults empty only for deserializing legacy order records during reconciliation.
     #[serde(default)]
     pub(crate) decision_id: String,
+    /// Backend-resolved account Mechanics decision identity; never accepted from clients.
+    #[serde(default, skip_deserializing)]
+    pub(crate) account_mechanics_decision_id: String,
     pub(crate) broker_id: String,
     pub(crate) order: broker_contract::NormalizedOrder,
     pub(crate) preflight: broker_contract::ExecutionPreflight,
