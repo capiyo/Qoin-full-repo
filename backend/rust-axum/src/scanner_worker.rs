@@ -625,24 +625,38 @@ pub(crate) async fn record_state_paced_execution(
     let acknowledged_at_bson = option_i64(acknowledged_at_ms);
     let now_ms = chrono::Utc::now().timestamp_millis();
     let account_decisions = state.database.collection::<Document>("account_live_mechanics_decisions");
-    let account_decision_record = account_decisions.find_one(doc! {
-        "_id": decision_id,
-        "owner_uid": owner_uid,
-        "broker_id": broker_id,
-        "account_id": account_id,
-    }, Some(FindOneOptions::builder().projection(doc! {"instrument_id":1}).build())).await
-        .ok().flatten();
+    let account_decision_identity = decision_id.ends_with("|window") || decision_id.ends_with("|tick");
+    let account_decision_record = if account_decision_identity {
+        match account_decisions.find_one(doc! {
+            "_id": decision_id,
+            "owner_uid": owner_uid,
+            "broker_id": broker_id,
+            "account_id": account_id,
+        }, Some(FindOneOptions::builder().projection(doc! {"instrument_id":1}).build())).await {
+            Ok(record) => record,
+            Err(error) => {
+                tracing::error!(error=%error, owner_uid=%owner_uid, decision_id=%decision_id,
+                    broker_id=%broker_id, account_id=%account_id,
+                    "account Mechanics decision identity lookup failed while recording execution");
+                None
+            }
+        }
+    } else {
+        None
+    };
     let instrument_id = account_decision_record.as_ref()
         .and_then(|record| record.get_str("instrument_id").ok())
-        .map(str::to_owned)
-        .or_else(|| None);
-    let instrument_id = match instrument_id {
-        Some(value) => Some(value),
-        None => state.state_paced_decisions.find_one(
-            scanner_decision_record_filter(decision_id),
-            Some(FindOneOptions::builder().projection(doc! {"symbol":1}).build()),
-        ).await.ok().flatten()
-            .and_then(|record| record.get_str("symbol").ok().map(str::to_owned)),
+        .map(str::to_owned);
+    let instrument_id = if account_decision_identity {
+        instrument_id
+    } else {
+        instrument_id.or_else(|| None).or_else(|| async {
+            state.state_paced_decisions.find_one(
+                scanner_decision_record_filter(decision_id),
+                Some(FindOneOptions::builder().projection(doc! {"symbol":1}).build()),
+            ).await.ok().flatten()
+                .and_then(|record| record.get_str("symbol").ok().map(str::to_owned))
+        }.await)
     };
     let adaptive_edge = if let Some(client_order_id) = client_order_id {
         let approvals = state.database.collection::<Document>("portfolio_risk_approvals");
@@ -739,45 +753,48 @@ pub(crate) async fn record_state_paced_execution(
         },
         "$set": set_fields.clone()
     };
-    let decisions = &state.state_paced_decisions;
-    match decisions.update_one(
-        scanner_decision_record_filter(decision_id),
-        update.clone(),
-        None,
-    ).await {
-        Ok(result) if result.matched_count == 0 => {
-            // Account Mechanics decisions own their execution history. Never
-            // attach an account attempt to a shared instrument decision.
-            let account_decisions = state.database.collection::<Document>("account_live_mechanics_decisions");
-            let mut account_fields = set_fields;
-            account_fields.insert("account_execution_updated_at_ms", now_ms);
-            if let Err(error) = account_decisions.update_one(
-                doc! {
-                    "_id": decision_id,
-                    "owner_uid": owner_uid,
-                    "broker_id": broker_id,
-                    "account_id": account_id,
+    if account_decision_identity {
+        let mut account_fields = set_fields;
+        account_fields.insert("account_execution_updated_at_ms", now_ms);
+        match account_decisions.update_one(
+            doc! {
+                "_id": decision_id,
+                "owner_uid": owner_uid,
+                "broker_id": broker_id,
+                "account_id": account_id,
+            },
+            doc! {
+                "$push": {
+                    "execution_attempts": {
+                        "$each": [attempt],
+                        "$slice": -200_i64
+                    }
                 },
-                doc! {
-                    "$push": {
-                        "execution_attempts": {
-                            "$each": [attempt],
-                            "$slice": -200_i64
-                        }
-                    },
-                    "$set": account_fields
-                },
-                None,
-            ).await {
-                tracing::error!(error=%error, owner_uid=%owner_uid, decision_id=%decision_id,
-                    broker_id=%broker_id, account_id=%account_id,
-                    "account Mechanics decision execution record could not be updated");
-            }
+                "$set": account_fields
+            },
+            None,
+        ).await {
+            Ok(result) if result.matched_count == 0 => tracing::error!(
+                owner_uid=%owner_uid, decision_id=%decision_id, broker_id=%broker_id,
+                account_id=%account_id,
+                "account Mechanics decision disappeared before execution attempt persistence"
+            ),
+            Ok(_) => {}
+            Err(error) => tracing::error!(error=%error, owner_uid=%owner_uid,
+                decision_id=%decision_id, broker_id=%broker_id, account_id=%account_id,
+                "account Mechanics decision execution record could not be updated"),
         }
-        Ok(_) => {}
-        Err(error) => tracing::error!(error=%error, owner_uid=%owner_uid, decision_id=%decision_id,
-            broker_id=%broker_id, account_id=%account_id,
-            "state-paced decision execution record could not be updated"),
+    } else {
+        match state.state_paced_decisions.update_one(
+            scanner_decision_record_filter(decision_id),
+            update,
+            None,
+        ).await {
+            Ok(_) => {}
+            Err(error) => tracing::error!(error=%error, owner_uid=%owner_uid,
+                decision_id=%decision_id, broker_id=%broker_id, account_id=%account_id,
+                "shared market diagnostic execution record could not be updated"),
+        }
     }
     let controls = state.database.collection::<Document>("scanner_controls");
     let _ = controls.update_one(doc! { "owner_uid": owner_uid }, doc! { "$set": {
