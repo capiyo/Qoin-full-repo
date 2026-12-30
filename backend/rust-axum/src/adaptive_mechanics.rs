@@ -1949,6 +1949,9 @@ fn cross_variable_state_valid(
         || state.cross_variable_dependencies.len() > MAX_CROSS_VARIABLE_DEPENDENCIES
     { return false; }
     let keys = schema.variables.iter().map(|variable| variable.key.as_str()).collect::<BTreeSet<_>>();
+    if state.cross_variable_dependencies.windows(2).any(|pair| {
+        (&pair[0].source_key, &pair[0].target_key) >= (&pair[1].source_key, &pair[1].target_key)
+    }) { return false; }
     let mut pairs = BTreeSet::new();
     for dependency in &state.cross_variable_dependencies {
         if dependency.source_key == dependency.target_key
@@ -1968,10 +1971,15 @@ fn cross_variable_state_valid(
             || dependency.linked_validation_mse < 0.0
             || dependency.failed_validation_passes > CROSS_VARIABLE_DEACTIVATION_FAILURES
             || dependency.last_validation_at_ms.is_some_and(|timestamp| timestamp <= 0
-                || state.last_completed_at_ms.is_some_and(|last| timestamp > last))
+                || state.last_completed_at_ms.is_some_and(|last| timestamp > last)
+                || dependency.samples.last().is_none_or(|sample| timestamp > sample.event_time_ms))
             || dependency.samples.last().is_some_and(|sample|
                 state.last_completed_at_ms.is_none_or(|last| sample.event_time_ms > last))
+            || (!dependency.active && (dependency.normalized_weight != 0.0
+                || dependency.signed_influence != 0.0 || dependency.improvement_score != 0.0))
             || (dependency.active && (dependency.normalized_weight <= 0.0
+                || dependency.failed_validation_passes >= CROSS_VARIABLE_DEACTIVATION_FAILURES
+                || dependency.samples.len() < MIN_CROSS_VARIABLE_SAMPLES
                 || dependency.signed_influence == 0.0
                 || dependency.improvement_score <= 0.0
                 || dependency.last_validation_at_ms.is_none()
@@ -1998,6 +2006,7 @@ fn cross_variable_state_valid(
             let registered = entry.cross_variable_dependencies.iter().map(String::as_str)
                 .collect::<BTreeSet<_>>();
             registered.len() != entry.cross_variable_dependencies.len()
+                || entry.cross_variable_dependencies.windows(2).any(|pair| pair[0] >= pair[1])
                 || registered != expected_sources
         }) { return false; }
     }
