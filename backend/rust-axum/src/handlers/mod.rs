@@ -8709,6 +8709,16 @@ pub(crate) async fn ingest(
                                                             "event_persisted":false,"decision_generated":false
                                                         })));
                                                     };
+                                                    if account_hierarchy.event_time_ms != adaptive_snapshot.event_time_cutoff_ms {
+                                                        tracing::error!(workflow=%workflow,
+                                                            account_hierarchy_event_ms=account_hierarchy.event_time_ms,
+                                                            global_event_ms=adaptive_snapshot.event_time_cutoff_ms,
+                                                            "account hierarchy did not observe the completed window cutoff");
+                                                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                            "error":"account hierarchy is stale for the completed Mechanics window",
+                                                            "event_persisted":false,"decision_generated":false
+                                                        })));
+                                                    }
                                                     let account_snapshot = match adaptive_window_from_hierarchy(
                                                         &schema, account_hierarchy,
                                                         adaptive_snapshot.spread_bps,
