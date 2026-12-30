@@ -178,7 +178,7 @@ type AdaptiveReplayDecision = QoinVectorDecision & {
   adaptive_v2?:{variable_positions?:Record<string,{x:number;y:number}>};
   action?:string;
 };
-function isAdaptiveReplayDecision(decision:QoinVectorDecision|null):boolean{
+function isAdaptiveReplayDecision(decision:QoinVectorDecision|null):decision is AdaptiveReplayDecision{
   const trace=decision as AdaptiveReplayDecision|null;
   if(!trace)return false;
   const names=trace.feature_names,attention=trace.attention,learned=trace.learned_relationships;
