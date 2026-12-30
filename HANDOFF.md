@@ -1168,3 +1168,17 @@ Trace the actual order persistence and reconciliation consumers of `BrokerOrderS
 ### Exact next implementation action
 
 Inspect and update the order ledger's unique-index creation and every decision/audit/reconciliation query so opening-order idempotency is keyed by owner + broker + account + instrument + account Mechanics decision ID, not merely the account decision ID or shared market decision. Ensure audit records retain both generic market-window provenance and account decision/edge identity. Then implement full-key account live session/position checkpoints and eliminate shared `state_paced_sessions` ownership from execution, with durable recovery after phone disconnect and worker lease loss. Add regression coverage for two accounts on one instrument, concurrent retries, restart reconciliation and reduce-only exits. No builds/tests/scripts/CI.
+
+
+## Shared state-paced decision removed from scanner and dispatch authority — 2026-12-30 — UNTESTED
+
+- `ce94f32afaed1cba9eda6e9c3f0d20d30e643923` removes the scanner's global `state_paced_decisions` query. It now enumerates only completed-window, edge-eligible decisions from `account_live_mechanics_decisions` for the exact owner/broker/account and derives direction from that account's nested Adaptive Mechanics decision.
+- `57822063c134de5f0a4146d901729b1c005b14cd` removes the shared state-paced decision lookup and latest-decision supersession check from `dispatch_state_paced_order`. Opening-order authorization is now based on the exact account decision record and its account-local eligible edge lifecycle, plus the exact worker lease and the existing provider/risk/timing gates. Reduce-only orders no longer require a shared learner decision record.
+- `d924e7e0df4e16d0ac7b6cf007a02cec100b6b22` uses the Adaptive Mechanics window freshness horizon rather than the shared state-paced config for account decision freshness.
+- `e5ecb76c6584452b235c14a6f075d7c114b31ae2` changes scanner entry sizing to the provider's exact minimum quantity until a persisted account-owned sizing policy is available, and removes the shared learner's protective stop from the account path. With no account-local protective stop plan, automated opening dispatch remains fail-closed; no shared stop is borrowed.
+- `26a6eba3a650c82416cb8cfe086a5a98450671f1` carries account decision and edge identity into the durable portfolio-risk approval and execution audit payload.
+- No builds, tests, compilers, formatters, scripts or CI were run. All changes are UNTESTED.
+
+### Exact next implementation action
+
+Add an account-owned risk plan to each account decision/worker checkpoint: derive quantity, protective stop and risk budget from that exact broker account's fresh balance/equity, instrument contract, quote, configured risk policy and account-local timing calibration. Keep the provider-guaranteed protective-stop gate and aggregate portfolio risk checks; do not borrow shared state-paced size/stop. Ensure scanner decisions use the exact account ID, edge ID and risk plan through dispatch. Then update API and web/mobile consumers to surface account decisions and edge/timing state, and audit every remaining reference to shared state-paced sessions/positions so none can authorize or veto account execution. Add same-owner multi-account order/idempotency/reconciliation tests and restart/lease-loss tests. Do not run builds/tests/scripts/CI.
