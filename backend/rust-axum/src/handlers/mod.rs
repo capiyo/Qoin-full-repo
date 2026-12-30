@@ -6667,6 +6667,60 @@ async fn evaluate_open_position_model_exit(
     Ok(Some((position, decision)))
 }
 
+fn adaptive_window_from_hierarchy(
+    schema: &crate::adaptive_mechanics::AdaptiveVariableSchema,
+    hierarchy: &crate::adaptive_vector_hierarchy::HierarchicalVectorSnapshot,
+    spread_bps: Option<f64>,
+    spread_age_ms: Option<i64>,
+) -> Result<crate::adaptive_mechanics::AdaptiveWindowSnapshot, String> {
+    if hierarchy.event_time_ms <= 0
+        || hierarchy.instrument_id != schema.instrument_id
+        || hierarchy.venue_id != schema.venue_id
+        || !hierarchy.mainstreams.iter().map(|item| item.key.as_str())
+            .eq(schema.variables.iter().map(|item| item.key.as_str()))
+    {
+        return Err("account hierarchy does not match the exact Mechanics window schema".into());
+    }
+    let variables = hierarchy.mainstreams.iter().map(|mainstream| {
+        let value = mainstream.directional_value.map(|direction| direction.clamp(-1.0, 1.0));
+        let event_time_ms = mainstream.event_time_ms.unwrap_or(hierarchy.event_time_ms);
+        let available_at_ms = mainstream.available_at_ms.unwrap_or(hierarchy.event_time_ms);
+        crate::adaptive_mechanics::AdaptiveVariableObservation {
+            key: mainstream.key.clone(),
+            value,
+            quality: if value.is_some() { mainstream.coverage.clamp(0.0, 1.0) } else { 0.0 },
+            source: mainstream.direct_source.clone()
+                .unwrap_or_else(|| format!("account_adaptive_hierarchy:{}", mainstream.key)),
+            event_time_ms,
+            available_at_ms,
+        }
+    }).collect::<Vec<_>>();
+    if variables.iter().any(|observation|
+        observation.event_time_ms <= 0 || observation.event_time_ms > hierarchy.event_time_ms
+            || observation.available_at_ms < observation.event_time_ms
+            || observation.available_at_ms > hierarchy.event_time_ms
+            || !observation.quality.is_finite() || !(0.0..=1.0).contains(&observation.quality)
+            || observation.value.is_some_and(|value| !value.is_finite() || !(-1.0..=1.0).contains(&value))
+    ) {
+        return Err("account hierarchy produced a non-causal Mechanics window observation".into());
+    }
+    if spread_bps.is_some_and(|spread| !spread.is_finite() || spread < 0.0)
+        || spread_age_ms.is_some_and(|age| age < 0)
+    {
+        return Err("immutable provider spread observation is invalid".into());
+    }
+    Ok(crate::adaptive_mechanics::AdaptiveWindowSnapshot {
+        instrument_id: schema.instrument_id.clone(),
+        venue_id: schema.venue_id.clone(),
+        window_start_ms: hierarchy.event_time_ms
+            .saturating_sub(crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS),
+        event_time_cutoff_ms: hierarchy.event_time_ms,
+        variables,
+        spread_bps,
+        spread_age_ms,
+    })
+}
+
 async fn persist_worker_adaptive_mechanics_decision(
     state: &AppState,
     worker_key: &crate::instrument_workers::InstrumentWorkerKey,
@@ -8655,8 +8709,10 @@ pub(crate) async fn ingest(
                                                             "event_persisted":false,"decision_generated":false
                                                         })));
                                                     };
-                                                    let account_snapshot = match adaptive_window_with_hierarchy(
-                                                        &schema, &adaptive_snapshot, account_hierarchy,
+                                                    let account_snapshot = match adaptive_window_from_hierarchy(
+                                                        &schema, account_hierarchy,
+                                                        adaptive_snapshot.spread_bps,
+                                                        adaptive_snapshot.spread_age_ms,
                                                     ) {
                                                         Ok(value) => value,
                                                         Err(error) => {
