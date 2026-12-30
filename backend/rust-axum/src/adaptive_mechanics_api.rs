@@ -368,6 +368,13 @@ pub(super) async fn observe(
     headers: HeaderMap,
     Json(request): Json<ObserveAdaptiveWindowRequest>,
 ) -> Result<Json<Value>, StatusCode> {
+    // Caller-authored feature windows and feeder measurements are not an
+    // authoritative source for adaptive learning. Only the trusted ingestion
+    // service may use this legacy window API; live decisions use the canonical
+    // provider reducer and provider_feeder_adapter boundary.
+    if !crate::handlers::ledger_maintenance_token_authorized(&headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
     let owner_uid = authenticated_owner_uid(&state, &headers).await?;
     if request.broker_id.trim().is_empty() || request.broker_id.len() > 80
         || request.account_id.trim().is_empty() || request.account_id.len() > 160
