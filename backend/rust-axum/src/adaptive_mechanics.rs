@@ -458,6 +458,7 @@ pub struct AdaptiveFeederRegistryEntry {
     pub normalization_polarity: f64,
     pub update_path: String,
     pub learning_observations: u64,
+    pub matured_outcomes: u64,
     pub last_observed_at_ms: Option<i64>,
     pub stale_after_ms: Option<i64>,
 }
@@ -557,6 +558,7 @@ impl AdaptiveRelationshipState {
                     normalization_polarity: 1.0,
                     update_path: "provider_observation".into(),
                     learning_observations: 0,
+                    matured_outcomes: 0,
                     last_observed_at_ms: None,
                     stale_after_ms: None,
                 }],
@@ -663,6 +665,10 @@ impl AdaptiveRelationshipState {
                     normalization_polarity: feeder.normalization.polarity,
                     update_path: "provider_feeder_adapter".into(),
                     learning_observations: previous_observations,
+                    matured_outcomes: entry.feeders.iter()
+                        .find(|previous| previous.key == feeder.key && previous.source == feeder.source)
+                        .map(|previous| previous.matured_outcomes)
+                        .unwrap_or(0),
                     last_observed_at_ms: entry.feeders.iter()
                         .find(|previous| previous.key == feeder.key && previous.source == feeder.source)
                         .and_then(|previous| previous.last_observed_at_ms),
@@ -677,6 +683,44 @@ impl AdaptiveRelationshipState {
             }
         }
         self.variable_registry = next_registry;
+        Ok(())
+    }
+
+    /// Mirror the hierarchy learner's outcome-trained feeder weights and counts
+    /// into the authoritative Adaptive Mechanics registry checkpoint.
+    pub fn sync_provider_feeder_learning_state(
+        &mut self,
+        schema: &AdaptiveVariableSchema,
+        hierarchy: &crate::adaptive_vector_hierarchy::HierarchicalVectorSchema,
+        learner: &crate::adaptive_vector_hierarchy::HierarchicalVectorLearner,
+    ) -> Result<(), String> {
+        if !registry_matches_schema(&self.variable_registry, schema)
+            || hierarchy.validate().is_err()
+            || hierarchy.instrument_id != schema.instrument_id
+            || hierarchy.venue_id != schema.venue_id
+            || learner.schema_fingerprint != hierarchy.fingerprint
+        {
+            return Err("provider feeder learning state identity is invalid".into());
+        }
+        let mut next = self.variable_registry.clone();
+        for entry in &mut next {
+            let mut total = 0.0;
+            for feeder in &mut entry.feeders {
+                let weight = learner.feeder_influence.get(&feeder.key)
+                    .copied().ok_or_else(|| format!("provider feeder learner weight missing: {}", feeder.key))?;
+                if !weight.is_finite() || !(0.0..=1.0).contains(&weight) {
+                    return Err("provider feeder learner weight is outside [0,1]".into());
+                }
+                feeder.normalized_weight = weight;
+                feeder.matured_outcomes = learner.feeder_outcome_counts.get(&feeder.key).copied().unwrap_or(0);
+                total += weight;
+            }
+            let all_zero = entry.feeders.iter().all(|feeder| feeder.normalized_weight == 0.0);
+            if !total.is_finite() || (!entry.feeders.is_empty() && !all_zero && (total - 1.0).abs() > 1e-9) {
+                return Err("learned provider feeder weights are not normalized within their mainstream".into());
+            }
+        }
+        self.variable_registry = next;
         Ok(())
     }
 
