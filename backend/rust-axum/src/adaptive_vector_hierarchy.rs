@@ -495,9 +495,9 @@ mod tests {
     #[test] fn feeder_values_aggregate_without_parent_value_copying() {
         let s=schema(); let mut l=HierarchicalVectorLearner::new(&s).unwrap();
         let snap=l.observe(&s,1000,&[
-            FeederMeasurement{key:"ewma".into(),raw_value:Some(1.0),quality:1.0,source:"market:ewma".into(),event_time_ms:900,available_at_ms:900},
-            FeederMeasurement{key:"atr".into(),raw_value:Some(-1.0),quality:1.0,source:"market:atr".into(),event_time_ms:900,available_at_ms:900},
-            FeederMeasurement{key:"depth".into(),raw_value:None,quality:0.0,source:"book:depth".into(),event_time_ms:900,available_at_ms:900}
+            FeederMeasurement{key:"ewma".into(),raw_value:Some(1.0),quality:1.0,source:"market:ewma".into(),event_time_ms:900,available_at_ms:900,status:FeederStatus::Available},
+            FeederMeasurement{key:"atr".into(),raw_value:Some(-1.0),quality:1.0,source:"market:atr".into(),event_time_ms:900,available_at_ms:900,status:FeederStatus::Available},
+            FeederMeasurement{key:"depth".into(),raw_value:None,quality:0.0,source:"book:depth".into(),event_time_ms:900,available_at_ms:900,status:FeederStatus::Missing}
         ]).unwrap();
         assert_eq!(snap.feeders[0].normalized_value,Some((0.5+0.5f64.tanh()).clamp(0.0,1.0)));
         assert_eq!(snap.feeders[1].normalized_value,Some((0.5-0.5f64.tanh()).clamp(0.0,1.0)));
@@ -525,9 +525,9 @@ mod tests {
         let old_schema=schema();
         let mut learner=HierarchicalVectorLearner::new(&old_schema).unwrap();
         let measurements=vec![
-            FeederMeasurement{key:"ewma".into(),raw_value:Some(0.8),quality:1.0,source:"market:ewma".into(),event_time_ms:100,available_at_ms:100},
-            FeederMeasurement{key:"atr".into(),raw_value:Some(0.4),quality:1.0,source:"market:atr".into(),event_time_ms:100,available_at_ms:100},
-            FeederMeasurement{key:"depth".into(),raw_value:Some(0.6),quality:1.0,source:"book:depth".into(),event_time_ms:100,available_at_ms:100},
+            FeederMeasurement{key:"ewma".into(),raw_value:Some(0.8),quality:1.0,source:"market:ewma".into(),event_time_ms:100,available_at_ms:100,status:FeederStatus::Available},
+            FeederMeasurement{key:"atr".into(),raw_value:Some(0.4),quality:1.0,source:"market:atr".into(),event_time_ms:100,available_at_ms:100,status:FeederStatus::Available},
+            FeederMeasurement{key:"depth".into(),raw_value:Some(0.6),quality:1.0,source:"book:depth".into(),event_time_ms:100,available_at_ms:100,status:FeederStatus::Available},
         ];
         learner.observe(&old_schema,100,&measurements).unwrap();
         let mut next_schema=old_schema.clone();
@@ -549,7 +549,7 @@ mod tests {
     }
     #[test] fn rejects_non_causal_and_duplicate_feeders() {
         let s=schema(); let mut l=HierarchicalVectorLearner::new(&s).unwrap();
-        let bad=FeederMeasurement{key:"ewma".into(),raw_value:Some(1.0),quality:1.0,source:"market:ewma".into(),event_time_ms:1100,available_at_ms:1100};
+        let bad=FeederMeasurement{key:"ewma".into(),raw_value:Some(1.0),quality:1.0,source:"market:ewma".into(),event_time_ms:1100,available_at_ms:1100,status:FeederStatus::Available};
         assert!(l.observe(&s,1000,&[bad]).is_err());
     }
 }
