@@ -7691,6 +7691,8 @@ pub(crate) async fn ingest(
                                                     })));
                                                 }
                                             };
+                                            let hierarchy_schema =
+                                                crate::provider_feeder_adapter::schema_for_adaptive_variables(&schema);
                                             adaptive_snapshot.variables = hierarchy_snapshot.mainstreams.iter().map(|mainstream| {
                                                 let source_time = hierarchy_snapshot.feeders.iter()
                                                     .filter(|feeder| feeder.mainstream_key == mainstream.key
@@ -8008,6 +8010,31 @@ pub(crate) async fn ingest(
                                                     "coverage":0.0
                                                 }));
                                             } else {
+                                                if hierarchy_snapshot.event_time_ms != adaptive_snapshot.event_time_cutoff_ms {
+                                                    tracing::error!(instrument_id=%definition.instrument_id,
+                                                        hierarchy_time=hierarchy_snapshot.event_time_ms,
+                                                        window_time=adaptive_snapshot.event_time_cutoff_ms,
+                                                        "provider hierarchy snapshot is not the completed Mechanics bar");
+                                                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                        "error":"provider hierarchy snapshot is not aligned to completed bar",
+                                                        "event_persisted":false,"decision_generated":false
+                                                    })));
+                                                }
+                                                if let Err(error) = learner.register_provider_feeders(&schema, &hierarchy_schema)
+                                                    .and_then(|_| learner.sync_provider_feeder_snapshot_weights(
+                                                        &schema, &hierarchy_schema, &hierarchy_snapshot,
+                                                    ))
+                                                    .and_then(|_| learner.observe_provider_feeder_snapshot(
+                                                        &schema, &hierarchy_schema, &hierarchy_snapshot,
+                                                    ))
+                                                {
+                                                    tracing::error!(error, instrument_id=%definition.instrument_id,
+                                                        "live Adaptive Mechanics feeder registry update failed");
+                                                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                        "error":"live provider feeder registry update failed",
+                                                        "event_persisted":false,"decision_generated":false
+                                                    })));
+                                                }
                                                 // Mature prior decisions only after a later market price is observable.
                                                 // This occurs before evaluation so the current decision can use past labels,
                                                 // never its own future outcome.
@@ -8348,11 +8375,10 @@ pub(crate) async fn ingest(
                                                                 }
                                                             }
                                                         }
-                                                        // Evaluate first, then learn from this completed window.
-                                                        // A failed Mongo write leaves the old checkpoint authoritative.
-                                                        if adaptive_snapshot.variables.iter().any(|item|
-                                                            item.value.is_some() && item.quality > 0.0
-                                                        ) {
+                                                        // Evaluate first, then learn from every completed window.
+                                                        // Missing coordinates remain None; a failed Mongo write leaves
+                                                        // the old checkpoint authoritative.
+                                                        {
                                                             if let Err(error) = learner.observe_window(
                                                                 &schema, &adaptive_snapshot,
                                                             ) {
