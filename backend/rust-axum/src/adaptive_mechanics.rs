@@ -810,6 +810,7 @@ impl AdaptiveRelationshipState {
                     return Err("provider feeder learned weight is outside [0,1]".into());
                 }
                 feeder.normalized_weight = observed.learned_influence;
+                feeder.matured_outcomes = observed.matured_outcomes;
             }
             let total = entry.feeders.iter().map(|feeder| feeder.normalized_weight).sum::<f64>();
             let all_zero = entry.feeders.iter().all(|feeder| feeder.normalized_weight == 0.0);
