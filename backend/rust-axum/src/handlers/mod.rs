@@ -2407,12 +2407,16 @@ pub(crate) async fn get_algorithm_decision(
             }
             Ok(None) if query.decision_id.is_some() => {
                 let account_decisions = s.database.collection::<Document>("account_live_mechanics_decisions");
-                match account_decisions.find_one(doc! {
+                let mut account_filter = doc! {
                     "_id": query.decision_id.as_deref().unwrap_or_default(),
                     "owner_uid": &owner_uid,
                     "instrument_id": crate::live_execution::canonical_symbol(&symbol),
                     "decision_source": "completed_window",
-                }, None).await {
+                };
+                if let Some(venue) = query.venue.as_deref().filter(|value| !value.trim().is_empty()) {
+                    account_filter.insert("venue_id", venue);
+                }
+                match account_decisions.find_one(account_filter, None).await {
                     Ok(Some(record)) => match account_mechanics_record_payload(&record, &owner_uid) {
                         Ok(mut value) => {
                             if let Some(object) = value.as_object_mut() {
