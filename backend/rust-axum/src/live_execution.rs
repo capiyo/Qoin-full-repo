@@ -1466,6 +1466,8 @@ pub(crate) async fn close_live_position_for_owner(
             "opening_account_risk_plan_id": association_field("account_risk_plan_id"),
             "opening_schema_fingerprint": association_field("schema_fingerprint"),
             "opening_edge_id": association_field("opening_edge_id"),
+            "opening_pattern_key": association_field("opening_pattern_key"),
+            "opening_model_version": association_field("opening_model_version"),
             "opening_edge_generation": association_field("edge_generation"),
             "opening_session_generation": association_field("session_generation"),
             "opening_worker_fencing_generation": association_field("worker_fencing_generation"),
@@ -1830,6 +1832,8 @@ fn close_operation_matches_opening_association(
         && operation.get_str("position_id").ok() == association.get_str("provider_position_id").ok()
         && operation.get_str("instrument_id").ok() == association.get_str("instrument_id").ok()
         && operation.get_str("opening_edge_id").ok() == association.get_str("opening_edge_id").ok()
+        && operation.get_str("opening_pattern_key").ok() == association.get_str("opening_pattern_key").ok()
+        && operation.get_str("opening_model_version").ok() == association.get_str("opening_model_version").ok()
         && operation.get_str("opening_account_mechanics_decision_id").unwrap_or_default()
             == association.get_str("account_mechanics_decision_id").unwrap_or_default()
         && operation.get_str("opening_account_risk_plan_id").unwrap_or_default()
@@ -3716,6 +3720,7 @@ mod tests {
         let operation = doc! {
             "owner_uid":"owner-1","broker_id":"exness","account_id":"account-a",
             "position_id":"position-1","instrument_id":"EURUSD","opening_edge_id":"edge-a",
+            "opening_pattern_key":"pattern-a","opening_model_version":"qoin-adaptive-temporal-v1",
             "opening_account_mechanics_decision_id":"decision-a",
             "opening_account_risk_plan_id":"decision-a","opening_schema_fingerprint":"schema-a",
             "opening_edge_generation":4_i64,"opening_session_generation":7_i64,
@@ -3724,6 +3729,7 @@ mod tests {
         let association = doc! {
             "owner_uid":"owner-1","broker_id":"exness","account_id":"account-a",
             "provider_position_id":"position-1","instrument_id":"EURUSD","opening_edge_id":"edge-a",
+            "opening_pattern_key":"pattern-a","opening_model_version":"qoin-adaptive-temporal-v1",
             "account_mechanics_decision_id":"decision-a",
             "account_risk_plan_id":"decision-a","schema_fingerprint":"schema-a",
             "edge_generation":4_i64,"session_generation":7_i64,
