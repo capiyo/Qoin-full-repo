@@ -214,6 +214,15 @@ fn adaptive_opportunity_execution_link(
     }))
 }
 
+fn account_execution_session_id(
+    worker_key: &crate::instrument_workers::InstrumentWorkerKey,
+) -> String {
+    format!(
+        "{}|live-session",
+        crate::instrument_workers::adaptive_mechanics_workflow_id(worker_key),
+    )
+}
+
 async fn persist_account_execution_session(
     state: &AppState,
     worker_key: &crate::instrument_workers::InstrumentWorkerKey,
@@ -241,10 +250,7 @@ async fn persist_account_execution_session(
     if worker_lease_owner.trim().is_empty() || worker_fencing_generation <= 0 {
         return Err("account worker lease proof is invalid".into());
     }
-    let session_id = format!(
-        "{}|live-session",
-        crate::instrument_workers::adaptive_mechanics_workflow_id(worker_key),
-    );
+    let session_id = account_execution_session_id(worker_key);
     let sessions = state.database.collection::<Document>("live_account_execution_sessions");
     sessions.update_one(
         doc! {
@@ -3029,6 +3035,25 @@ mod tests {
                 "invalidated_at_ms": mongodb::bson::Bson::Null,
             }
         }
+    }
+
+    #[test]
+    fn durable_live_session_identity_is_unique_per_owner_broker_account_instrument() {
+        let first = crate::instrument_workers::InstrumentWorkerKey {
+            owner: "owner-1".into(), broker: "exness".into(),
+            account: "account-a".into(), instrument: "EURUSD".into(),
+        };
+        let second = crate::instrument_workers::InstrumentWorkerKey {
+            owner: "owner-1".into(), broker: "exness".into(),
+            account: "account-b".into(), instrument: "EURUSD".into(),
+        };
+        let other_instrument = crate::instrument_workers::InstrumentWorkerKey {
+            owner: "owner-1".into(), broker: "exness".into(),
+            account: "account-a".into(), instrument: "GBPUSD".into(),
+        };
+        assert_ne!(account_execution_session_id(&first), account_execution_session_id(&second));
+        assert_ne!(account_execution_session_id(&first), account_execution_session_id(&other_instrument));
+        assert_eq!(account_execution_session_id(&first), account_execution_session_id(&first));
     }
 
     #[test]
