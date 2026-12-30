@@ -11,12 +11,13 @@ struct SourceValue {
     value: Option<f64>,
     observed_at_ms: Option<i64>,
     quality: f64,
+    max_age_ms: i64,
 }
 
 fn source_value(source: &str, state: &SymbolState) -> Option<SourceValue> {
-    let (value, timestamp) = match source {
-        "symbol_state.ewma_abs_return" => (Some(state.ewma_abs_return), state.last_price_ts_ms),
-        "symbol_state.spread_bps" => (state.spread_bps, state.last_book_ts_ms),
+    let (value, timestamp, max_age_ms) = match source {
+        "symbol_state.ewma_abs_return" => (Some(state.ewma_abs_return), state.last_price_ts_ms, 300_000),
+        "symbol_state.spread_bps" => (state.spread_bps, state.last_book_ts_ms, 30_000),
         "symbol_state.liquidity_imbalance" => (
             state.liquidity_available.then_some(state.liquidity_imbalance),
             state.last_book_ts_ms,
@@ -33,7 +34,7 @@ fn source_value(source: &str, state: &SymbolState) -> Option<SourceValue> {
             (state.event_count > 0).then_some(state.event_intensity),
             state.last_event_ts_ms,
         ),
-        "symbol_state.funding_rate" => (state.funding_rate, state.last_funding_ts_ms),
+        "symbol_state.funding_rate" => (state.funding_rate, state.last_funding_ts_ms, 900_000),
         "symbol_state.open_interest_change" => (
             state.last_open_interest_change_ts_ms.map(|_| state.open_interest_change),
             state.last_open_interest_change_ts_ms,
@@ -54,7 +55,7 @@ fn source_value(source: &str, state: &SymbolState) -> Option<SourceValue> {
     Some(SourceValue {
         value: value.filter(|v| v.is_finite()),
         observed_at_ms: timestamp,
-        quality: if value.is_some() { state.state_quality.clamp(0.0, 1.0) } else { 0.0 },
+        quality: if value.is_some() { state.state_quality.clamp(0.0, 1.0) } else { 0.0 },\n        max_age_ms,
     })
 }
 
@@ -153,11 +154,11 @@ pub(crate) fn measurements_from_provider_state(
             let source = source_value(&feeder.source, state)
                 .ok_or_else(|| format!("unsupported provider feeder source contract: {}", feeder.source))?;
             let observed_at_ms = source.observed_at_ms.unwrap_or(0);
-            let causal = observed_at_ms > 0 && observed_at_ms <= event.ts_ms;
+            let age_ms = event.ts_ms.saturating_sub(observed_at_ms);\n            let causal = observed_at_ms > 0 && observed_at_ms <= event.ts_ms && age_ms <= source.max_age_ms;
             result.push(FeederMeasurement {
                 key: feeder.key.clone(),
                 raw_value: if causal { source.value } else { None },
-                quality: if causal { source.quality } else { 0.0 },
+                quality: if causal { source.quality * (1.0 - age_ms as f64 / source.max_age_ms.max(1) as f64).clamp(0.05, 1.0) } else { 0.0 },
                 source: feeder.source.clone(),
                 event_time_ms: if causal { observed_at_ms } else { event.ts_ms },
                 available_at_ms: event.ts_ms,
