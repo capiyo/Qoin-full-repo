@@ -1210,3 +1210,17 @@ Finish account-owned risk planning so scanner entries can pass protective-stop a
 ### Exact next implementation action
 
 Resolve the account-owned protective-stop and sizing policy, then continue the full account session/position lifecycle. The current scanner intentionally refuses to submit new exposure without an account-local protective stop; do not reintroduce a shared state-paced stop or size to bypass this. Build and persist a validated risk plan from account equity/balance, quote, instrument contract, account policy and account timing calibration, and revalidate it at dispatch. Then remove any remaining global state-paced session/position ownership from the Live coordinator and route all live entry/exit/worker/lease recovery through full owner/broker/account/instrument state. Keep shared provider observations immutable and generic market diagnostics non-authoritative. Add same-owner same-instrument multi-account order/risk/restart/reconciliation tests. No builds/tests/scripts/CI.
+
+
+## Account execution audit and REST decision lookup — 2026-12-30 — UNTESTED
+
+- c1ab1221de3761c7296a1934365c5134bdb0c92e writes execution attempts to the exact account_live_mechanics_decisions record when no legacy shared market-decision record exists, retaining broker/account, fills, fees, status and account edge metadata.
+- 6e7abcd84f5f9cba1f9715f42b8b4e16e4dc5a2b exposes the immutable account decision record ID in the streamed account decision map.
+- 672b2e54585cbc7f3c2b62f200e14cb4fd82655e lets the owner-scoped execution-attempt API read either legacy market diagnostic records or exact account Mechanics decision records.
+- 6557473f03b0fbde69956fc6f0a0f913a8d427fe adds a REST lookup of the owner's latest account decisions per instrument/venue and marks the shared state-paced response as shared_market_diagnostic with live_decision_authority=false.
+- 47ad59f90bdfa0858fcbcf1fe8e801c2b915d5e2 retains the venue before consuming the shared diagnostic document; 39bf139f108d532f40514a286a5d2754f88146cd marks the streamed global diagnostic similarly non-authoritative.
+- No builds/tests/compilers/formatters/scripts/CI were run. All changes remain UNTESTED.
+
+### Exact next implementation action
+
+Review the account decision ID and execution-attempt API contract end-to-end: ensure scanner dispatch passes the exact record ID, BrokerOrderSubmission serializes it, the order ledger preserves it, reconciliation deserializes it, the account decision record receives the execution attempt, and the Mechanics UI fetches that account record's attempts. Add owner/broker/account/instrument identity to every execution attempt and audit record. Then implement account-owned risk plans and complete durable account live session/position recovery, including phone disconnect and lease fencing. Keep the shared market decision/position/session data diagnostic-only. Do not run builds/tests/scripts/CI.
