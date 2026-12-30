@@ -201,6 +201,11 @@ pub struct AdaptiveMechanicsDecision {
     pub learned_relationships: Vec<Vec<f64>>,
     pub attended_features: Vec<f64>,
     pub directional_contributions: Vec<f64>,
+    /// Per-variable signed contribution from active previous-bar dependencies.
+    #[serde(default)]
+    pub cross_variable_contributions: Vec<f64>,
+    #[serde(default)]
+    pub active_cross_variable_dependencies: Vec<String>,
     /// Outcome-trained directional coefficients and their matured label counts.
     #[serde(default)]
     pub directional_weights: Vec<f64>,
@@ -1884,6 +1889,68 @@ fn ordered_values(
     }).collect()
 }
 
+fn cross_variable_state_valid(
+    state: &AdaptiveRelationshipState,
+    schema: &AdaptiveVariableSchema,
+) -> bool {
+    let n = schema.variables.len();
+    if state.last_completed_values.len() != n
+        || state.last_completed_at_ms.is_some_and(|timestamp| timestamp <= 0)
+        || state.last_completed_values.iter().flatten()
+            .any(|value| !value.is_finite() || !(-1.0..=1.0).contains(value))
+        || state.cross_variable_dependencies.len() > MAX_CROSS_VARIABLE_DEPENDENCIES
+    { return false; }
+    let keys = schema.variables.iter().map(|variable| variable.key.as_str()).collect::<BTreeSet<_>>();
+    let mut pairs = BTreeSet::new();
+    for dependency in &state.cross_variable_dependencies {
+        if dependency.source_key == dependency.target_key
+            || !keys.contains(dependency.source_key.as_str())
+            || !keys.contains(dependency.target_key.as_str())
+            || !pairs.insert((dependency.source_key.as_str(), dependency.target_key.as_str()))
+            || dependency.samples.len() > MAX_CROSS_VARIABLE_SAMPLES
+            || !dependency.signed_influence.is_finite()
+            || !(-1.0..=1.0).contains(&dependency.signed_influence)
+            || !dependency.normalized_weight.is_finite()
+            || !(0.0..=1.0).contains(&dependency.normalized_weight)
+            || !dependency.improvement_score.is_finite()
+            || !(0.0..=1.0).contains(&dependency.improvement_score)
+            || !dependency.baseline_validation_mse.is_finite()
+            || dependency.baseline_validation_mse < 0.0
+            || !dependency.linked_validation_mse.is_finite()
+            || dependency.linked_validation_mse < 0.0
+            || dependency.failed_validation_passes > CROSS_VARIABLE_DEACTIVATION_FAILURES
+            || dependency.last_validation_at_ms.is_some_and(|timestamp| timestamp <= 0)
+            || (dependency.active && (dependency.normalized_weight <= 0.0
+                || dependency.signed_influence == 0.0
+                || dependency.improvement_score <= 0.0
+                || dependency.last_validation_at_ms.is_none()
+                || dependency.validation_samples < 8))
+            || dependency.samples.iter().any(|sample| sample.event_time_ms <= 0
+                || !sample.source_value.is_finite() || !(-1.0..=1.0).contains(&sample.source_value)
+                || !sample.previous_target_value.is_finite() || !(-1.0..=1.0).contains(&sample.previous_target_value)
+                || !sample.target_value.is_finite() || !(-1.0..=1.0).contains(&sample.target_value))
+            || dependency.samples.windows(2).any(|pair| pair[1].event_time_ms <= pair[0].event_time_ms)
+        { return false; }
+    }
+    for target in &schema.variables {
+        let active = state.cross_variable_dependencies.iter()
+            .filter(|dependency| dependency.target_key == target.key && dependency.active)
+            .collect::<Vec<_>>();
+        let total = active.iter().map(|dependency| dependency.normalized_weight).sum::<f64>();
+        if !total.is_finite() || (!active.is_empty() && (total - 1.0).abs() > 1e-9) {
+            return false;
+        }
+        let expected_sources = active.iter().map(|dependency| dependency.source_key.as_str())
+            .collect::<BTreeSet<_>>();
+        let entry = state.variable_registry.iter().find(|entry| entry.key == target.key);
+        if entry.is_none_or(|entry| {
+            entry.cross_variable_dependencies.iter().map(String::as_str).collect::<BTreeSet<_>>()
+                != expected_sources
+        }) { return false; }
+    }
+    true
+}
+
 fn dependency_validation(samples: &[CrossVariableDependencySample]) -> Option<(f64, f64, f64)> {
     if samples.len() < MIN_CROSS_VARIABLE_SAMPLES { return None; }
     let training_len = samples.len().saturating_mul(3) / 4;
@@ -2433,6 +2500,30 @@ pub fn evaluate_adaptive_snapshot(
         }
         attended[i] += row_value;
     }
+    let mut cross_variable_contributions = vec![0.0; n];
+    let mut active_cross_variable_dependencies = Vec::new();
+    if !cross_variable_state_valid(relationships, schema) {
+        return Err(AdaptiveMechanicsError::InvalidSnapshot);
+    }
+    if relationships.last_completed_at_ms.is_some_and(|previous_at| previous_at < snapshot.event_time_cutoff_ms) {
+        for dependency in relationships.cross_variable_dependencies.iter().filter(|dependency| dependency.active) {
+            let source_index = schema.variables.iter().position(|variable| variable.key == dependency.source_key)
+                .ok_or(AdaptiveMechanicsError::InvalidSnapshot)?;
+            let target_index = schema.variables.iter().position(|variable| variable.key == dependency.target_key)
+                .ok_or(AdaptiveMechanicsError::InvalidSnapshot)?;
+            if let Some(previous_source_value) = relationships.last_completed_values[source_index] {
+                let contribution = previous_source_value * dependency.signed_influence * dependency.normalized_weight;
+                if !contribution.is_finite() {
+                    return Err(AdaptiveMechanicsError::InvalidSnapshot);
+                }
+                attended[target_index] = (attended[target_index] + contribution).clamp(-3.0, 3.0);
+                cross_variable_contributions[target_index] += contribution;
+                active_cross_variable_dependencies.push(format!(
+                    "{}->{}", dependency.source_key, dependency.target_key,
+                ));
+            }
+        }
+    }
     let directional_weights_valid = relationships.directional_weights.len() == n
         && relationships.directional_weight_observations.len() == n
         && relationships.directional_weights.iter().all(|weight| weight.is_finite() && weight.abs() <= 1.0)
@@ -2496,6 +2587,8 @@ pub fn evaluate_adaptive_snapshot(
         learned_relationships: learned,
         attended_features: attended,
         directional_contributions,
+        cross_variable_contributions,
+        active_cross_variable_dependencies,
         directional_weights: relationships.directional_weights.clone(),
         directional_weight_observations: relationships.directional_weight_observations.clone(),
         directional_outcomes_matured: relationships.directional_outcomes_matured,
