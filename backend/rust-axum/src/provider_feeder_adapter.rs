@@ -110,6 +110,21 @@ fn source_value(source: &str, state: &SymbolState) -> Option<SourceValue> {
     })
 }
 
+/// Maximum accepted source age used by the same provider feeder extractor.
+pub(crate) fn feeder_max_age_ms(source: &str) -> Option<i64> {
+    match source {
+        "symbol_state.ewma_abs_return" | "symbol_state.order_flow_imbalance"
+        | "symbol_state.signed_quote_flow" | "symbol_state.event_intensity"
+        | "symbol_state.liquidation_pressure" => Some(60_000),
+        "symbol_state.session_momentum" => Some(60 * 60 * 1_000),
+        "symbol_state.spread_bps" | "symbol_state.liquidity_imbalance"
+        | "symbol_state.basis_bps" => Some(30_000),
+        "symbol_state.funding_rate" => Some(900_000),
+        "symbol_state.open_interest_change" => Some(300_000),
+        _ => None,
+    }
+}
+
 /// Build a dynamic feeder hierarchy whose mainstream keys exactly match the
 /// discovered provider-capability schema. Unsupported capabilities remain unavailable.
 pub(crate) fn schema_for_adaptive_variables(
