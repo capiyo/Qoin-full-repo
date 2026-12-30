@@ -6690,7 +6690,7 @@ fn adaptive_window_from_hierarchy(
             value,
             quality: if value.is_some() { mainstream.coverage.clamp(0.0, 1.0) } else { 0.0 },
             source: mainstream.direct_source.clone()
-                .unwrap_or_else(|| format!("account_adaptive_hierarchy:{}", mainstream.key)),
+                .unwrap_or_else(|| format!("adaptive_hierarchy:{}", mainstream.key)),
             event_time_ms,
             available_at_ms,
         }
