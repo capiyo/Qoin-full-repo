@@ -4488,6 +4488,18 @@ mod causal_dependency_promotion_tests {
                 dependency.as_object_mut().unwrap().remove("intercept");
             }
         }
+        if let Some(variables) = legacy_v1["variable_registry"].as_array_mut() {
+            for variable in variables {
+                if let Some(feeders) = variable["feeders"].as_array_mut() {
+                    for feeder in feeders {
+                        let object = feeder.as_object_mut().unwrap();
+                        object.remove("matured_outcomes");
+                        object.remove("last_observed_at_ms");
+                        object.remove("stale_after_ms");
+                    }
+                }
+            }
+        }
         let migrated_v1 = AdaptiveRelationshipState::restore_checkpoint(
             &schema, &serde_json::to_vec(&legacy_v1).unwrap(),
         ).unwrap();
