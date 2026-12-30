@@ -255,7 +255,6 @@ impl HierarchicalVectorLearner {
         for m in &schema.mainstreams {
             let mut weighted = 0.0; let mut weight_sum = 0.0;
             let mut total_influence = 0.0; let mut available_influence = 0.0;
-            let mut available_keys = Vec::new();
             for f in &m.feeders {
                 let observed = measurements.iter().find(|o| o.key == f.key);
                 let valid = observed.filter(|o| o.source == f.source && o.status == FeederStatus::Available
@@ -269,7 +268,6 @@ impl HierarchicalVectorLearner {
                 if let (Some(v), Some(o)) = (value, valid) {
                     weighted += v * influence * quality; weight_sum += influence * quality;
                     available_influence += influence * quality;
-                    available_keys.push(f.key.clone());
                     normalized.push(NormalizedFeeder { key:f.key.clone(), mainstream_key:m.key.clone(),
                         status:FeederStatus::Available, normalized_value:Some(v),
                         directional_value:directional, quality, learned_influence:influence,
