@@ -163,6 +163,7 @@ export type QoinAdaptiveHierarchySnapshot = {
   }>;
   mainstreams: Array<{
     key: string; normalized_value: number | null; directional_value: number | null;
+    base_normalized_value?: number | null; base_directional_value?: number | null;
     coverage: number; feeder_keys: string[]; direct_source?: string | null;
     event_time_ms?: number | null; available_at_ms?: number | null;
   }>;
