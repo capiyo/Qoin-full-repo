@@ -595,7 +595,9 @@ impl AdaptiveRelationshipState {
         let n = schema.variables.len();
         let keys = schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>();
         if self.instrument_id != schema.instrument_id || self.venue_id != schema.venue_id
-            || self.schema_fingerprint != schema.schema_fingerprint || self.variable_keys != keys
+            || self.schema_fingerprint != schema.schema_fingerprint
+            || self.variable_registry_version != ADAPTIVE_VARIABLE_REGISTRY_VERSION
+            || !registry_matches_schema(&self.variable_registry, schema) || self.variable_keys != keys
             || self.pair_means_left.len() != n*n || self.pair_means_right.len() != n*n
             || self.co_moment.len() != n*n || self.pair_counts.len() != n*n
             || tick.instrument_id != schema.instrument_id || tick.venue_id != schema.venue_id
@@ -665,6 +667,8 @@ impl AdaptiveRelationshipState {
         if self.instrument_id != schema.instrument_id
             || self.venue_id != schema.venue_id
             || self.schema_fingerprint != schema.schema_fingerprint
+            || self.variable_registry_version != ADAPTIVE_VARIABLE_REGISTRY_VERSION
+            || !registry_matches_schema(&self.variable_registry, schema)
             || self.variable_keys != schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>()
         {
             return Err(AdaptiveMechanicsError::InvalidSnapshot);
@@ -738,6 +742,8 @@ impl AdaptiveRelationshipState {
         if self.instrument_id != schema.instrument_id
             || self.venue_id != schema.venue_id
             || self.schema_fingerprint != schema.schema_fingerprint
+            || self.variable_registry_version != ADAPTIVE_VARIABLE_REGISTRY_VERSION
+            || !registry_matches_schema(&self.variable_registry, schema)
             || self.variable_keys != expected_keys
             || self.directional_weights.len() != schema.variables.len()
             || decision.schema_fingerprint != schema.schema_fingerprint
@@ -819,6 +825,8 @@ impl AdaptiveRelationshipState {
         if self.instrument_id != schema.instrument_id
             || self.venue_id != schema.venue_id
             || self.schema_fingerprint != schema.schema_fingerprint
+            || self.variable_registry_version != ADAPTIVE_VARIABLE_REGISTRY_VERSION
+            || !registry_matches_schema(&self.variable_registry, schema)
             || self.variable_keys != schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>()
             || self.directional_weights.len() != n
             || self.directional_weight_observations.len() != n
