@@ -266,7 +266,8 @@ impl FeederRelationshipState {
         if self.training.count < 16 { return; }
         let baseline = self.training.mean_right;
         let slope = self.training_slope();
-        let prediction = (baseline + slope * feature).clamp(-1.0, 1.0);
+        let intercept = baseline - slope * self.training.mean_left;
+        let prediction = (intercept + slope * feature).clamp(-1.0, 1.0);
         self.validation_samples = self.validation_samples.saturating_add(1);
         self.validation_baseline_sse += (outcome - baseline).powi(2);
         self.validation_model_sse += (outcome - prediction).powi(2);
