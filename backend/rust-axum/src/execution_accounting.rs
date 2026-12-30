@@ -337,11 +337,14 @@ pub fn settle_position_close(
         || position.entry_price <= Decimal::ZERO || position.observed_at_ms <= 0
         || now_ms < position.observed_at_ms || contract_multiplier <= Decimal::ZERO
     { return Err(AccountingError::InvalidIdentity); }
-    if !price_currency.eq_ignore_ascii_case(account_currency.trim())
-        || price_currency_to_account_rate != Decimal::ONE
+    if price_currency.trim().is_empty() || price_currency_to_account_rate <= Decimal::ZERO
+        || (price_currency.eq_ignore_ascii_case(account_currency.trim())
+            && price_currency_to_account_rate != Decimal::ONE)
     {
         return Err(AccountingError::CurrencyMismatch);
     }
+    let converted_entry_price = position.entry_price
+        .checked_mul(price_currency_to_account_rate).ok_or(AccountingError::Arithmetic)?;
 
     let mut book = PositionBook {
         account_id: position.account_id.clone(),
@@ -350,7 +353,7 @@ pub fn settle_position_close(
         contract_multiplier: Some(contract_multiplier),
         lots: VecDeque::from([OpenLot {
             signed_quantity: if position.side == OrderSide::Buy { position.quantity } else { -position.quantity },
-            unit_cost: position.entry_price,
+            unit_cost: converted_entry_price,
             opened_by_execution_id: format!("opening-position:{}", position.position_id),
         }]),
     };
@@ -402,7 +405,8 @@ pub fn settle_position_close(
             instrument_id: position.instrument_id.clone(),
             side: closing_side,
             quantity: report.last_fill_quantity,
-            price: report.last_fill_price,
+            price: report.last_fill_price.checked_mul(price_currency_to_account_rate)
+                .ok_or(AccountingError::Arithmetic)?,
             contract_multiplier,
             account_currency: account_currency.to_ascii_uppercase(),
             fee,
@@ -848,15 +852,17 @@ mod tests {
     }
 
     #[test]
-    fn close_settlement_rejects_unconverted_quote_currency() {
-        let reports = vec![close_report("deal-fx", "1", "12", None, None, "1")];
-        assert_eq!(
-            settle_position_close(
-                &close_position(crate::broker_contract::OrderSide::Buy), "EUR", &reports,
-                &std::collections::HashMap::new(), "USD", Decimal::ONE, Decimal::ONE, 1_200,
-            ),
-            Err(AccountingError::CurrencyMismatch),
-        );
+    fn close_settlement_converts_quote_currency_to_account_currency() {
+        let reports = vec![close_report("deal-fx", "1", "12", Some(d("0.1")), Some("USD"), "1")];
+        let settlement = settle_position_close(
+            &close_position(crate::broker_contract::OrderSide::Buy), "EUR", &reports,
+            &std::collections::HashMap::new(), "USD", d("0.9"), Decimal::ONE, 1_200,
+        ).unwrap();
+        assert_eq!(settlement.gross_realized_pnl, d("1.8"));
+        assert_eq!(settlement.fees_paid, d("0.09"));
+        assert_eq!(settlement.net_realized_pnl, d("1.71"));
+        assert_eq!(settlement.quote_currency, "USD");
+        assert_eq!(settlement.account_currency, "EUR");
     }
 
     #[test]
