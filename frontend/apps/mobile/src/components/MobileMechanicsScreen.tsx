@@ -436,6 +436,9 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     return()=>{if(raf.current!=null)cancelAnimationFrame(raf.current);};
   },[frame,stale,reducedMotion]);
   const [executionAttempts,setExecutionAttempts]=useState<QoinDecisionExecutionAttempt[]>([]);
+  const [accountExecutionAttempts,setAccountExecutionAttempts]=useState<Record<string,QoinDecisionExecutionAttempt[]>>({});
+  const accountDecisions=Object.values(visibleDecision?.account_adaptive_decisions??{});
+  const accountDecisionIdsKey=accountDecisions.map(item=>item.decision_record_id).filter((id):id is string=>!!id).join("|");
   const [temporalCalibration,setTemporalCalibration]=useState<QoinTemporalCalibration|null>(null);
   useEffect(()=>{
     let active=true;
@@ -460,10 +463,22 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     const timer=setInterval(loadExecutionAttempts,5000);
     return()=>{active=false;clearInterval(timer);};
   },[historicalReplay,visibleDecision?.decision_id]);
+  useEffect(()=>{
+    let active=true;
+    const ids=accountDecisionIdsKey?accountDecisionIdsKey.split("|"):[];
+    if(historicalReplay||!ids.length){setAccountExecutionAttempts({});return()=>{active=false;};}
+    const load=()=>{
+      Promise.all(ids.map(async id=>{
+        try{const response=await getQoinDecisionExecutionAttempts(id);return [id,response.items??[]] as const;}
+        catch{return [id,[]] as const;}
+      })).then(items=>{if(active)setAccountExecutionAttempts(Object.fromEntries(items));});
+    };
+    load();const timer=setInterval(load,5000);
+    return()=>{active=false;clearInterval(timer);};
+  },[historicalReplay,accountDecisionIdsKey]);
   const replayExecution=replayFrame?.decision.execution??null;
   const candidateProfileDecision=visibleDecision?.market_mechanics;
   const adaptiveReplay=visibleDecision as AdaptiveReplayDecision|null;
-  const accountDecisions=Object.values(visibleDecision?.account_adaptive_decisions??{});
   const isAdaptiveReplay=isAdaptiveReplayDecision(visibleDecision);
   const activeProfileDecision=mechanicsProfile&&candidateProfileDecision?.profile===mechanicsProfile?candidateProfileDecision:null;
   const decisionAction=String(isAdaptiveReplay?(adaptiveReplay?.action??visibleDecision?.decision??""):(mechanicsProfile?(activeProfileDecision?.decision??""):(visibleDecision?.decision??visibleDecision?.action??""))).toUpperCase();
@@ -499,6 +514,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
           <Text style={styles.temporalLabel}>{item.broker_id??"Broker"} · {item.account_id??"Account"}</Text>
           <Text style={styles.temporalValue}>{String(item.action??"WAIT").toUpperCase()} · score {item.score==null?"—":fmt(item.score,4)}</Text>
           <Text style={styles.temporalMeta}>Edge {item.edge_lifecycle?.lifecycle_status??"unavailable"} · {item.edge_execution_eligible?"eligible":"not eligible"}</Text>
+          <Text style={styles.temporalMeta}>{item.decision_record_id&&(accountExecutionAttempts[item.decision_record_id]?.length??0)?formatDecisionExecutionOutcome(accountExecutionAttempts[item.decision_record_id]):"No account execution attempt recorded."}</Text>
         </View>)}
       </View>:null}
       {temporalEstimate?<View style={styles.temporalPanel}>
