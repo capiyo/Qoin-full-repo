@@ -158,7 +158,7 @@ function VariableMeasurements({frame}:{frame:MechanicsFrame}) {
     </View>
     {frame.vectors.map(vector=><View key={vector.name} style={styles.measurementRow}>
       <Text numberOfLines={1} style={[styles.measurementName,{flex:1.35}]}>{vector.name.replaceAll("_"," ")}</Text>
-      {measurements.map(item=><Text key={item.key} style={styles.measurementValue}>{fmt(vector[item.key])}</Text>)}
+      {measurements.map(item=><Text key={item.key} style={styles.measurementValue}>{fmt(item.key==="normalizedValue"?(vector.hierarchyNormalizedValue??vector.normalizedValue):vector[item.key])}</Text>)}
     </View>)}
   </View>;
 }
@@ -316,7 +316,7 @@ function DetailSheet({decision,vector,frame,marketProfile,feeders,onDismiss}:{de
       {vector&&feeders.length>0?<><FeederCanvas feeders={feeders} width={360}/><View style={styles.feederFooter}><Text style={styles.feederLegend}>● Mainstream center</Text><Text style={styles.feederLegend}>● Feeder variables</Text><Text style={styles.feederCount}>{feeders.filter(item=>item.normalized_value!=null).length}/{feeders.length} available · unavailable values stay explicit</Text></View><View style={{paddingHorizontal:14,gap:8}}>{feeders.map(feeder=>{const age=hierarchy?.event_time_ms!=null&&feeder.event_time_ms!=null?Math.max(0,hierarchy.event_time_ms-feeder.event_time_ms):null;return <View key={feeder.key} style={{paddingVertical:8,borderBottomWidth:1,borderBottomColor:"#2B3139",gap:3}}><Text style={{color:"#EAECEF",fontSize:11,fontWeight:"700"}}>{feeder.key.replaceAll("_"," ")} · {feeder.normalized_value==null?"UNAVAILABLE":fmt(feeder.normalized_value,4)}</Text><Text style={styles.detailLabel}>Direction {feeder.directional_value==null?"—":fmt(feeder.directional_value,4)} · Quality {fmt(feeder.quality,3)} · Age {age==null?"—":Math.round(age/1000)+"s"}</Text><Text style={styles.detailLabel}>Source: {feeder.source}</Text></View>;})}</View></>:vector?<Text style={styles.detailLabel}>No feeder definitions are published for this discovered variable yet. Its engine measurements and learned interactions remain available below.</Text>:null}
       <ScrollView showsVerticalScrollIndicator contentContainerStyle={{paddingBottom:22}}>
         {vector?<><Text style={styles.sheetTitle}>{vector.name.replaceAll("_"," ")}</Text><View style={styles.detailGrid}>
-          {[["Raw value",fmt(vector.rawValue)],["Normalized",fmt(vector.normalizedValue)],["Scale",fmt(vector.scale)],["Clamped",fmt(vector.clampedValue)],["Direction",fmt(vector.direction,4)+" rad"],["Magnitude",fmt(vector.magnitude)],["Weight",fmt(vector.weight)],["Spacing",fmt(vector.spacing)]].map(([label,value])=><View key={label} style={styles.detailCell}><Text style={styles.detailLabel}>{label}</Text><Text style={styles.detailValue}>{value}</Text></View>)}
+          {[["Raw value",fmt(vector.rawValue)],["Normalized",fmt(vector.hierarchyNormalizedValue??vector.normalizedValue)],["Hierarchy direction",fmt(vector.hierarchyDirectionalValue??vector.normalizedValue,4)],["Hierarchy coverage",vector.hierarchyCoverage==null?"—":fmt(vector.hierarchyCoverage*100,1)+"%"],["Scale",fmt(vector.scale)],["Clamped",fmt(vector.clampedValue)],["Direction",fmt(vector.direction,4)+" rad"],["Magnitude",fmt(vector.magnitude)],["Weight",fmt(vector.weight)],["Spacing",fmt(vector.spacing)]].map(([label,value])=><View key={label} style={styles.detailCell}><Text style={styles.detailLabel}>{label}</Text><Text style={styles.detailValue}>{value}</Text></View>)}
         </View>{profile&&profileIndex>=0?<Text style={styles.detailLabel}>Market profile: {profile.availability_statuses[profileIndex]||"unavailable"} · attended {fmt(profile.attended_features[profileIndex])} · contribution {fmt(profile.directional_contributions[profileIndex])}</Text>:null}<Text style={styles.sectionTitle}>Interactions</Text>{interactions.length?interactions.map(w=><View style={styles.detailRow} key={w.from+":"+w.to}><Text style={styles.detailLabel}>{w.from} → {w.to}</Text><Text style={styles.detailValue}>{fmt(w.weight)}</Text></View>):<Text style={styles.detailLabel}>No reported interactions for this variable.</Text>}{trace?<Text style={styles.detailLabel}>{trace.transform}</Text>:null}</>
         :<><Text style={styles.sheetTitle}>Decision</Text><View style={styles.detailGrid}>{[["State",profile?.decision??(marketProfile?"WAIT":decision?.decision??decision?.action?.toUpperCase()??"—")],["Signed score",fmt(profile?.score??(marketProfile?undefined:decision?.score))],["Alignment",fmt(profile?.alignment??(marketProfile?undefined:decision?.alignment))],["Coverage",profile?fmt(profile.coverage*100,1)+"%":"—"],["Angle",profile||marketProfile?"—":fmt(decision?.angle_radians)+" rad"]].map(([label,value])=><View key={label} style={styles.detailCell}><Text style={styles.detailLabel}>{label}</Text><Text style={styles.detailValue}>{value}</Text></View>)}</View>
           {profile?<><Text style={styles.sectionTitle}>Market-profile rationale</Text><Text style={styles.detailLabel}>{profile.rationale}</Text><Text style={styles.sectionTitle}>Seven-variable contributions</Text>{profile.feature_names.map((name,index)=><View style={styles.detailRow} key={name}><Text style={styles.detailLabel}>{name.replaceAll("_"," ")} · {profile.availability_statuses[index]||"unavailable"}</Text><Text style={styles.detailValue}>{fmt(profile.directional_contributions[index],4)} · {fmt(profile.attended_features[index],4)}</Text></View>)}</>:marketProfile?<Text style={styles.detailLabel}>Waiting for {marketProfile} market-profile observations. Generic vector signals are not substituted for this market model.</Text>:<>
@@ -378,14 +378,24 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
         if(typeof weight==="number"&&Number.isFinite(weight))hierarchyWires.push({from:a.key,to:b.key,weight});
       }
     }
-    const positioned=positions?{...base,vectors:base.vectors.map(vector=>{
-      const position=positions[vector.name];
-      if(!position||!Number.isFinite(position.x)||!Number.isFinite(position.y))return vector;
+    const positioned={...base,vectors:base.vectors.map(vector=>{
+      const mainstream=hierarchy?.mainstreams?.find(item=>item.key===vector.name);
+      const hierarchyFields=mainstream?{
+        hierarchyNormalizedValue:mainstream.normalized_value,
+        hierarchyDirectionalValue:mainstream.directional_value,
+        hierarchyCoverage:mainstream.coverage,
+        normalizedValue:mainstream.directional_value,
+        magnitude:mainstream.directional_value==null?null:Math.abs(mainstream.directional_value),
+      }:{};
+      const position=positions?.[vector.name];
+      if(!position||!Number.isFinite(position.x)||!Number.isFinite(position.y))return {...vector,...hierarchyFields};
       const origin={x:Math.max(0,Math.min(1,position.x)),y:Math.max(0,Math.min(1,position.y))};
-      const length=vector.magnitude==null?0:Math.max(0,Math.min(1,Math.abs(vector.magnitude)))*0.18;
-      const end=vector.direction==null?origin:{x:origin.x+Math.cos(vector.direction)*length,y:origin.y+Math.sin(vector.direction)*length};
-      return {...vector,origin,end};
-    })}:base;
+      const signed=mainstream?.directional_value;
+      const length=signed==null?(vector.magnitude==null?0:Math.max(0,Math.min(1,Math.abs(vector.magnitude)))*0.18):Math.abs(signed)*0.18;
+      const direction= signed==null?vector.direction:(signed<0?(vector.direction==null?Math.PI:vector.direction+Math.PI):vector.direction);
+      const end=direction==null?origin:{x:origin.x+Math.cos(direction)*length,y:origin.y+Math.sin(direction)*length};
+      return {...vector,...hierarchyFields,origin,end};
+    })};
     return hierarchyWires.length?{...positioned,wires:hierarchyWires}:positioned;
   },[visibleDecision,mechanicsProfile]);
   const displayFrame=useMemo(()=>getMechanicsMotionFrame(motion.current,clock()),[frameTick,frame]);
