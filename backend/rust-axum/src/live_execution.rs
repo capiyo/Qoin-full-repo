@@ -220,6 +220,7 @@ async fn persist_account_execution_session(
     decision_id: &str,
     scanner_lease_owner: &str,
     scanner_lease_generation: i64,
+    session_generation: i64,
     now_ms: i64,
 ) -> Result<(String, i64), String> {
     let worker_leases = state.database.collection::<Document>("instrument_worker_leases");
@@ -259,6 +260,7 @@ async fn persist_account_execution_session(
                 "session_authority": "server_scanner_worker",
                 "scanner_lease_owner": scanner_lease_owner,
                 "scanner_lease_generation": scanner_lease_generation,
+                "session_generation": session_generation,
                 "worker_lease_owner": &worker_lease_owner,
                 "worker_fencing_generation": worker_fencing_generation,
                 "last_account_decision_id": decision_id,
@@ -284,6 +286,7 @@ async fn account_execution_session_is_current(
     decision_id: &str,
     scanner_lease_owner: &str,
     scanner_lease_generation: i64,
+    session_generation: i64,
     worker_lease_owner: &str,
     worker_fencing_generation: i64,
     now_ms: i64,
@@ -303,6 +306,7 @@ async fn account_execution_session_is_current(
         "session_authority": "server_scanner_worker",
         "scanner_lease_owner": scanner_lease_owner,
         "scanner_lease_generation": scanner_lease_generation,
+        "session_generation": session_generation,
         "worker_lease_owner": worker_lease_owner,
         "worker_fencing_generation": worker_fencing_generation,
         "last_account_decision_id": decision_id,
@@ -2249,6 +2253,15 @@ pub(crate) async fn dispatch_state_paced_order(
             "dispatch_started":false
         }))).into_response();
     }
+    let scanner_session_generation = current_control.as_ref()
+        .and_then(|document| document.get_i64("generation").ok())
+        .unwrap_or_default();
+    if !submission.order.reduce_only && scanner_session_generation <= 0 {
+        return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":"durable Live session generation is missing",
+            "dispatch_started":false
+        }))).into_response();
+    }
     let account_session_proof = if submission.order.reduce_only {
         None
     } else {
@@ -2262,7 +2275,7 @@ pub(crate) async fn dispatch_state_paced_order(
         let scanner_generation = submission.scanner_lease_generation.unwrap_or_default();
         match persist_account_execution_session(
             &state, &worker_key, &submission.account_mechanics_decision_id,
-            scanner_owner, scanner_generation, now_ms,
+            scanner_owner, scanner_generation, scanner_session_generation, now_ms,
         ).await {
             Ok(proof) => Some((worker_key, proof)),
             Err(error) => {
@@ -2818,7 +2831,7 @@ pub(crate) async fn dispatch_state_paced_order(
             &state, worker_key, &submission.account_mechanics_decision_id,
             submission.scanner_lease_owner.as_deref().unwrap_or_default(),
             submission.scanner_lease_generation.unwrap_or_default(),
-            worker_lease_owner, *worker_fencing_generation,
+            scanner_session_generation, worker_lease_owner, *worker_fencing_generation,
             chrono::Utc::now().timestamp_millis(),
         ).await {
             Ok(true) => {}
