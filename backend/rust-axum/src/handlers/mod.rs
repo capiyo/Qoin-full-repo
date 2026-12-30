@@ -10542,7 +10542,8 @@ pub(crate) async fn ingest(
         "checkpoint_persisted":checkpoint_persisted,
         "v2_relationship_discovery":{
             "status":"explicit_request_required",
-            "decision_authority":"state_paced_live",
+            "decision_authority":"shared_market_diagnostic",
+            "live_decision_authority":false,
             "v1_signal_role":"input_component_only",
             "orders_authorized":false
         },
