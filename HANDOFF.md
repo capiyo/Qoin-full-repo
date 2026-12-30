@@ -1018,3 +1018,39 @@ Refactor the existing live `handlers::ingest` path so each active `InstrumentWor
 All source changes and test additions above are **UNTESTED**. No local build, formatter, compiler, test suite or CI was run. No deployment or real broker order was performed.
 
 Next work: inspect the web and mobile Mechanics consumers and wire the persisted feeder/mainstream relationship state into the existing Mechanics visualizations without frontend-side recomputation or fabricated data. Then inspect the full scanner/Poke consumer path to confirm the same account-scoped, post-interconnection Adaptive Mechanics values are what each workflow actually consumes. Continue hardening migration, deterministic replay and account ownership; do not run builds or tests.
+
+
+## Mechanics UI, account/Poke integration, outcome maturity and validation hardening — 2026-12-30 — UNTESTED
+
+Current implementation head before this handoff update: 3503eab91ff1ece2e84f3457d7aa69fc11f54acf.
+
+### Outcome-trained network hardening
+- 4c3701190a32f4ecf2c8daa4a5c8f9f224891547 changes held-out prediction to use the fitted regression intercept. Relationship coefficients are now updated for application only when a held-out sample validates the candidate; training-only observations cannot silently change an active coefficient.
+- d28c2f91395dbe5c996413d0bbc87b85c8b19266 moves candidate/active/rejected lifecycle decisions into prequential held-out scoring.
+- 285835f0afc9fb9301d64e75fbc1afa274d34e7c applies relationship confidence independently to the signed influence and normalized relationship weight.
+- ce31fdc26b17eba838bf634fdd3ca5d583af7f78 and 84c585d7b67482ff94cd6c508b74493ed2bca361 normalize relationship weights independently of confidence.
+- 082528a9ba67909c2d169279cbf25ebc58184f65 hardens persisted relationship lifecycle, provenance, sample-count and incoming-weight validation.
+- 820110ff0dc6bd6c4db00fc09e27a190c28aacba resets feeder weights, pending feeder features and relationships when a feeder normalization or source definition changes.
+- 12a45f829e1376d4e8591928fa9ad13869bada9e makes pending hierarchical outcome retries idempotent across the feeder-only to feeder-plus-mainstream schema transition. 463346294ce631aed7fa1d14bad5e3acf5f3cd49 adds regression coverage.
+- 3503eab91ff1ece2e84f3457d7aa69fc11f54acf strengthens tests to require actual validated directed relationship activation. Additional regression coverage includes replay across checkpoint restart, next-bar activation boundary, missing/stale/invalid feeder exclusion, direct-only mainstream nodes, migration and duplicate completed-bar rejection.
+
+### Existing Adaptive Mechanics, account workers and Poke
+- 5a13046a493d60e7f3082c303c5a38fe317638a8 routes connected mainstream values into account-scoped worker ticks; 4f519d5b774bd706b643b99fab41a557f7d65f35 does the same for completed windows.
+- 3a27643c09a0e87491266f4926995c519c120f98 adds causal hierarchy-to-tick validation adapters; 2b2211349f76d7225fb440dc9d8ded1e4ae5e4b4 and f72baa9097c26068643432d502d21d273adbb8fd route the worker tick/window callers through them.
+- 4a0750d2a73cbd27a20486de51c1f1df3e554707 and 73069aec2cf8fb4532dc57f8c3f13a6bdfab5840 attach account-scoped hierarchy snapshots and schema metadata to worker decision payloads.
+- ce3a38dbce7252ac13a0142533f929da9266a081 queues both feeder and pre-cross-link mainstream features in each workflow checkpoint. 1f8239b7ddae038141c99adda7736f3ce5b1aca0 queues eligible account-worker decisions and matures their exact outcomes inside the corresponding account workflow. 7a4c0910e88b674dd634115c6bec38edceb49322 corrects the queue branch placement.
+- 651707da38ccfdd3d29d56a9d4bdc69ed3b8199b retains per-workflow hierarchy snapshots. 3a27643c09a0e87491266f4926995c519c120f98 validates instrument, venue, event time and mainstream schema identity before conversion to Mechanics ticks.
+- c8643c59ba2e5893fc7111fdad861c82a9692ae1 routes connected account-scoped values into AppHeader Poke; 79ee0bc51299101b10680d39da2d3d1830f04481 does so for instrument-card Poke; 13204de41f7fd35f6ac267b1c636d6f52cfc7f55 does so for scanner paper Poke.
+- 4a4f094c4b1d5de16f6ed6a515864321eb7ea31f retains conservative aggregate event/availability provenance. 373527e80588b9c9126aee22d6174159e31e08ff and 10b3574ac1652bc27f0cd59e82e402a4fac50002 preserve direct-mainstream source and timestamps in decision observations. d5469d120a407e80241944472ebc3b647558b280 applies the same provenance to the global Mechanics snapshot path.
+- ce3a38dbce7252ac13a0142533f929da9266a081 captures mainstream base values before cross-mainstream links for outcome training. The main network therefore does not train on its own already-adjusted output. Feeder links likewise train from base normalized feeder observations.
+
+### Mechanics web/mobile consumers
+- b7f6ffc0109d0e18ade59fabfae91d0d307d3594 renders learned feeder and mainstream relationships in web Mechanics, including signed influence, weight, confidence, sample counts and lifecycle status.
+- b5582bf6359a9ba54cb1442959f4f3a935f13be0 displays the interconnected feeder value separately from its base normalized value and feeder weight.
+- e7a8db89253d815759f9c009b28debba935e3333 connects mobile Mechanics graph edges to active learned relationship states; 1210f97adf886c955ec806addcc3a659d65c4c2d shows relationship evidence and feeder weights; 4f1f89aa803b808c34db2e9ac4d90ba2a13aed44 keeps the detail evidence inside the scrollable sheet.
+- ac472e5ba65a281cab4102f29ba45387b71472e9 adds the persisted hierarchy to the shared Qoin decision type. 3b7ed2997f30d7ba0c1b704ef05dd211306d4e2c makes the type accept account-worker hierarchy envelopes. 895cf627fe8dc0f40849957df48106c2cf9fcf26 and 152e31f0818a5b1c421f98c07036eebdc8ea64c4 type the directed relationship indexes; 1fe54ac4f99ee0a360b38a7c5711613357da40cb and 41cfc6fc7cc292949b31c74c50da98e1cb47077 index the relationship maps by directed pair.
+
+All changes and regression tests in this section are UNTESTED. No local build, compiler, formatter, test suite or CI was run. No deployment or real broker order was performed.
+
+### Exact next implementation action
+Inspect the latest master versions of handlers/mod.rs, provider_feeder_adapter.rs, the Poke session outcome sync functions, and adaptive_vector_hierarchy.rs. Verify every AppHeader Poke, instrument-card Poke, scanner-paper Poke, and live account worker decision consumes its own workflow's hierarchy snapshot and that every matured label is queued/matured exactly once under that workflow identity. Remove any remaining path that feeds a raw pre-hierarchy tick into a Poke/worker decision. Then inspect the legacy shared adaptive_mechanics_runtime_states / adaptive_tick_cache path and ensure it cannot overwrite or leak mutable account-specific learning into account workers. Preserve shared provider observations as immutable inputs only. Do not run builds or tests; mark all changes UNTESTED.
