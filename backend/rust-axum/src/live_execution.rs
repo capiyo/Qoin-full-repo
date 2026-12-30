@@ -2964,7 +2964,8 @@ mod tests {
                 "edge_lifecycle": {
                     "edge_id": "edge-1", "generation": 2_i64,
                     "instrument_id": "fx:EURUSD", "venue_id": "exness",
-                    "direction": "buy", "relationship_fingerprint": "relationship-1",
+                    "direction": "buy", "schema_fingerprint": "schema-1",
+                    "relationship_fingerprint": "relationship-1",
                     "model_version": "qoin-adaptive-temporal-v1",
                     "lifecycle_status": "DECISION_ELIGIBLE",
                     "decision_eligible_at_ms": 10_000_i64,
