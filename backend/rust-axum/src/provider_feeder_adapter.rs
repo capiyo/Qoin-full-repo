@@ -162,8 +162,8 @@ pub(crate) fn schema_for_adaptive_variables(
         venue_id: adaptive.venue_id.clone(),
         market_type: adaptive.market_type.clone(),
         mainstreams,
-        fingerprint: format!("provider-feeder-v2:{}:{}:{}:{}",
-            adaptive.schema_fingerprint, adaptive.market_type, adaptive.venue_id, mapping_fingerprint),
+        fingerprint: format!("provider-feeder-v2:{}:{}:{}:{}:{}",
+            adaptive.schema_fingerprint, adaptive.instrument_id, adaptive.market_type, adaptive.venue_id, mapping_fingerprint),
     }
 }
 
