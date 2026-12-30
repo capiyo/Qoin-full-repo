@@ -1169,6 +1169,7 @@ async fn dispatch_state_paced_decisions_for_owner(
             };
             let submission = BrokerOrderSubmission {
                 decision_id: decision_id.clone(),
+                account_mechanics_decision_id: String::new(),
                 broker_id: broker_id.clone(),
                 order,
                 preflight: crate::broker_contract::ExecutionPreflight { protective_stop_price },
