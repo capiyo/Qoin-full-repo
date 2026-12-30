@@ -155,8 +155,10 @@ pub(crate) async fn observe_and_persist(
     state: &SymbolState,
 ) -> Result<serde_json::Value, String> {
     let measurements = measurements_from_provider_state(schema, event, state)?;
+    // One durable learner per workflow/instrument/venue. Schema changes migrate
+    // compatible feeder state instead of silently creating a fresh learner.
     let filter = doc! { "workflow_id": workflow_id, "instrument_id": &schema.instrument_id,
-        "venue_id": &schema.venue_id, "schema_fingerprint": &schema.fingerprint };
+        "venue_id": &schema.venue_id };
     let stored = collection.find_one(filter.clone(), None).await
         .map_err(|e| format!("hierarchy checkpoint read failed: {e}"))?;
     if let Some(document) = stored.as_ref() {
@@ -172,11 +174,22 @@ pub(crate) async fn observe_and_persist(
             return Err("hierarchy event is older than its durable checkpoint".to_owned());
         }
     }
-    let mut learner = match stored.as_ref().and_then(|d| d.get_document("learner").ok()).cloned() {
+    let mut learner = match stored.as_ref() {
         Some(document) => {
-            let bytes = mongodb::bson::to_vec(&document)
+            let learner_document = document.get_document("learner")
+                .map_err(|e| format!("hierarchy learner checkpoint missing: {e}"))?.clone();
+            let bytes = mongodb::bson::to_vec(&learner_document)
                 .map_err(|e| format!("hierarchy learner checkpoint encode failed: {e}"))?;
-            HierarchicalVectorLearner::restore(schema, &bytes)?
+            let previous_schema_document = document.get_document("schema")
+                .map_err(|e| format!("hierarchy schema checkpoint missing: {e}"))?.clone();
+            let previous_schema: HierarchicalVectorSchema = mongodb::bson::from_document(previous_schema_document)
+                .map_err(|e| format!("hierarchy schema checkpoint decode failed: {e}"))?;
+            let previous = HierarchicalVectorLearner::restore(&previous_schema, &bytes)?;
+            if previous_schema.fingerprint == schema.fingerprint {
+                previous
+            } else {
+                previous.migrate_to_schema(&previous_schema, schema)?
+            }
         }
         None => HierarchicalVectorLearner::new(schema)?,
     };
