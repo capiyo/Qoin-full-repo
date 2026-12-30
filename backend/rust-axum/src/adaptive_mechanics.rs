@@ -971,6 +971,9 @@ impl AdaptiveRelationshipState {
                 }
             }
         }
+        update_cross_variable_dependencies(self, schema, &values, snapshot.event_time_cutoff_ms)?;
+        self.last_completed_values = values.clone();
+        self.last_completed_at_ms = Some(snapshot.event_time_cutoff_ms);
         self.observations = self.observations.saturating_add(1);
         for (entry, value) in self.variable_registry.iter_mut().zip(&values) {
             if value.is_some() {
@@ -1879,6 +1882,154 @@ fn ordered_values(
             .filter(|item| item.quality > 0.0)
             .and_then(|item| item.value)
     }).collect()
+}
+
+fn dependency_validation(samples: &[CrossVariableDependencySample]) -> Option<(f64, f64, f64)> {
+    if samples.len() < MIN_CROSS_VARIABLE_SAMPLES { return None; }
+    let training_len = samples.len().saturating_mul(3) / 4;
+    let validation = samples.get(training_len..)?;
+    if training_len < 16 || validation.len() < 8 { return None; }
+    let mean_x = samples[..training_len].iter().map(|sample| sample.source_value).sum::<f64>()
+        / training_len as f64;
+    let mean_y = samples[..training_len].iter().map(|sample| sample.target_value).sum::<f64>()
+        / training_len as f64;
+    let variance_x = samples[..training_len].iter()
+        .map(|sample| (sample.source_value - mean_x).powi(2)).sum::<f64>();
+    let covariance = samples[..training_len].iter()
+        .map(|sample| (sample.source_value - mean_x) * (sample.target_value - mean_y))
+        .sum::<f64>();
+    if !mean_x.is_finite() || !mean_y.is_finite() || !variance_x.is_finite()
+        || !covariance.is_finite() || variance_x <= 1e-12 {
+        return None;
+    }
+    let slope = covariance / variance_x;
+    let intercept = mean_y - slope * mean_x;
+    if !slope.is_finite() || !intercept.is_finite() { return None; }
+    let baseline_mse = validation.iter().map(|sample| {
+        (sample.target_value - sample.previous_target_value).powi(2)
+    }).sum::<f64>() / validation.len() as f64;
+    let linked_mse = validation.iter().map(|sample| {
+        (sample.target_value - (intercept + slope * sample.source_value)).powi(2)
+    }).sum::<f64>() / validation.len() as f64;
+    if !baseline_mse.is_finite() || !linked_mse.is_finite() || baseline_mse <= 1e-12 {
+        return None;
+    }
+    Some((slope, baseline_mse, linked_mse))
+}
+
+/// Advance every dependency candidate once, using only the previous completed
+/// bar as predictor input and the current completed bar as its held-out label.
+fn update_cross_variable_dependencies(
+    state: &mut AdaptiveRelationshipState,
+    schema: &AdaptiveVariableSchema,
+    current_values: &[Option<f64>],
+    event_time_ms: i64,
+) -> Result<(), AdaptiveMechanicsError> {
+    let n = schema.variables.len();
+    if current_values.len() != n || state.last_completed_values.len() != n
+        || state.last_completed_at_ms.is_some_and(|last| event_time_ms <= last)
+    {
+        return Err(AdaptiveMechanicsError::InvalidSnapshot);
+    }
+    if let Some(previous_at_ms) = state.last_completed_at_ms {
+        if previous_at_ms >= event_time_ms { return Err(AdaptiveMechanicsError::OutOfOrderWindow); }
+        for source_index in 0..n {
+            let Some(source_value) = state.last_completed_values[source_index] else { continue };
+            for target_index in 0..n {
+                if source_index == target_index { continue; }
+                let (Some(previous_target_value), Some(target_value)) = (
+                    state.last_completed_values[target_index], current_values[target_index],
+                ) else { continue };
+                let source_key = schema.variables[source_index].key.clone();
+                let target_key = schema.variables[target_index].key.clone();
+                let existing = state.cross_variable_dependencies.iter()
+                    .position(|dependency| dependency.source_key == source_key
+                        && dependency.target_key == target_key);
+                let index = if let Some(index) = existing {
+                    index
+                } else {
+                    if state.cross_variable_dependencies.len() >= MAX_CROSS_VARIABLE_DEPENDENCIES {
+                        continue;
+                    }
+                    state.cross_variable_dependencies.push(CrossVariableDependencyState {
+                        source_key: source_key.clone(),
+                        target_key: target_key.clone(),
+                        samples: Vec::new(),
+                        active: false,
+                        signed_influence: 0.0,
+                        normalized_weight: 0.0,
+                        improvement_score: 0.0,
+                        baseline_validation_mse: 0.0,
+                        linked_validation_mse: 0.0,
+                        validation_samples: 0,
+                        validation_passes: 0,
+                        failed_validation_passes: 0,
+                        last_validation_at_ms: None,
+                    });
+                    state.cross_variable_dependencies.len() - 1
+                };
+                let dependency = &mut state.cross_variable_dependencies[index];
+                if dependency.samples.last().is_some_and(|sample| sample.event_time_ms >= event_time_ms) {
+                    return Err(AdaptiveMechanicsError::OutOfOrderWindow);
+                }
+                dependency.samples.push(CrossVariableDependencySample {
+                    source_value,
+                    previous_target_value,
+                    target_value,
+                    event_time_ms,
+                });
+                if dependency.samples.len() > MAX_CROSS_VARIABLE_SAMPLES {
+                    dependency.samples.remove(0);
+                }
+                if let Some((slope, baseline_mse, linked_mse)) =
+                    dependency_validation(&dependency.samples) {
+                    dependency.baseline_validation_mse = baseline_mse;
+                    dependency.linked_validation_mse = linked_mse;
+                    dependency.validation_samples = (dependency.samples.len()
+                        - dependency.samples.len().saturating_mul(3) / 4) as u64;
+                    dependency.last_validation_at_ms = Some(event_time_ms);
+                    if linked_mse + 1e-12 < baseline_mse {
+                        dependency.active = true;
+                        dependency.signed_influence = slope.signum().clamp(-1.0, 1.0);
+                        dependency.improvement_score =
+                            ((baseline_mse - linked_mse) / baseline_mse).clamp(0.0, 1.0);
+                        dependency.validation_passes = dependency.validation_passes.saturating_add(1);
+                        dependency.failed_validation_passes = 0;
+                    } else if dependency.active {
+                        dependency.failed_validation_passes =
+                            dependency.failed_validation_passes.saturating_add(1);
+                        if dependency.failed_validation_passes >= CROSS_VARIABLE_DEACTIVATION_FAILURES {
+                            dependency.active = false;
+                            dependency.signed_influence = 0.0;
+                            dependency.normalized_weight = 0.0;
+                            dependency.improvement_score = 0.0;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Normalize active incoming links independently for each target variable.
+    for target in &schema.variables {
+        let total = state.cross_variable_dependencies.iter()
+            .filter(|dependency| dependency.target_key == target.key && dependency.active)
+            .map(|dependency| dependency.improvement_score).sum::<f64>();
+        for dependency in state.cross_variable_dependencies.iter_mut()
+            .filter(|dependency| dependency.target_key == target.key) {
+            dependency.normalized_weight = if dependency.active && total > 0.0 {
+                dependency.improvement_score / total
+            } else { 0.0 };
+        }
+    }
+    for entry in &mut state.variable_registry {
+        entry.cross_variable_dependencies = state.cross_variable_dependencies.iter()
+            .filter(|dependency| dependency.target_key == entry.key && dependency.active)
+            .map(|dependency| dependency.source_key.clone())
+            .collect();
+        entry.cross_variable_dependencies.sort();
+    }
+    Ok(())
 }
 
 fn softmax(values: &[f64]) -> Vec<f64> {
