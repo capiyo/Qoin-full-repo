@@ -231,6 +231,9 @@ async fn persist_account_execution_session(
     state: &AppState,
     worker_key: &crate::instrument_workers::InstrumentWorkerKey,
     decision_id: &str,
+    schema_fingerprint: &str,
+    edge_id: &str,
+    edge_generation: i64,
     scanner_lease_owner: &str,
     scanner_lease_generation: i64,
     session_generation: i64,
@@ -274,6 +277,9 @@ async fn persist_account_execution_session(
                 "worker_lease_owner": &worker_lease_owner,
                 "worker_fencing_generation": worker_fencing_generation,
                 "last_account_decision_id": decision_id,
+                "schema_fingerprint": schema_fingerprint,
+                "edge_id": edge_id,
+                "edge_generation": edge_generation,
                 "last_seen_at_ms": now_ms,
                 "updated_at_ms": now_ms,
             },
@@ -294,6 +300,9 @@ async fn account_execution_session_is_current(
     state: &AppState,
     worker_key: &crate::instrument_workers::InstrumentWorkerKey,
     decision_id: &str,
+    schema_fingerprint: &str,
+    edge_id: &str,
+    edge_generation: i64,
     scanner_lease_owner: &str,
     scanner_lease_generation: i64,
     session_generation: i64,
@@ -320,6 +329,9 @@ async fn account_execution_session_is_current(
         "worker_lease_owner": worker_lease_owner,
         "worker_fencing_generation": worker_fencing_generation,
         "last_account_decision_id": decision_id,
+        "schema_fingerprint": schema_fingerprint,
+        "edge_id": edge_id,
+        "edge_generation": edge_generation,
     }, None).await.map_err(|error| format!("durable account execution session lookup failed: {error}"))?;
     if session.is_none() { return Ok(false); }
     let leases = state.database.collection::<Document>("instrument_worker_leases");
@@ -2292,8 +2304,15 @@ pub(crate) async fn dispatch_state_paced_order(
         };
         let scanner_owner = submission.scanner_lease_owner.as_deref().unwrap_or_default();
         let scanner_generation = submission.scanner_lease_generation.unwrap_or_default();
+        let Some(edge) = adaptive_edge_link.as_ref() else {
+            return (StatusCode::CONFLICT, Json(serde_json::json!({
+                "error":"account Mechanics edge disappeared before session persistence",
+                "dispatch_started":false
+            }))).into_response();
+        };
         match persist_account_execution_session(
             &state, &worker_key, &submission.account_mechanics_decision_id,
+            &edge.schema_fingerprint, &edge.edge_id, edge.generation,
             scanner_owner, scanner_generation, scanner_session_generation, now_ms,
         ).await {
             Ok(proof) => Some((worker_key, proof)),
@@ -2846,8 +2865,15 @@ pub(crate) async fn dispatch_state_paced_order(
     }
     if let Some((worker_key, (worker_lease_owner, worker_fencing_generation))) =
         account_session_proof.as_ref() {
+        let Some(edge) = adaptive_edge_link.as_ref() else {
+            return (StatusCode::CONFLICT, Json(serde_json::json!({
+                "error":"account Mechanics edge disappeared before final session check",
+                "dispatch_started":false
+            }))).into_response();
+        };
         match account_execution_session_is_current(
             &state, worker_key, &submission.account_mechanics_decision_id,
+            &edge.schema_fingerprint, &edge.edge_id, edge.generation,
             submission.scanner_lease_owner.as_deref().unwrap_or_default(),
             submission.scanner_lease_generation.unwrap_or_default(),
             scanner_session_generation, worker_lease_owner, *worker_fencing_generation,
