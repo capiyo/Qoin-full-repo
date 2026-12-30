@@ -1334,7 +1334,7 @@ pub(crate) async fn close_live_position_for_owner(
         }))).into_response();
     }
     let timing_associations = state.database.collection::<Document>("live_position_timing_associations");
-    let timing_association = match timing_associations.find_one(doc! {
+    let mut timing_association = match timing_associations.find_one(doc! {
         "owner_uid": &owner_uid,
         "broker_id": broker_id.to_ascii_lowercase(),
         "account_id": &account_id,
@@ -1343,18 +1343,13 @@ pub(crate) async fn close_live_position_for_owner(
     }, None).await {
         Ok(value) => value,
         Err(error) => {
-            tracing::error!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id,
+            // The provider position identity is already verified from the
+            // authenticated account inventory. A timing association outage
+            // must not prevent a reduce-only manual/hard-risk close.
+            tracing::warn!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id,
                 account_id=%account_id, position_id=%position_id,
-                "opening account association lookup failed before position close");
-            let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
-                "status":"association_lookup_unavailable",
-                "error":"opening account association could not be verified before close",
-                "updated_at_ms":chrono::Utc::now().timestamp_millis()
-            }}, None).await;
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                "error":"opening account association could not be verified; no close request was sent",
-                "dispatch_started":false
-            }))).into_response();
+                "opening timing association unavailable; continuing exact provider-position close without optional timing metadata");
+            None
         }
     };
     if timing_association.as_ref().is_some_and(|association|
@@ -1364,15 +1359,10 @@ pub(crate) async fn close_live_position_for_owner(
             || association.get_str("account_id").ok() != Some(account_id.as_str())
             || association.get_str("provider_position_id").ok() != Some(position_id.as_str())
     ) {
-        let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
-            "status":"association_identity_mismatch",
-            "error":"opening timing association does not match the exact provider position identity",
-            "updated_at_ms":chrono::Utc::now().timestamp_millis()
-        }}, None).await;
-        return (StatusCode::CONFLICT, Json(serde_json::json!({
-            "error":"opening timing association does not match the exact owner/broker/account/instrument/position; no close request was sent",
-            "dispatch_started":false
-        }))).into_response();
+        tracing::error!(owner_uid=%owner_uid, broker_id=%broker_id, account_id=%account_id,
+            position_id=%position_id,
+            "opening timing association identity mismatch; ignoring association metadata while preserving provider-verified close");
+        timing_association = None;
     }
     let association_field = |name: &str| timing_association.as_ref()
         .and_then(|association| association.get(name)).cloned()
