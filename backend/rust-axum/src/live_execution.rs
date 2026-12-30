@@ -1985,6 +1985,10 @@ pub(crate) async fn get_position_operation(
                                                                                 let settlement_ledger=state.database.collection::<Document>("broker_position_settlements");
                                                                                 let close_identity = crate::execution_accounting::PositionCloseIdentity {
                                                                                     owner_uid: owner_uid.clone(),
+                                                                                    broker_id: settlement.broker_id.clone(),
+                                                                                    account_id: settlement.account_id.clone(),
+                                                                                    instrument_id: settlement.instrument_id.clone(),
+                                                                                    position_id: settlement.position_id.clone(),
                                                                                     opening_account_mechanics_decision_id: operation.get_str("opening_account_mechanics_decision_id").ok().map(str::to_owned),
                                                                                     opening_account_risk_plan_id: operation.get_str("opening_account_risk_plan_id").ok().map(str::to_owned),
                                                                                     opening_schema_fingerprint: operation.get_str("opening_schema_fingerprint").ok().map(str::to_owned),
