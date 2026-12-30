@@ -638,6 +638,45 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    #[ignore = "requires disposable QOIN_TEST_MONGODB_URI; validates account-scoped close settlement uniqueness"]
+    async fn same_position_and_execution_ids_in_two_accounts_settle_independently() {
+        use mongodb::bson::doc;
+        let uri = std::env::var("QOIN_TEST_MONGODB_URI").expect("MongoDB integration URI");
+        let client = mongodb::Client::with_uri_str(&uri).await.unwrap();
+        let database_name = format!("qoin_close_settlement_test_{}", mongodb::bson::oid::ObjectId::new().to_hex());
+        let database = client.database(&database_name);
+        let fills = database.collection::<mongodb::bson::Document>("broker_execution_ledger");
+        let settlements = database.collection::<mongodb::bson::Document>("broker_position_settlements");
+
+        let identity_a = close_identity();
+        let settlement_a = close_settlement();
+        persist_position_close_settlement(&fills, &settlements, &identity_a, "close-key-account-a", &settlement_a)
+            .await.unwrap();
+
+        let mut identity_b = identity_a.clone();
+        identity_b.account_id = "account-b".into();
+        identity_b.opening_account_mechanics_decision_id = Some("decision-b".into());
+        identity_b.opening_account_risk_plan_id = Some("decision-b".into());
+        identity_b.opening_schema_fingerprint = Some("schema-b".into());
+        identity_b.opening_edge_id = Some("edge-b".into());
+        let mut settlement_b = settlement_a.clone();
+        settlement_b.account_id = "account-b".into();
+        for fill in &mut settlement_b.fills {
+            fill.account_id = "account-b".into();
+        }
+        persist_position_close_settlement(&fills, &settlements, &identity_b, "close-key-account-b", &settlement_b)
+            .await.unwrap();
+
+        assert_eq!(fills.count_documents(doc! {"owner_uid":"owner-1","broker_id":"exness","account_id":"account-a"}, None).await.unwrap(), 1);
+        assert_eq!(fills.count_documents(doc! {"owner_uid":"owner-1","broker_id":"exness","account_id":"account-b"}, None).await.unwrap(), 1);
+        assert_eq!(settlements.count_documents(doc! {"owner_uid":"owner-1","account_id":"account-a"}, None).await.unwrap(), 1);
+        assert_eq!(settlements.count_documents(doc! {"owner_uid":"owner-1","account_id":"account-b"}, None).await.unwrap(), 1);
+        assert!(persist_position_close_settlement(&fills, &settlements, &identity_b, "close-key-account-a", &settlement_b)
+            .await.is_err());
+        let _ = client.database(&database_name).drop(None).await;
+    }
+
     #[test]
     fn close_settlement_requires_exact_account_position_and_opening_plan_identity() {
         let identity = close_identity();
