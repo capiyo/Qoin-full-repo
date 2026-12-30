@@ -4128,6 +4128,26 @@ mod adaptive_mechanics_registry_replay_tests {
     }
 
     #[test]
+    fn all_missing_completed_bar_advances_time_without_becoming_zero_or_training_links() {
+        let schema = replay_schema();
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        let mut missing = replay_window(&schema, 0);
+        for observation in &mut missing.variables {
+            observation.value = None;
+            observation.quality = 0.0;
+        }
+        learner.observe_window(&schema, &missing).unwrap();
+        assert_eq!(learner.observations, 1);
+        assert_eq!(learner.last_completed_at_ms, Some(missing.event_time_cutoff_ms));
+        assert!(learner.last_completed_values.iter().all(Option::is_none));
+        assert!(learner.cross_variable_dependencies.is_empty());
+        let next = replay_window(&schema, 1);
+        learner.observe_window(&schema, &next).unwrap();
+        assert!(learner.cross_variable_dependencies.is_empty(),
+            "a missing previous bar must not be replaced by zero or used as a dependency predictor");
+    }
+
+    #[test]
     fn registry_replay_rejects_duplicate_out_of_order_and_invalid_feeders() {
         let schema = replay_schema();
         let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
