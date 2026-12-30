@@ -3395,12 +3395,20 @@ fn live_timing_exit_instruction_matches_association(
     association: &Document,
     association_generation: i64,
 ) -> bool {
-    instruction.get_str("owner_uid").ok() == association.get_str("owner_uid").ok()
-        && instruction.get_str("broker_id").ok() == association.get_str("broker_id").ok()
-        && instruction.get_str("account_id").ok() == association.get_str("account_id").ok()
-        && instruction.get_str("provider_position_id").ok() == association.get_str("provider_position_id").ok()
-        && instruction.get_str("instrument_id").ok() == association.get_str("instrument_id").ok()
-        && instruction.get_str("opening_edge_id").ok() == association.get_str("opening_edge_id").ok()
+    let owner = association.get_str("owner_uid").unwrap_or_default();
+    let broker = association.get_str("broker_id").unwrap_or_default();
+    let account = association.get_str("account_id").unwrap_or_default();
+    let position = association.get_str("provider_position_id").unwrap_or_default();
+    let instrument = association.get_str("instrument_id").unwrap_or_default();
+    let edge = association.get_str("opening_edge_id").unwrap_or_default();
+    !owner.is_empty() && !broker.is_empty() && !account.is_empty()
+        && !position.is_empty() && !instrument.is_empty() && !edge.is_empty()
+        && instruction.get_str("owner_uid").ok() == Some(owner)
+        && instruction.get_str("broker_id").ok() == Some(broker)
+        && instruction.get_str("account_id").ok() == Some(account)
+        && instruction.get_str("provider_position_id").ok() == Some(position)
+        && instruction.get_str("instrument_id").ok() == Some(instrument)
+        && instruction.get_str("opening_edge_id").ok() == Some(edge)
         && instruction.get_str("account_mechanics_decision_id").unwrap_or_default()
             == association.get_str("account_mechanics_decision_id").unwrap_or_default()
         && instruction.get_str("account_risk_plan_id").unwrap_or_default()
