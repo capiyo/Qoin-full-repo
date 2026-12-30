@@ -956,6 +956,6 @@ Refactor the existing live `handlers::ingest` path so each active `InstrumentWor
 
 - Source inspection found that worker-state migration and InstrumentWorkerState::default use schema version 6, while persist_worker_state still rejected every state except version 5. That would prevent the new account Adaptive Mechanics checkpoint from being durably saved.
 - cda1468f629520e8ab34163e1489ff0078e06473 corrects the persistence guard to accept schema version 6.
-- cebe a03cabdbc3ed020cb77f9d7f2abae894dd98 (full commit SHA: cebe a03cabdbc3ed020cb77f9d7f2abae894dd98) updates the legacy migration regression assertion from version 5 to version 6.
+- cebea03cabdbc3ed020cb77f9d7f2abae894dd98 updates the legacy migration regression assertion from version 5 to version 6.
 - Exact-head CI runs for cebe a03cabdbc3ed020cb77f9d7f2abae894dd98 were queued/pending at inspection: Rust workspace 52803046857, Axum-Drogon MongoDB integration 52803047116, engine checks 52803047611, live workspace 52803046882, React Native 52803046927, container build 52803047002, broker integration 52803046995 and production smoke 52803046860. No passing logs available; all code and tests remain UNTESTED.
 - Continue with account-keyed live cache/checkpoint migration and integration. Do not infer that the schema guard correction has passed CI.
