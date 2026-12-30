@@ -3601,6 +3601,7 @@ mod tests {
         let report = |execution_id: &str, time: i64, fill: &str, cumulative: &str| BrokerExecutionReport {
             broker_id: "test-broker".into(),
             account_id: "account-1".into(),
+            instrument_id: "EURUSD".into(),
             broker_order_id: "9001".into(),
             execution_id: execution_id.into(),
             cumulative_quantity: fill.parse().unwrap_or(Decimal::ZERO) + cumulative.parse::<Decimal>().unwrap_or(Decimal::ZERO),
@@ -3609,7 +3610,7 @@ mod tests {
             fee_amount: None,
             fee_currency: None,
             realized_pnl: None,
-            provider_position_id: None,
+            provider_position_id: Some("position-1".into()),
             event_time_ms: time,
         };
         let first = report("deal-1", 1_100, "0.04", "0");
@@ -3619,8 +3620,14 @@ mod tests {
             summarize_close_execution_reports(&reports, "test-broker", "account-1", "EURUSD", "position-1", "9001", 1_000, 1_300).unwrap(),
             Decimal::new(10, 2)
         );
-        assert!(summarize_close_execution_reports(&reports, "test-broker", "another-account", "9001", 1_000, 1_300).is_err());
-        assert!(summarize_close_execution_reports(&reports, "test-broker", "account-1", "9001", 1_150, 1_300).is_err());
+        assert!(summarize_close_execution_reports(
+            &reports, "test-broker", "account-1", "GBPUSD", "position-1", "9001", 1_000, 1_300,
+        ).is_err());
+        assert!(summarize_close_execution_reports(
+            &reports, "test-broker", "account-1", "EURUSD", "another-position", "9001", 1_000, 1_300,
+        ).is_err());
+        assert!(summarize_close_execution_reports(&reports, "test-broker", "another-account", "EURUSD", "position-1", "9001", 1_000, 1_300).is_err());
+        assert!(summarize_close_execution_reports(&reports, "test-broker", "account-1", "EURUSD", "position-1", "9001", 1_150, 1_300).is_err());
         let duplicate = vec![first.clone(), first];
         assert!(summarize_close_execution_reports(&duplicate, "test-broker", "account-1", "EURUSD", "position-1", "9001", 1_000, 1_300).is_err());
         let out_of_order = vec![second.clone(), report("deal-3", 1_150, "0.01", "0.10")];
