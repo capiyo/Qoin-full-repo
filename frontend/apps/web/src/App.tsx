@@ -911,7 +911,7 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
       {status ? <p className="disclaimer" role="status">{status}</p> : null}
     </>}
   </section>;
-
+}
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("Archive");
