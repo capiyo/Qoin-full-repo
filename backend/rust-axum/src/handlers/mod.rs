@@ -7205,7 +7205,6 @@ pub(crate) async fn ingest(
                 }))
                 .unwrap_or(false);
             if tick_claimed {
-            let mut live_hierarchy_snapshot: Option<crate::adaptive_vector_hierarchy::HierarchicalVectorSnapshot> = None;
             let market_snapshot = crate::state_paced_backtest::build_market_profile_snapshot(
                 &event, &snapshot, entry.profile.clone(), &entry.instrument_id, &entry.venue_id,
             );
@@ -7247,26 +7246,26 @@ pub(crate) async fn ingest(
                                 })));
                             }
                         };
-                        live_hierarchy_snapshot = Some(hierarchy.clone());
-                        entry.learner.register_provider_feeders(&entry.schema, &hierarchy_schema)
-                            .map_err(|error| {
-                                tracing::error!(%error, symbol=%event.symbol,
-                                    "live Adaptive Mechanics provider feeder registry rejected");
-                                (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                                    "error":"live provider feeder registry mismatch",
-                                    "event_persisted":false
-                                })))
-                            })?;
-                        entry.learner.sync_provider_feeder_snapshot_weights(
+                        if let Err(error) = entry.learner.register_provider_feeders(
+                            &entry.schema, &hierarchy_schema,
+                        ) {
+                            tracing::error!(%error, symbol=%event.symbol,
+                                "live Adaptive Mechanics provider feeder registry rejected");
+                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                "error":"live provider feeder registry mismatch",
+                                "event_persisted":false
+                            })));
+                        }
+                        if let Err(error) = entry.learner.sync_provider_feeder_snapshot_weights(
                             &entry.schema, &hierarchy_schema, &hierarchy,
-                        ).map_err(|error| {
+                        ) {
                             tracing::error!(%error, symbol=%event.symbol,
                                 "live Adaptive Mechanics feeder weight synchronization failed");
-                            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
                                 "error":"live provider feeder weights unavailable",
                                 "event_persisted":false
-                            })))
-                        })?;
+                            })));
+                        }
                         tick.variables = hierarchy.mainstreams.iter().map(|mainstream| {
                             let source_time = hierarchy.feeders.iter()
                                 .filter(|feeder| feeder.mainstream_key == mainstream.key
