@@ -3418,6 +3418,8 @@ fn live_timing_exit_instruction_matches_association(
         && instruction.get_str("provider_position_id").ok() == Some(position)
         && instruction.get_str("instrument_id").ok() == Some(instrument)
         && instruction.get_str("opening_edge_id").ok() == Some(edge)
+        && instruction.get_str("opening_pattern_key").ok() == association.get_str("opening_pattern_key").ok()
+        && instruction.get_str("opening_model_version").ok() == association.get_str("opening_model_version").ok()
         && instruction.get_str("account_mechanics_decision_id").unwrap_or_default()
             == association.get_str("account_mechanics_decision_id").unwrap_or_default()
         && instruction.get_str("account_risk_plan_id").unwrap_or_default()
@@ -15616,7 +15618,8 @@ mod confirmed_live_timing_association_tests {
         let association = doc! {
             "owner_uid":"owner-1","broker_id":"exness","account_id":"account-a",
             "provider_position_id":"position-1","instrument_id":"EURUSD",
-            "opening_edge_id":"edge-a","account_mechanics_decision_id":"decision-a",
+            "opening_edge_id":"edge-a","opening_pattern_key":"pattern-a",
+            "opening_model_version":"qoin-adaptive-temporal-v1","account_mechanics_decision_id":"decision-a",
             "account_risk_plan_id":"decision-a","schema_fingerprint":"schema-a",
             "edge_generation":4_i64,"session_generation":7_i64,
             "worker_fencing_generation":11_i64,"association_fencing_generation":3_i64
@@ -15624,7 +15627,8 @@ mod confirmed_live_timing_association_tests {
         let instruction = doc! {
             "owner_uid":"owner-1","broker_id":"exness","account_id":"account-a",
             "provider_position_id":"position-1","instrument_id":"EURUSD",
-            "opening_edge_id":"edge-a","account_mechanics_decision_id":"decision-a",
+            "opening_edge_id":"edge-a","opening_pattern_key":"pattern-a",
+            "opening_model_version":"qoin-adaptive-temporal-v1","account_mechanics_decision_id":"decision-a",
             "account_risk_plan_id":"decision-a","schema_fingerprint":"schema-a",
             "edge_generation":4_i64,"session_generation":7_i64,
             "worker_fencing_generation":11_i64,"association_fencing_generation":3_i64
