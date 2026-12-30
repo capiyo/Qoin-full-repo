@@ -453,6 +453,9 @@ pub struct AdaptiveFeederRegistryEntry {
     pub normalized_weight: f64,
     pub measurement_scale: String,
     pub normalization: String,
+    pub normalization_center: f64,
+    pub normalization_scale: f64,
+    pub normalization_polarity: f64,
     pub update_path: String,
 }
 
@@ -461,6 +464,7 @@ pub struct AdaptiveVariableRegistryEntry {
     pub key: String,
     pub source: String,
     pub feeders: Vec<AdaptiveFeederRegistryEntry>,
+    pub aggregation_rule: String,
     pub cross_variable_dependencies: Vec<String>,
     pub measurement_scale: String,
     pub normalization: String,
@@ -545,8 +549,12 @@ impl AdaptiveRelationshipState {
                     normalized_weight: 1.0,
                     measurement_scale: "signed_unit_interval".into(),
                     normalization: "provider_normalized_identity".into(),
+                    normalization_center: 0.0,
+                    normalization_scale: 1.0,
+                    normalization_polarity: 1.0,
                     update_path: "provider_observation".into(),
                 }],
+                aggregation_rule: "normalized_weighted_mean".into(),
                 cross_variable_dependencies: Vec::new(),
                 measurement_scale: "signed_unit_interval".into(),
                 normalization: "provider_normalized_identity".into(),
@@ -584,6 +592,76 @@ impl AdaptiveRelationshipState {
             last_window_end_ms: None,
             temporal_calibration: TemporalCalibrationState::default(),
         })
+    }
+
+    /// Replace the compatibility single-source feeder with the exact feeder
+    /// inventory from the server-derived provider adapter hierarchy. Unsupported
+    /// placeholder entries are excluded; an unavailable variable has no feeder.
+    pub fn register_provider_feeders(
+        &mut self,
+        schema: &AdaptiveVariableSchema,
+        hierarchy: &crate::adaptive_vector_hierarchy::HierarchicalVectorSchema,
+    ) -> Result<(), String> {
+        hierarchy.validate()?;
+        let expected_keys = schema.variables.iter().map(|item| item.key.as_str()).collect::<Vec<_>>();
+        let actual_keys = hierarchy.mainstreams.iter().map(|item| item.key.as_str()).collect::<Vec<_>>();
+        if self.instrument_id != schema.instrument_id
+            || self.venue_id != schema.venue_id
+            || self.schema_fingerprint != schema.schema_fingerprint
+            || self.variable_keys != schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>()
+            || hierarchy.instrument_id != schema.instrument_id
+            || hierarchy.venue_id != schema.venue_id
+            || hierarchy.market_type != schema.market_type
+            || actual_keys != expected_keys
+            || self.variable_registry.len() != schema.variables.len()
+        {
+            return Err("provider feeder registry identity does not match the adaptive schema".into());
+        }
+        let mut next_registry = self.variable_registry.clone();
+        let mut all_feeder_keys = BTreeSet::new();
+        let mut all_sources = BTreeSet::new();
+        for (entry, mainstream) in next_registry.iter_mut().zip(&hierarchy.mainstreams) {
+            let actual = mainstream.feeders.iter()
+                .filter(|feeder| !feeder.source.starts_with("unavailable:"))
+                .collect::<Vec<_>>();
+            let total_prior = actual.iter().map(|feeder| feeder.prior_influence).sum::<f64>();
+            if !total_prior.is_finite() || actual.iter().any(|feeder| {
+                feeder.key.trim().is_empty() || feeder.source.trim().is_empty()
+                    || !feeder.prior_influence.is_finite() || feeder.prior_influence < 0.0
+                    || !feeder.normalization.center.is_finite()
+                    || !feeder.normalization.scale.is_finite() || feeder.normalization.scale <= 0.0
+                    || !feeder.normalization.polarity.is_finite()
+                    || !(-1.0..=1.0).contains(&feeder.normalization.polarity)
+            }) {
+                return Err(format!("provider feeder definition is invalid for {}", entry.key));
+            }
+            let mut next_feeders = Vec::with_capacity(actual.len());
+            for feeder in actual {
+                if !all_feeder_keys.insert(feeder.key.clone()) || !all_sources.insert(feeder.source.clone()) {
+                    return Err(format!("provider feeder key or source is duplicated: {}", feeder.key));
+                }
+                let previous_observations = entry.feeders.iter()
+                    .find(|previous| previous.key == feeder.key && previous.source == feeder.source)
+                    .map(|previous| previous.learning_observations)
+                    .unwrap_or(0);
+                next_feeders.push(AdaptiveFeederRegistryEntry {
+                    key: feeder.key.clone(),
+                    source: feeder.source.clone(),
+                    normalized_weight: if total_prior > 0.0 { feeder.prior_influence / total_prior } else { 0.0 },
+                    measurement_scale: "provider_raw".into(),
+                    normalization: "affine_tanh".into(),
+                    normalization_center: feeder.normalization.center,
+                    normalization_scale: feeder.normalization.scale,
+                    normalization_polarity: feeder.normalization.polarity,
+                    update_path: "provider_feeder_adapter".into(),
+                    learning_observations: previous_observations,
+                });
+            }
+            entry.feeders = next_feeders;
+            entry.aggregation_rule = "normalized_weighted_mean".into();
+        }
+        self.variable_registry = next_registry;
+        Ok(())
     }
 
     /// Train pairwise relationships from causally valid point-in-time market ticks.
@@ -1506,15 +1584,10 @@ fn registry_matches_schema(
     registry.iter().zip(&schema.variables).all(|(entry, definition)| {
         entry.key == definition.key
             && entry.source == definition.source
-            && entry.feeders.len() == 1
-            && entry.feeders[0].source == definition.source
-            && entry.feeders[0].normalized_weight == 1.0
-            && entry.feeders[0].normalized_weight.is_finite()
-            && (0.0..=1.0).contains(&entry.feeders[0].normalized_weight)
             && (0.0..=1.0).contains(&entry.normalized_weight)
             && entry.signed_influence.is_finite()
             && (-1.0..=1.0).contains(&entry.signed_influence)
-            && entry.feeders[0].measurement_scale == "signed_unit_interval"
+            && entry.aggregation_rule == "normalized_weighted_mean"
             && entry.measurement_scale == "signed_unit_interval"
             && entry.normalization == "provider_normalized_identity"
             && entry.missing_policy == "preserve_none"
@@ -1522,7 +1595,25 @@ fn registry_matches_schema(
             && entry.update_path == "provider_observation"
             && entry.causal_timestamp == "available_at_ms"
             && entry.stale_after_ms.is_none_or(|age| age > 0)
-            && entry.feeders[0].key == format!("{}:provider", entry.key)
+            && {
+                let feeder_total = entry.feeders.iter().map(|feeder| feeder.normalized_weight).sum::<f64>();
+                let all_zero = entry.feeders.iter().all(|feeder| feeder.normalized_weight == 0.0);
+                feeder_total.is_finite()
+                    && (entry.feeders.is_empty() || all_zero || (feeder_total - 1.0).abs() <= 1e-9)
+                    && entry.feeders.iter().all(|feeder| {
+                        !feeder.key.trim().is_empty() && !feeder.source.trim().is_empty()
+                            && (0.0..=1.0).contains(&feeder.normalized_weight)
+                            && feeder.normalization_center.is_finite()
+                            && feeder.normalization_scale.is_finite() && feeder.normalization_scale > 0.0
+                            && feeder.normalization_polarity.is_finite()
+                            && (-1.0..=1.0).contains(&feeder.normalization_polarity)
+                            && !feeder.measurement_scale.trim().is_empty()
+                            && !feeder.normalization.trim().is_empty()
+                            && !feeder.update_path.trim().is_empty()
+                    })
+            }
+            && entry.feeders.iter().map(|feeder| feeder.key.as_str()).collect::<BTreeSet<_>>().len() == entry.feeders.len()
+            && entry.feeders.iter().map(|feeder| feeder.source.as_str()).collect::<BTreeSet<_>>().len() == entry.feeders.len()
             && entry.cross_variable_dependencies.iter().all(|key| {
                 key != &entry.key && schema.variables.iter().any(|variable| &variable.key == key)
             })
