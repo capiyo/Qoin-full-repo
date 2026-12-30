@@ -1224,3 +1224,16 @@ Resolve the account-owned protective-stop and sizing policy, then continue the f
 ### Exact next implementation action
 
 Review the account decision ID and execution-attempt API contract end-to-end: ensure scanner dispatch passes the exact record ID, BrokerOrderSubmission serializes it, the order ledger preserves it, reconciliation deserializes it, the account decision record receives the execution attempt, and the Mechanics UI fetches that account record's attempts. Add owner/broker/account/instrument identity to every execution attempt and audit record. Then implement account-owned risk plans and complete durable account live session/position recovery, including phone disconnect and lease fencing. Keep the shared market decision/position/session data diagnostic-only. Do not run builds/tests/scripts/CI.
+
+
+## Execution-attempt persistence and Mechanics visibility — 2026-12-30 — UNTESTED
+
+- `c1ab1221de3761c7296a1934365c5134bdb0c92e` routes attempts to account decision records when no shared market decision exists; `9ca0cebaeb2649c50e2b81442deeea438058a423` and `9869f446c3d29723dd2d8ea35c27c9538269a0d9` add instrument/account-decision identity to every attempt, resolving instrument from the exact account decision or legacy market record.
+- `672b2e54585cbc7f3c2b62f200e14cb4fd82655e` adds owner-scoped retrieval from account decision records.
+- `c9a065db1df0edb3082abb3c7a86f17236b16835` returns owner, broker, account, instrument, account decision ID and edge identity in execution-attempt API responses.
+- `872c0061e5851fcb014cd07e6c03a17e7a8a2ca3` types those account and edge identity fields in the shared frontend API.
+- The web Mechanics component now polls account-specific execution-attempt IDs and displays the matching attempt status. No builds/tests/compilers/formatters/scripts/CI were run; changes remain UNTESTED.
+
+### Exact next implementation action
+
+Complete the durable account risk plan and full session/position ownership. Ensure every new opening order is paired with account-specific fresh quote, account snapshot, equity-based risk budget, native protective stop, instrument contract sizing and account-local timing evidence, and that the dispatch boundary recomputes/validates this plan rather than trusting client data. Then audit Live session APIs, worker lease recovery, scanner Poke, AppHeader Poke, paper session and order reconciliation to ensure no shared state-paced session/position can authorize or veto an account. Add multi-account same-instrument risk, order idempotency, execution-attempt replay, restart and phone-disconnect regression tests. No builds/tests/scripts/CI.
