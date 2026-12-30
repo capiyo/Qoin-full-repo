@@ -469,7 +469,9 @@ pub(super) async fn observe(
                 let previous_schema = mongodb::bson::from_document::<
                     crate::adaptive_mechanics::AdaptiveVariableSchema
                 >(previous_schema_document).map_err(|_| StatusCode::CONFLICT)?;
-                restored.migrate_to_schema(&previous_schema, &schema)
+                let restored_previous = restored.normalized_for_schema(&previous_schema)
+                    .map_err(|_| StatusCode::CONFLICT)?;
+                restored_previous.migrate_to_schema(&previous_schema, &schema)
                     .map_err(|_| StatusCode::CONFLICT)?
             }
         };
