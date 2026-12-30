@@ -888,22 +888,30 @@ pub(super) async fn observe(
         Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
     ).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    let decision_value = serde_json::to_value(&decision)
+    let hierarchy_value = hierarchy_result.as_ref().map(|(hierarchy_schema, learner, snapshot)| json!({
+        "schema_fingerprint": hierarchy_schema.fingerprint,
+        "observations": learner.observations,
+        "feeder_count": learner.feeder_keys.len(),
+        "mainstream_count": learner.mainstream_keys.len(),
+        "layer_keys": snapshot.layer_keys,
+        "normalized_snapshot": snapshot,
+        "persisted_in_same_account_checkpoint": true
+    }));
+    let mut decision_value = serde_json::to_value(&decision)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if let (Some(hierarchy), Some(decision_object)) =
+        (hierarchy_value.as_ref(), decision_value.as_object_mut()) {
+        // Mechanics consumers receive the same persisted hierarchy alongside
+        // the exact decision features; the top-level field remains for clients
+        // that consume the account checkpoint envelope directly.
+        decision_object.insert("hierarchy".to_owned(), hierarchy.clone());
+    }
     Ok(Json(json!({
         "owner_uid": owner_uid,
         "engine": "qoin-adaptive-mechanics-v1",
         "schema_version": 2,
         "decision": decision_value,
-        "hierarchy": hierarchy_result.as_ref().map(|(hierarchy_schema, learner, snapshot)| json!({
-            "schema_fingerprint": hierarchy_schema.fingerprint,
-            "observations": learner.observations,
-            "feeder_count": learner.feeder_keys.len(),
-            "mainstream_count": learner.mainstream_keys.len(),
-            "layer_keys": snapshot.layer_keys,
-            "normalized_snapshot": snapshot,
-            "persisted_in_same_account_checkpoint": true
-        })),
+        "hierarchy": hierarchy_value,
         "learner": {
             "observations_after_update": relationships.observations,
             "directional_outcomes_matured": matured_directional_outcomes,
