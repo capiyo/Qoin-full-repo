@@ -8044,22 +8044,20 @@ pub(crate) async fn ingest(
                                             let hierarchy_schema =
                                                 crate::provider_feeder_adapter::schema_for_adaptive_variables(&schema);
                                             adaptive_snapshot.variables = hierarchy_snapshot.mainstreams.iter().map(|mainstream| {
-                                                let source_time = hierarchy_snapshot.feeders.iter()
-                                                    .filter(|feeder| feeder.mainstream_key == mainstream.key
-                                                        && feeder.normalized_value.is_some())
-                                                    .map(|feeder| feeder.event_time_ms)
-                                                    .max().unwrap_or(hierarchy_snapshot.event_time_ms);
-                                                crate::adaptive_mechanics::AdaptiveVariableObservation {
-                                                    key: mainstream.key.clone(),
-                                                    value: mainstream.directional_value,
-                                                    quality: if mainstream.directional_value.is_some() {
-                                                        mainstream.coverage.clamp(0.0, 1.0)
-                                                    } else { 0.0 },
-                                                    source: schema.variables.iter().find(|definition| definition.key == mainstream.key).map(|definition| definition.source.clone()).unwrap_or_default(),
-                                                    event_time_ms: source_time,
-                                                    available_at_ms: hierarchy_snapshot.event_time_ms,
-                                                }
-                                            }).collect();
+                                                 crate::adaptive_mechanics::AdaptiveVariableObservation {
+                                                     key: mainstream.key.clone(),
+                                                     value: mainstream.directional_value,
+                                                     quality: if mainstream.directional_value.is_some() {
+                                                         mainstream.coverage.clamp(0.0, 1.0)
+                                                     } else { 0.0 },
+                                                     source: mainstream.direct_source.clone()
+                                                         .unwrap_or_else(|| format!("adaptive_hierarchy:{}", mainstream.key)),
+                                                     event_time_ms: mainstream.event_time_ms
+                                                         .unwrap_or(hierarchy_snapshot.event_time_ms),
+                                                     available_at_ms: mainstream.available_at_ms
+                                                         .unwrap_or(hierarchy_snapshot.event_time_ms),
+                                                 }
+                                             }).collect();
                                             // Keep adaptive window history in a runtime-dimensional,
                                             // schema-fingerprinted ring. The legacy V1 ring remains
                                             // only for old persisted position/diagnostic records.
