@@ -1428,7 +1428,7 @@ impl AdaptiveRelationshipState {
             || self.co_moment.len() != old_n * old_n
             || self.pair_counts.len() != old_n * old_n
             || self.recent_relationships.len() > MAX_RECENT_RELATIONSHIP_SNAPSHOTS
-            || self.last_completed_values.len() != old_n
+            || (!self.last_completed_values.is_empty() && self.last_completed_values.len() != old_n)
             || self.last_completed_values.iter().flatten()
                 .any(|value| !value.is_finite() || !(-1.0..=1.0).contains(value))
             || self.last_completed_at_ms.is_some_and(|timestamp| timestamp <= 0)
