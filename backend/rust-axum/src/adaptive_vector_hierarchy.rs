@@ -736,7 +736,7 @@ impl HierarchicalVectorLearner {
     }
 
     /// Train directed within-mainstream links only when the corresponding
-    /// edge outcome matures. A deterministic timestamp partition keeps held-out
+    /// edge outcome matures. A deterministic edge-key/time partition keeps held-out
     /// samples out of coefficient fitting. Active links are applied on later bars.
     fn learn_feeder_relationships(&mut self, schema: &HierarchicalVectorSchema,
         feeder_values: &BTreeMap<String, f64>, edge_id: &str, decision_ts_ms: i64,
@@ -760,13 +760,15 @@ impl HierarchicalVectorLearner {
                     let relationship = self.feeder_relationships.get_mut(&key)
                         .ok_or_else(|| format!("missing feeder relationship state: {key}"))?;
                     if held_out {
-                        let baseline = relationship.training.mean_right;
-                        let slope = relationship.training_slope();
-                        let prediction = (baseline + slope * (feature - relationship.training.mean_left))
-                            .clamp(-1.0, 1.0);
-                        relationship.validation_samples = relationship.validation_samples.saturating_add(1);
-                        relationship.validation_baseline_sse += (signed_outcome - baseline).powi(2);
-                        relationship.validation_model_sse += (signed_outcome - prediction).powi(2);
+                        if relationship.training.count >= 16 {
+                            let baseline = relationship.training.mean_right;
+                            let slope = relationship.training_slope();
+                            let prediction = (baseline + slope * (feature - relationship.training.mean_left))
+                                .clamp(-1.0, 1.0);
+                            relationship.validation_samples = relationship.validation_samples.saturating_add(1);
+                            relationship.validation_baseline_sse += (signed_outcome - baseline).powi(2);
+                            relationship.validation_model_sse += (signed_outcome - prediction).powi(2);
+                        }
                     } else {
                         relationship.training.observe(feature, signed_outcome);
                         relationship.signed_influence = relationship.training.correlation();
@@ -832,13 +834,15 @@ impl HierarchicalVectorLearner {
                 let relationship = self.mainstream_relationships.get_mut(&key)
                     .ok_or_else(|| format!("missing mainstream relationship state: {key}"))?;
                 if held_out {
-                    let baseline = relationship.training.mean_right;
-                    let slope = relationship.training_slope();
-                    let prediction = (baseline + slope * (feature - relationship.training.mean_left))
-                        .clamp(-1.0, 1.0);
-                    relationship.validation_samples = relationship.validation_samples.saturating_add(1);
-                    relationship.validation_baseline_sse += (signed_outcome - baseline).powi(2);
-                    relationship.validation_model_sse += (signed_outcome - prediction).powi(2);
+                    if relationship.training.count >= 16 {
+                        let baseline = relationship.training.mean_right;
+                        let slope = relationship.training_slope();
+                        let prediction = (baseline + slope * (feature - relationship.training.mean_left))
+                            .clamp(-1.0, 1.0);
+                        relationship.validation_samples = relationship.validation_samples.saturating_add(1);
+                        relationship.validation_baseline_sse += (signed_outcome - baseline).powi(2);
+                        relationship.validation_model_sse += (signed_outcome - prediction).powi(2);
+                    }
                 } else {
                     relationship.training.observe(feature, signed_outcome);
                     relationship.signed_influence = relationship.training.correlation();
@@ -901,6 +905,9 @@ impl HierarchicalVectorLearner {
             || state.mainstream_relationships.keys().collect::<Vec<_>>() != expected.mainstream_relationships.keys().collect::<Vec<_>>()
             || state.mainstream_relationships.values().any(|relationship| {
                 relationship.source_key == relationship.target_key
+                    || relationship.source_provenance.trim().is_empty()
+                    || relationship.target_provenance.trim().is_empty()
+                    || relationship.normalization_fingerprint.trim().is_empty()
                     || !expected.mainstream_keys.contains(&relationship.source_key)
                     || !expected.mainstream_keys.contains(&relationship.target_key)
                     || !relationship.signed_influence.is_finite() || !(-1.0..=1.0).contains(&relationship.signed_influence)
@@ -933,6 +940,9 @@ impl HierarchicalVectorLearner {
             })
             || state.feeder_relationships.values().any(|relationship| {
                 relationship.source_key == relationship.target_key
+                    || relationship.source_provenance.trim().is_empty()
+                    || relationship.target_provenance.trim().is_empty()
+                    || relationship.normalization_fingerprint.trim().is_empty()
                     || !expected.feeder_keys.contains(&relationship.source_key)
                     || !expected.feeder_keys.contains(&relationship.target_key)
                     || !schema.mainstreams.iter().any(|mainstream|
