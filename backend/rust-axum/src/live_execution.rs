@@ -296,7 +296,7 @@ async fn persist_account_execution_session(
     Ok((worker_lease_owner, worker_fencing_generation))
 }
 
-async fn account_execution_session_is_current(
+pub(crate) async fn account_execution_session_is_current(
     state: &AppState,
     worker_key: &crate::instrument_workers::InstrumentWorkerKey,
     decision_id: &str,
@@ -2327,6 +2327,24 @@ pub(crate) async fn dispatch_state_paced_order(
             }
         }
     };
+    if let Some((_, (worker_lease_owner, worker_fencing_generation))) = account_session_proof.as_ref() {
+        let edge = adaptive_edge_link.as_ref().ok_or_else(|| {
+            (StatusCode::CONFLICT, Json(serde_json::json!({
+                "error":"account Mechanics edge is unavailable for durable session proof",
+                "dispatch_started":false
+            }))).into_response()
+        });
+        let edge = match edge {
+            Ok(value) => value,
+            Err(response) => return response,
+        };
+        submission.live_session_generation = Some(scanner_session_generation);
+        submission.worker_lease_owner = Some(worker_lease_owner.clone());
+        submission.worker_fencing_generation = Some(*worker_fencing_generation);
+        submission.account_edge_schema_fingerprint = Some(edge.schema_fingerprint.clone());
+        submission.account_edge_id = Some(edge.edge_id.clone());
+        submission.account_edge_generation = Some(edge.generation);
+    }
     // Only explicitly live accounts may cross the live-money dispatch boundary.
     // Testnet, paper and demo environments remain separate simulation environments.
     let mapped_account_filter = doc! {
