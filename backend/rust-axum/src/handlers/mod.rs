@@ -6550,12 +6550,22 @@ async fn persist_worker_adaptive_mechanics_decision(
     use crate::adaptive_mechanics::{evaluate_adaptive_snapshot, AdaptiveMechanicsConfig, AdaptiveRelationshipState};
     use crate::instrument_workers::{adaptive_mechanics_workflow_id, AdaptiveMechanicsWorkerCheckpoint};
 
+    if hierarchy_snapshot.event_time_ms != snapshot.event_time_cutoff_ms {
+        return Err("worker hierarchy snapshot is not aligned to completed bar".into());
+    }
     let worker = state.instrument_workers.snapshot(worker_key).await
         .map_err(|error| format!("worker snapshot unavailable: {error}"))?;
     let mut relationship_state = match worker.state.adaptive_mechanics {
         Some(checkpoint) => {
             checkpoint.validate_for_worker(worker_key)?;
             if checkpoint.schema.schema_fingerprint == schema.schema_fingerprint {
+                if checkpoint.last_decision_at_ms == Some(snapshot.event_time_cutoff_ms) {
+                    return checkpoint.last_decision
+                        .ok_or_else(|| "worker completed-bar decision checkpoint is missing".to_owned());
+                }
+                if checkpoint.last_decision_at_ms.is_some_and(|last| last > snapshot.event_time_cutoff_ms) {
+                    return Err("worker Adaptive Mechanics event is out of order".into());
+                }
                 checkpoint.relationship_state.normalized_for_schema(schema)?
             } else {
                 checkpoint.relationship_state.migrate_to_schema(&checkpoint.schema, schema)?
