@@ -755,9 +755,10 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
       </button>
     </header>
 
-    <section className="qoin-decision-execution" aria-label="Decision execution outcome">
-      <strong>{String(visibleDecision?.decision ?? visibleDecision?.action ?? "WAIT").toUpperCase() + " · Execution outcome"}</strong>
-      {executionAttempts.length ? <span>{formatDecisionExecutionOutcome(executionAttempts)}</span> : <span>{visibleDecision?.decision_id ? "No execution attempt recorded." : "Decision identity unavailable."}</span>}
+    <section className="qoin-decision-execution" aria-label="Shared market diagnostic">
+      <strong>{String(visibleDecision?.decision ?? visibleDecision?.action ?? "WAIT").toUpperCase() + " · Shared market diagnostic"}</strong>
+      <span>Non-authoritative market context; account orders require each account's own Mechanics decision and risk approval.</span>
+      {executionAttempts.length ? <span>Legacy diagnostic attempts: {formatDecisionExecutionOutcome(executionAttempts)}</span> : null}
     </section>
 
     {accountDecisions.length ? <section className="qoin-adaptive-temporal" aria-label="Account-specific Mechanics decisions">
