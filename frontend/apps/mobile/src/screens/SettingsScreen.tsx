@@ -19,6 +19,7 @@ import {
   startQoinTradingSession,
   commandQoinTradingSession,
   type QoinTradingSession,
+  type QoinLiveAccountExecutionSession,
   type QoinTradingPreferences,
   type QoinBrokerAccountPurpose,
   type QoinProviderCredentialDescriptor,
@@ -46,6 +47,7 @@ export function SettingsScreen() {
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("Loading authorized broker subaccounts…");
   const [liveSession, setLiveSession] = useState<QoinTradingSession | null>(null);
+  const [accountLiveSessions, setAccountLiveSessions] = useState<QoinLiveAccountExecutionSession[]>([]);
   const [sessionBusy, setSessionBusy] = useState(false);
   const [sessionMessage, setSessionMessage] = useState("Checking backend trading session…");
   const [credentialProviders, setCredentialProviders] = useState<QoinProviderCredentialDescriptor[]>([]);
@@ -107,6 +109,7 @@ export function SettingsScreen() {
       try {
         const result = await getQoinTradingSessions();
         if (active) setLiveSession(result.items[0] ?? null);
+        if (active) setAccountLiveSessions(result.account_sessions ?? []);
         if (active) setSessionMessage(result.items[0]
           ? "Backend state synchronized."
           : "No live trading session is currently configured.");
@@ -601,6 +604,16 @@ export function SettingsScreen() {
           <Text style={styles.hint}>Desired state: {liveSession?.desired_state ?? "stopped"} · Generation: {liveSession?.generation ?? 0}</Text>
           <Text style={styles.hint}>Last worker heartbeat: {liveSession?.heartbeat_at_ms ? new Date(liveSession.heartbeat_at_ms).toLocaleString() : "Not yet reported"}</Text>
           <Text style={styles.hint}>Last backend update: {liveSession?.updated_at_ms ? new Date(liveSession.updated_at_ms).toLocaleString() : "Not available"}</Text>
+          <Text style={styles.label}>Account execution sessions</Text>
+          {accountLiveSessions.length > 0 ? accountLiveSessions.map(item => (
+            <View key={item.owner_uid + ":" + item.broker_id + ":" + item.account_id + ":" + item.instrument_id} style={styles.row}>
+              <View style={styles.accountText}>
+                <Text style={styles.label}>{item.broker_id.toUpperCase()} · {item.account_id}</Text>
+                <Text style={styles.hint}>{item.instrument_id} · {item.session_state} · generation {item.session_generation ?? 0}</Text>
+                <Text style={styles.hint}>Last server activity: {item.last_seen_at_ms ? new Date(item.last_seen_at_ms).toLocaleString() : "Not yet reported"}</Text>
+              </View>
+            </View>
+          )) : <Text style={styles.hint}>Per-account instrument sessions appear when the server worker has an eligible account Mechanics decision.</Text>}
           <Pressable accessibilityRole="button"
             disabled={sessionBusy || loading || !preferences || liveSession?.desired_state === "running"}
             onPress={() => void startLiveSession()}
