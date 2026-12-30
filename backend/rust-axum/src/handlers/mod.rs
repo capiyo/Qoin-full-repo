@@ -8091,6 +8091,7 @@ pub(crate) async fn ingest(
                                                                 let hierarchy_collection = s.database.collection::<Document>("adaptive_vector_hierarchy_checkpoints");
                                                                 if let Err(error) = crate::provider_feeder_adapter::mature_edge_outcome_for_workflows(
                                                                     &hierarchy_collection, &definition.instrument_id, &definition.venue_id,
+                                                                    &format!("live:{}:{}", event.venue, event.symbol),
                                                                     edge_id, sample.decision_ts_ms, label_available_at_ms, target,
                                                                 ).await {
                                                                     tracing::error!(error=%error, edge_id, decision_id=%sample.decision_id,
@@ -8209,6 +8210,7 @@ pub(crate) async fn ingest(
                                                                     let hierarchy_collection = s.database.collection::<Document>("adaptive_vector_hierarchy_checkpoints");
                                                                     match crate::provider_feeder_adapter::queue_edge_outcome_for_observed_workflows(
                                                                         &hierarchy_collection, &definition.instrument_id, &definition.venue_id,
+                                                                        &format!("live:{}:{}", event.venue, event.symbol),
                                                                         event.ts_ms, &edge_state.edge_id,
                                                                     ).await {
                                                                         Ok(queued) if queued > 0 => {
