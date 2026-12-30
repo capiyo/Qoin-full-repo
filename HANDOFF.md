@@ -1286,3 +1286,14 @@ Finish the account session/position lifecycle and reconcile the new risk plan en
 ### Exact next implementation action
 
 Review the complete Live session and execution attempt lifecycle after the decision-authority split. Verify account decision IDs are accepted by the live order API, persisted with the order, reflected in the risk approval, attached to execution attempts and returned by the owner-scoped attempts API. Confirm scanner account decisions can start and resume durable sessions independently of the shared market diagnostic, and that phone disconnect, app close, worker restart and lease fencing do not stop or duplicate an authorized account session. Ensure reduce-only/hard-risk exits remain independently available. Add same-owner multi-account, same-instrument, restart/replay, concurrent retry and reconciliation tests. No builds/tests/scripts/CI.
+
+
+## Account risk budget hard cap — 2026-12-30 — UNTESTED
+
+- `5bae774176514104e9e185dd1f40990c8c8ec09c` caps the account-local protective-stop loss budget at the lower of configured account policy and 0.25% of that exact account's equity. This prevents permissive legacy environment defaults from widening the account-specific stop budget.
+- The risk plan remains tied to the exact account worker checkpoint schema, edge ID/generation, timing calibration pass, instrument contract, quote and account snapshot. It is persisted before the aggregate risk gate and linked to the portfolio-risk approval and execution attempt.
+- No builds/tests/compilers/formatters/scripts/CI were run. This change is UNTESTED.
+
+### Exact next implementation action
+
+Complete the account session/position lifecycle and remaining order reconciliation. Ensure account risk plan records are invalidated or recomputed on edge generation, timing pass, quote, equity, contract or account changes. Ensure account decision ID, risk plan ID, edge ID and full owner/broker/account/instrument identity survive every provider acknowledgement, fill, partial fill, cancel, reduce-only exit and reconciliation replay. Then audit all remaining state-paced session/position references to prove they cannot authorize or veto account execution, and finish durable account live session recovery after phone disconnect and worker restart. Add same-instrument multi-account, risk-plan invalidation, idempotency and reconciliation tests. No builds/tests/scripts/CI.
