@@ -2812,20 +2812,45 @@ mod tests {
 
     #[test]
     fn same_instrument_account_mechanics_decisions_cannot_cross_contaminate() {
-        let record = |owner: &str, account: &str, action: &str, schema: &str| doc! {
-            "_id": format!("{owner}:{account}:EURUSD:100000"),
-            "owner_uid": owner,
-            "broker_id": "exness",
-            "account_id": account,
-            "instrument_id": "EURUSD",
-            "venue_id": "exness",
-            "event_time_ms": 100_000_i64,
-            "schema_fingerprint": schema,
-            "hierarchy_workflow_id": format!("live-account:{owner}:{account}:EURUSD"),
-            "decision": {
-                "action": action,
+        let record = |owner: &str, account: &str, action: &str, schema: &str| {
+            let key = crate::instrument_workers::InstrumentWorkerKey {
+                owner: owner.to_owned(),
+                broker: "exness".to_owned(),
+                account: account.to_owned(),
+                instrument: "EURUSD".to_owned(),
+            };
+            doc! {
+                "_id": format!("{owner}:{account}:EURUSD:100000"),
+                "owner_uid": owner,
+                "broker_id": "exness",
+                "account_id": account,
+                "instrument_id": "EURUSD",
+                "venue_id": "exness",
+                "event_time_ms": 100_000_i64,
                 "schema_fingerprint": schema,
-                "evidence_readiness": { "ready": true }
+                "hierarchy_workflow_id": crate::instrument_workers::adaptive_mechanics_workflow_id(&key),
+                "decision_source": "completed_window",
+                "edge_execution_eligible": true,
+                "edge_lifecycle": {
+                    "edge_id": format!("edge-{account}"),
+                    "instrument_id": "EURUSD",
+                    "venue_id": "exness",
+                    "schema_fingerprint": schema,
+                    "relationship_fingerprint": format!("relationship-{account}"),
+                    "model_version": crate::adaptive_mechanics::ADAPTIVE_MECHANICS_MODEL_VERSION,
+                    "lifecycle_status": "DECISION_ELIGIBLE",
+                    "generation": 1_i64,
+                    "direction": action,
+                    "decision_eligible_at_ms": 99_000_i64,
+                    "last_event_time_ms": 100_000_i64,
+                    "expired_at_ms": mongodb::bson::Bson::Null,
+                    "invalidated_at_ms": mongodb::bson::Bson::Null
+                },
+                "decision": {
+                    "action": action,
+                    "schema_fingerprint": schema,
+                    "evidence_readiness": { "ready": true }
+                }
             }
         };
         let account_a = record("owner-a", "account-a", "buy", "schema-a");
