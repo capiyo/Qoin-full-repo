@@ -1031,6 +1031,48 @@ impl PaperSession {
         }).cloned().map(PokeAdaptiveDecisionReplay::into_decision)
     }
 
+    /// Exact owner-scoped Poke edge that queued a forward outcome on this event.
+    /// The pending label is read from this session's own adaptive learner.
+    pub fn adaptive_edge_outcome_identity_for_event(
+        &self,
+        event: &MarketEvent,
+    ) -> Option<(String, i64)> {
+        let account = self.accounts.get(&format!("{}::{}", event.venue, event.symbol))?;
+        if account.latest_adaptive_decision_ts_ms != Some(event.ts_ms)
+            || account.latest_adaptive_decision_event_id.as_deref() != Some(event.event_id.as_str()) {
+            return None;
+        }
+        let edge = account.adaptive_edge.as_ref()?;
+        let learner = account.adaptive_learner.as_ref()?;
+        learner.pending_directional_outcomes.iter().find(|sample|
+            sample.decision_ts_ms == event.ts_ms
+                && sample.edge_id.as_deref() == Some(edge.edge_id.as_str())
+        ).map(|sample| (edge.edge_id.clone(), sample.decision_ts_ms))
+    }
+
+    /// Net, directional outcomes matured by this exact provider event in this
+    /// Poke session. Each tuple is edge ID, decision time, availability time,
+    /// and bounded signed net reward.
+    pub fn adaptive_matured_edge_outcomes_for_event(
+        &self,
+        event: &MarketEvent,
+    ) -> Vec<(String, i64, i64, f64)> {
+        let Some(account) = self.accounts.get(&format!("{}::{}", event.venue, event.symbol)) else {
+            return Vec::new();
+        };
+        let Some(learner) = account.adaptive_learner.as_ref() else { return Vec::new(); };
+        learner.directional_outcome_evidence.iter()
+            .filter(|sample| sample.available_at_ms == event.ts_ms && !sample.edge_id.trim().is_empty())
+            .map(|sample| {
+                let net = sample.gross_directional_move_bps - sample.transaction_cost_bps;
+                (sample.edge_id.clone(), sample.decision_ts_ms, sample.available_at_ms,
+                    (net / 20.0).tanh())
+            })
+            .filter(|(_, decision_ts_ms, available_at_ms, reward)|
+                *available_at_ms > *decision_ts_ms && reward.is_finite())
+            .collect()
+    }
+
     pub fn persisted_state_is_newer_than(&self, other: &Self) -> bool {
         let revision = |session: &Self| {
             let mut event_count = 0_u64;
