@@ -7456,9 +7456,7 @@ pub(crate) async fn ingest(
     let mut account_adaptive_decisions = BTreeMap::<String, serde_json::Value>::new();
     let mut account_adaptive_schema: Option<crate::adaptive_mechanics::AdaptiveVariableSchema> = None;
     let mut account_hierarchy_schema: Option<crate::adaptive_vector_hierarchy::HierarchicalVectorSchema> = None;
-    if !live_account_worker_keys.is_empty()
-        && config.window_ms == crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS
-    {
+    if !live_account_worker_keys.is_empty() {
         let definition_document = match s.market_instrument_definitions.find_one(
             doc! { "venue_id": &event.venue, "native_symbol": &event.symbol }, None,
         ).await {
