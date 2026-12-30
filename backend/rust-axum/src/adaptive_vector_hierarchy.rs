@@ -889,10 +889,16 @@ impl HierarchicalVectorLearner {
         // Checkpoints written before feeder relationship learning had no map.
         // Preserve their valid feeder weights/outcomes and initialize only the
         // newly introduced candidate links deterministically.
-        if state.feeder_relationships.is_empty() && !expected.feeder_relationships.is_empty() {
+        if (state.feeder_relationships.is_empty() && !expected.feeder_relationships.is_empty())
+            || state.feeder_relationships.values().any(|relationship|
+                relationship.source_provenance.is_empty() || relationship.target_provenance.is_empty()
+                    || relationship.normalization_fingerprint.is_empty()) {
             state.feeder_relationships = expected.feeder_relationships.clone();
         }
-        if state.mainstream_relationships.is_empty() && !expected.mainstream_relationships.is_empty() {
+        if (state.mainstream_relationships.is_empty() && !expected.mainstream_relationships.is_empty())
+            || state.mainstream_relationships.values().any(|relationship|
+                relationship.source_provenance.is_empty() || relationship.target_provenance.is_empty()
+                    || relationship.normalization_fingerprint.is_empty()) {
             state.mainstream_relationships = expected.mainstream_relationships.clone();
         }
         if state.schema_fingerprint!=expected.schema_fingerprint || state.feeder_keys!=expected.feeder_keys
@@ -920,6 +926,7 @@ impl HierarchicalVectorLearner {
             })
             || state.mainstream_relationships.values().any(|relationship| {
                 relationship.training.count > state.observations.saturating_add(512)
+                    || relationship.validation_samples > 1_000_000
                     || (relationship.training.count > 0 && (
                         !relationship.training.mean_left.is_finite() || !relationship.training.mean_right.is_finite()
                         || !relationship.training.co_moment.is_finite() || !relationship.training.m2_left.is_finite()
@@ -932,12 +939,12 @@ impl HierarchicalVectorLearner {
                     .map(|relationship| relationship.weight).sum::<f64>();
                 total > 0.0 && (total - 1.0).abs() > 1e-6
             })
-            || schema.mainstreams.iter().any(|target| {
+            || schema.mainstreams.iter().any(|mainstream| mainstream.feeders.iter().any(|target| {
                 let total = state.feeder_relationships.values()
                     .filter(|relationship| relationship.target_key == target.key && relationship.status == "active")
                     .map(|relationship| relationship.weight).sum::<f64>();
                 total > 0.0 && (total - 1.0).abs() > 1e-6
-            })
+            }))
             || state.feeder_relationships.values().any(|relationship| {
                 relationship.source_key == relationship.target_key
                     || relationship.source_provenance.trim().is_empty()
@@ -1146,10 +1153,13 @@ mod tests {
         // introduced map. Existing persisted learner state must still restore.
         let mut legacy: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         legacy.as_object_mut().unwrap().remove("feeder_relationships");
+        legacy.as_object_mut().unwrap().remove("mainstream_relationships");
         let legacy_bytes = serde_json::to_vec(&legacy).unwrap();
         let migrated = HierarchicalVectorLearner::restore(&s, &legacy_bytes).unwrap();
         assert_eq!(migrated.feeder_relationships.len(), 2);
+        assert_eq!(migrated.mainstream_relationships.len(), 2);
         assert!(migrated.feeder_relationships.values()
+            .chain(migrated.mainstream_relationships.values())
             .all(|relationship| relationship.status == "candidate" && relationship.weight == 0.0));
     }
 
