@@ -445,7 +445,7 @@ pub(super) async fn observe(
         &owner_uid, &request.broker_id, &request.account_id,
         &schema.instrument_id, &schema.venue_id,
     );
-    filter.insert("schema_fingerprint", &schema.schema_fingerprint);
+    filter.insert("schema_fingerprint", schema.schema_fingerprint.clone());
     filter.insert("schema_version", 4_i32);
     let mut stored = collection.find_one(filter.clone(), None).await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
