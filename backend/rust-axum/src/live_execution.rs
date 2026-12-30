@@ -210,6 +210,65 @@ fn adaptive_opportunity_execution_link(
     }))
 }
 
+fn account_mechanics_execution_link(
+    record: &Document,
+    owner_uid: &str,
+    broker_id: &str,
+    account_id: &str,
+    instrument_id: &str,
+    venue_id: &str,
+    expected_workflow_id: &str,
+    side: crate::broker_contract::OrderSide,
+    now_ms: i64,
+    max_age_ms: i64,
+) -> Result<AdaptiveEdgeExecutionLink, &'static str> {
+    let record_owner = record.get_str("owner_uid").unwrap_or_default();
+    let record_broker = record.get_str("broker_id").unwrap_or_default();
+    let record_account = record.get_str("account_id").unwrap_or_default();
+    let record_instrument = record.get_str("instrument_id").unwrap_or_default();
+    let record_venue = record.get_str("venue_id").unwrap_or_default();
+    let workflow_id = record.get_str("hierarchy_workflow_id").unwrap_or_default();
+    let event_time_ms = record.get_i64("event_time_ms").unwrap_or_default();
+    let schema_fingerprint = record.get_str("schema_fingerprint").unwrap_or_default().trim();
+    let decision_id = record.get_str("_id").unwrap_or_default().trim();
+    let decision = record.get_document("decision")
+        .map_err(|_| "account Mechanics decision payload is missing")?;
+    let direction = decision.get_str("action").unwrap_or_default().to_ascii_lowercase();
+    let expected_direction = match side {
+        crate::broker_contract::OrderSide::Buy => "buy",
+        crate::broker_contract::OrderSide::Sell => "sell",
+    };
+    let ready = decision.get_document("evidence_readiness")
+        .and_then(|readiness| readiness.get_bool("ready"))
+        .unwrap_or(false);
+    if record_owner != owner_uid
+        || !record_broker.eq_ignore_ascii_case(broker_id)
+        || record_account != account_id
+        || !canonical_symbol(record_instrument).eq(&canonical_symbol(instrument_id))
+        || record_venue != venue_id
+        || workflow_id != expected_workflow_id
+        || decision_id.is_empty()
+        || schema_fingerprint.is_empty()
+        || event_time_ms <= 0
+        || event_time_ms > now_ms
+        || now_ms.saturating_sub(event_time_ms) > max_age_ms
+        || direction != expected_direction
+        || !ready
+        || decision.get_str("schema_fingerprint").unwrap_or_default() != schema_fingerprint
+    {
+        return Err("account Mechanics decision is stale, unready, mismatched or points to another account");
+    }
+    Ok(AdaptiveEdgeExecutionLink {
+        edge_id: decision_id.to_owned(),
+        generation: event_time_ms,
+        direction,
+        venue_id: record_venue.to_owned(),
+        relationship_fingerprint: schema_fingerprint.to_owned(),
+        model_version: crate::adaptive_mechanics::ADAPTIVE_MECHANICS_MODEL_VERSION.to_owned(),
+        eligible_at_ms: event_time_ms,
+    })
+}
+
 fn validate_decision_record(
     decision: &Document,
     decision_id: &str,
@@ -217,6 +276,7 @@ fn validate_decision_record(
     side: crate::broker_contract::OrderSide,
     now_ms: i64,
     max_age_ms: i64,
+    require_signal_direction: bool,
 ) -> Result<(), &'static str> {
     if decision.get_str("decision_id").ok() != Some(decision_id) {
         return Err("state-paced decision identity does not match the requested decision");
@@ -238,9 +298,13 @@ fn validate_decision_record(
         crate::broker_contract::OrderSide::Buy => "BUY",
         crate::broker_contract::OrderSide::Sell => "SELL",
     };
-    if !((reduce_only && decision_side == "CLOSE")
-        || (matches!(decision_side.as_str(), "BUY" | "SELL") && decision_side == order_side)) {
-        return Err("live order side must match a current BUY/SELL signal or a reduce-only CLOSE; WAIT cannot open positions");
+    if reduce_only {
+        if decision_side != "CLOSE" {
+            return Err("reduce-only order must reference a CLOSE decision");
+        }
+    } else if require_signal_direction
+        && !(matches!(decision_side.as_str(), "BUY" | "SELL") && decision_side == order_side) {
+        return Err("live order side must match a current BUY/SELL signal; WAIT cannot open positions");
     }
     let window_end_ms = decision.get_i64("window_end_ms").unwrap_or_default();
     if now_ms <= 0 || window_end_ms <= 0 || window_end_ms > now_ms.saturating_add(5_000)
@@ -253,7 +317,7 @@ fn validate_decision_record(
         return Err("state-paced decision is missing its market venue");
     }
     let size = decision.get_f64("size").unwrap_or_default();
-    if !reduce_only && (!size.is_finite() || size <= 0.0) {
+    if !reduce_only && require_signal_direction && (!size.is_finite() || size <= 0.0) {
         return Err("state-paced decision has no positive finite risk-approved size");
     }
     Ok(())
@@ -1880,6 +1944,7 @@ pub(crate) async fn dispatch_state_paced_order(
         submission.order.side,
         now_ms,
         max_age_ms,
+        submission.order.reduce_only,
     ) {
         return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
             "error":reason,
@@ -1889,38 +1954,60 @@ pub(crate) async fn dispatch_state_paced_order(
     }
     let symbol = decision.get_str("symbol").unwrap_or_default();
     let venue = decision.get_str("venue").unwrap_or_default();
-    // Reduce-only closes must remain available to reduce exposure even when
-    // an entry edge has expired. The independent lifecycle gate applies to
-    // position-opening dispatches only.
     let adaptive_edge_link = if submission.order.reduce_only {
         None
     } else {
-        let signal_snapshots = state.database.collection::<Document>("market_signal_snapshots");
-        let adaptive_opportunity = match signal_snapshots.find_one(
-            doc! { "venue_id": venue, "native_symbol": symbol },
-            Some(mongodb::options::FindOneOptions::builder()
-                .sort(doc! { "event_ts_ms": -1_i32 })
-                .build()),
+        let worker_key = crate::instrument_workers::InstrumentWorkerKey {
+            owner: owner_uid.clone(),
+            broker: submission.broker_id.trim().to_ascii_lowercase(),
+            account: account_id.clone(),
+            instrument: submission.order.instrument_id.clone(),
+        };
+        if !state.instrument_workers.owns_worker_lease(&worker_key).await {
+            return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error":"the exact owner/broker/account/instrument worker lease is not active",
+                "dispatch_started":false
+            }))).into_response();
+        }
+        let workflow_id = crate::instrument_workers::adaptive_mechanics_workflow_id(&worker_key);
+        let account_decisions = state.database.collection::<Document>("account_live_mechanics_decisions");
+        let account_record = match account_decisions.find_one(
+            doc! {
+                "owner_uid": &owner_uid,
+                "broker_id": &worker_key.broker,
+                "account_id": &worker_key.account,
+                "instrument_id": &worker_key.instrument,
+                "venue_id": &submission.broker_id,
+                "event_time_ms": { "$lte": now_ms, "$gte": now_ms.saturating_sub(max_age_ms) },
+            },
+            mongodb::options::FindOneOptions::builder()
+                .sort(doc! { "event_time_ms": -1_i32 })
+                .build(),
         ).await {
-            Ok(value) => value,
+            Ok(Some(record)) => record,
+            Ok(None) => return (StatusCode::CONFLICT, Json(serde_json::json!({
+                "error":"no fresh account-scoped Adaptive Mechanics decision exists for this exact live account and instrument",
+                "dispatch_started":false
+            }))).into_response(),
             Err(error) => {
-                tracing::error!(error=%error, decision_id=%decision_id,
-                    "adaptive Mechanics eligibility lookup failed before live dispatch");
+                tracing::error!(error=%error, owner_uid=%owner_uid, broker_id=%worker_key.broker,
+                    account_id=%worker_key.account, instrument=%worker_key.instrument,
+                    "account-scoped Mechanics decision lookup failed before dispatch");
                 return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                    "error":"adaptive edge eligibility could not be verified; no broker order was submitted",
+                    "error":"account-scoped Mechanics decision could not be verified",
                     "dispatch_started":false
                 }))).into_response();
             }
         };
-        match adaptive_opportunity.as_ref().map(|candidate| {
-            adaptive_opportunity_execution_link(
-                candidate, &submission.order.instrument_id, venue,
-                submission.order.side, now_ms, max_age_ms,
-            )
-        }).transpose() {
-            Ok(value) => value.flatten(),
+        match account_mechanics_execution_link(
+            &account_record, &owner_uid, &worker_key.broker, &worker_key.account,
+            &worker_key.instrument, &submission.broker_id, &workflow_id,
+            submission.order.side, now_ms, max_age_ms,
+        ) {
+            Ok(link) => Some(link),
             Err(reason) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
-                "error":reason, "decision_id":decision_id, "dispatch_started":false
+                "error":reason,
+                "dispatch_started":false
             }))).into_response(),
         }
     };
