@@ -7544,6 +7544,236 @@ pub(crate) async fn ingest(
             }
         }
     }
+    if let (Some(schema), Some(hierarchy_schema)) = (
+        account_adaptive_schema.as_ref(), account_hierarchy_schema.as_ref(),
+    ) {
+        let account_reference_price = event.price.filter(|_| event.event_type == "trade")
+            .or_else(|| snapshot.last_price.filter(|price|
+                price.is_finite() && *price > 0.0
+                    && snapshot.last_price_ts_ms.is_some_and(|timestamp|
+                        timestamp <= event.ts_ms
+                            && event.ts_ms.saturating_sub(timestamp) <= 30_000)));
+        let spread_age_ms = snapshot.last_book_ts_ms.zip(snapshot.last_event_ts_ms)
+            .map(|(book_time, event_time)| event_time.saturating_sub(book_time));
+        for (workflow, worker_key) in &live_account_workflows {
+            let Some(account_hierarchy) = account_hierarchy_snapshots.get(workflow) else {
+                tracing::error!(workflow=%workflow, "account hierarchy snapshot is missing");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"account hierarchy snapshot missing",
+                    "event_persisted":false,"decision_generated":false
+                })));
+            };
+            if account_hierarchy.event_time_ms != event.ts_ms {
+                tracing::error!(workflow=%workflow,
+                    hierarchy_event_ms=account_hierarchy.event_time_ms,
+                    provider_event_ms=event.ts_ms,
+                    "account hierarchy did not observe the current provider event");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"account hierarchy is stale for this provider event",
+                    "event_persisted":false,"decision_generated":false
+                })));
+            }
+            let account_snapshot = match adaptive_window_from_hierarchy(
+                schema, account_hierarchy, snapshot.spread_bps, spread_age_ms,
+            ) {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::error!(workflow=%workflow, %error,
+                        "account Mechanics window construction failed");
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"account Mechanics window construction failed",
+                        "event_persisted":false,"decision_generated":false
+                    })));
+                }
+            };
+            let before = match s.instrument_workers.snapshot(worker_key).await {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::error!(workflow=%workflow, %error,
+                        "account Mechanics worker snapshot unavailable");
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"account Mechanics worker snapshot unavailable",
+                        "event_persisted":false,"decision_generated":false
+                    })));
+                }
+            };
+            if before.state.adaptive_mechanics.as_ref()
+                .and_then(|checkpoint| checkpoint.relationship_state.last_window_end_ms)
+                .is_some_and(|last| account_snapshot.window_start_ms < last
+                    || account_snapshot.event_time_cutoff_ms <= last)
+            {
+                continue;
+            }
+            match persist_worker_adaptive_mechanics_decision(
+                &s, worker_key, schema, hierarchy_schema, account_hierarchy,
+                &account_snapshot, account_reference_price,
+            ).await {
+                Ok(account_decision) => {
+                    let worker_snapshot = match s.instrument_workers.snapshot(worker_key).await {
+                        Ok(value) => value,
+                        Err(error) => {
+                            tracing::error!(workflow=%workflow, %error,
+                                "account Mechanics checkpoint unavailable after decision persistence");
+                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                "error":"account Mechanics checkpoint unavailable",
+                                "event_persisted":false,"decision_generated":false
+                            })));
+                        }
+                    };
+                    let Some(checkpoint) = worker_snapshot.state.adaptive_mechanics.clone() else {
+                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                            "error":"account Mechanics worker checkpoint disappeared",
+                            "event_persisted":false,"decision_generated":false
+                        })));
+                    };
+                    let account_decision_record_id = format!(
+                        "{}:{}|{}:{}|{}:{}|{}:{}|{}|window",
+                        worker_key.owner.len(), worker_key.owner,
+                        worker_key.broker.len(), worker_key.broker,
+                        worker_key.account.len(), worker_key.account,
+                        worker_key.instrument.len(), worker_key.instrument,
+                        account_snapshot.event_time_cutoff_ms,
+                    );
+                    let mut payload = serde_json::to_value(&account_decision)
+                        .unwrap_or(serde_json::Value::Null);
+                    payload["owner_uid"] = serde_json::json!(worker_key.owner);
+                    payload["broker_id"] = serde_json::json!(worker_key.broker);
+                    payload["account_id"] = serde_json::json!(worker_key.account);
+                    payload["instrument_id"] = serde_json::json!(worker_key.instrument);
+                    payload["decision_authority"] = serde_json::json!("account_adaptive_mechanics");
+                    payload["live_decision_authority"] = serde_json::json!(true);
+                    payload["execution_authorized"] = serde_json::json!(false);
+                    payload["orders_authorized"] = serde_json::json!(false);
+                    payload["decision_record_id"] = serde_json::json!(account_decision_record_id);
+                    payload["decision_id"] = serde_json::json!(account_decision_record_id);
+                    payload["edge_lifecycle"] = serde_json::to_value(
+                        checkpoint.edge_lifecycle.clone(),
+                    ).unwrap_or(serde_json::Value::Null);
+                    payload["edge_execution_eligible"] = serde_json::json!(
+                        checkpoint.edge_lifecycle.as_ref().is_some_and(|edge|
+                            edge.execution_eligible(account_snapshot.event_time_cutoff_ms))
+                    );
+                    payload["hierarchy"] = serde_json::json!({
+                        "schema_fingerprint": hierarchy_schema.fingerprint,
+                        "normalized_snapshot": account_hierarchy,
+                        "source": "account_scoped_provider_hierarchy",
+                        "persisted": true,
+                        "persisted_in_same_account_checkpoint": true
+                    });
+
+                    if let Some(edge) = checkpoint.edge_lifecycle.as_ref()
+                        .filter(|edge| edge.execution_eligible(account_snapshot.event_time_cutoff_ms))
+                    {
+                        let direction = match account_decision.action.as_str() {
+                            "buy" => Some(1_i8),
+                            "sell" => Some(-1_i8),
+                            _ => None,
+                        };
+                        if let Some(direction) = direction {
+                            if let (Some(calibration), Some((_, completed_bar))) = (
+                                checkpoint.relationship_state.timing_calibration_for_direction(direction),
+                                completed_worker_keys.iter().find(|(key, bar)|
+                                    key == worker_key && bar.closed_at_ms == event.ts_ms),
+                            ) {
+                                let sample = checkpoint.relationship_state.pending_directional_outcomes
+                                    .iter().rev().find(|sample|
+                                        sample.decision_ts_ms == account_snapshot.event_time_cutoff_ms
+                                            && sample.edge_id.as_deref() == Some(edge.edge_id.as_str())
+                                            && sample.decision_action == account_decision.action
+                                    );
+                                if let Some(sample) = sample {
+                                    let timing = worker_snapshot.state.adaptive_timing.as_ref();
+                                    let worker_close_price = timing.and_then(|state| state.last_bar_close_price)
+                                        .filter(|price| price.is_finite() && *price > 0.0);
+                                    let spread_bps = account_snapshot.spread_bps
+                                        .filter(|spread| spread.is_finite() && *spread >= 0.0)
+                                        .filter(|_| account_snapshot.spread_age_ms
+                                            .is_some_and(|age| (0..=30_000).contains(&age)));
+                                    if let (Some(timing), Some(worker_close_price), Some(spread_bps)) =
+                                        (timing, worker_close_price, spread_bps)
+                                    {
+                                        let reference_deviation_bps =
+                                            (sample.reference_price - worker_close_price).abs()
+                                                / worker_close_price * 10_000.0;
+                                        if timing.last_bar_sequence > 0
+                                            && timing.last_bar_sequence == completed_bar.bar_sequence
+                                            && timing.last_bar_closed_at_ms == completed_bar.closed_at_ms
+                                            && completed_bar.closed_at_ms == event.ts_ms
+                                            && sample.round_trip_cost_bps.is_finite()
+                                            && sample.round_trip_cost_bps >= 0.0
+                                            && (sample.round_trip_cost_bps - spread_bps).abs() <= 0.1
+                                            && reference_deviation_bps <= spread_bps.max(0.1) + 0.1
+                                        {
+                                            let provider_commission_bps =
+                                                cached_round_trip_commission_bps(
+                                                    &s, worker_key, sample.reference_price, event.ts_ms,
+                                                ).await;
+                                            let direction_label = if direction > 0 { "BUY" } else { "SELL" };
+                                            let historical_slippage_bps =
+                                                cached_historical_slippage_bps(
+                                                    &s, worker_key, direction_label, event.ts_ms,
+                                                ).await;
+                                            let slippage_cost_bps = historical_slippage_bps.unwrap_or(0.0);
+                                            let transaction_cost_verified =
+                                                provider_commission_bps.is_some()
+                                                    && historical_slippage_bps.is_some();
+                                            let total_estimated_cost_bps =
+                                                sample.round_trip_cost_bps
+                                                    + provider_commission_bps.unwrap_or(0.0)
+                                                    + slippage_cost_bps;
+                                            if total_estimated_cost_bps.is_finite()
+                                                && total_estimated_cost_bps >= 0.0
+                                            {
+                                                let draft = crate::adaptive_timing::TimingPredictionDraft {
+                                                    schema_version: 4,
+                                                    prediction_id: format!(
+                                                        "{}:{}:{}",
+                                                        edge.model_version, edge.edge_id, sample.decision_id,
+                                                    ),
+                                                    edge_id: edge.edge_id.clone(),
+                                                    pattern_key: edge.relationship_fingerprint.clone(),
+                                                    relationship_fingerprint: edge.relationship_fingerprint.clone(),
+                                                    model_version: edge.model_version.clone(),
+                                                    mechanics_score: account_decision.score,
+                                                    decision_bar: completed_bar.bar_sequence,
+                                                    decision_ts_ms: sample.decision_ts_ms,
+                                                    label_due_at_ms: sample.label_due_at_ms,
+                                                    reference_price: sample.reference_price,
+                                                    direction,
+                                                    baseline_direction: 0,
+                                                    expected_move_bps: calibration.expected_move_bps,
+                                                    transaction_cost_bps: total_estimated_cost_bps,
+                                                    transaction_cost_verified,
+                                                    pass_id: calibration.validation_pass_id,
+                                                    independence_key: sample.decision_id.clone(),
+                                                };
+                                                if let Err(error) = s.instrument_workers
+                                                    .persist_timing_prediction_draft(worker_key, draft).await
+                                                {
+                                                    tracing::warn!(workflow=%workflow, %error,
+                                                        edge_id=%edge.edge_id,
+                                                        "account-local Mechanics timing outbox write failed; entry remains fail-closed");
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    account_adaptive_decisions.insert(workflow.clone(), payload);
+                }
+                Err(error) => {
+                    tracing::error!(workflow=%workflow, %error,
+                        "account completed-window Mechanics decision failed closed");
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"account completed-window Mechanics decision unavailable",
+                        "event_persisted":false,"decision_generated":false
+                    })));
+                }
+            }
+        }
+    }
     let mut poke_adaptive_decisions: BTreeMap<String, crate::adaptive_mechanics::AdaptiveMechanicsDecision> = BTreeMap::new();
     let mut poke_adaptive_checkpoints: Vec<(String, PaperSession)> = Vec::new();
     let mut card_poke_adaptive_decisions: BTreeMap<String, crate::adaptive_mechanics::AdaptiveMechanicsDecision> = BTreeMap::new();
