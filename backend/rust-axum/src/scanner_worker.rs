@@ -1235,6 +1235,12 @@ async fn dispatch_account_mechanics_decisions_for_owner(
                 preflight: crate::broker_contract::ExecutionPreflight { protective_stop_price },
                 scanner_lease_owner: Some(worker_id.to_owned()),
                 scanner_lease_generation: Some(generation),
+                live_session_generation: None,
+                worker_lease_owner: None,
+                worker_fencing_generation: None,
+                account_edge_schema_fingerprint: None,
+                account_edge_id: None,
+                account_edge_generation: None,
             };
             if let Err(reason) = scanner_kill_switch_is_clear(state, owner_uid).await {
                 record_state_paced_execution(state, owner_uid, &decision_id, &broker_id, &account_id,
