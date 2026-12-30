@@ -222,10 +222,12 @@ pub(crate) async fn queue_edge_outcome_for_observed_workflows(
     collection: &Collection<Document>,
     instrument_id: &str,
     venue_id: &str,
+    workflow_id: &str,
     decision_ts_ms: i64,
     edge_id: &str,
 ) -> Result<usize, String> {
     let mut cursor = collection.find(doc! {
+        "workflow_id": workflow_id,
         "instrument_id": instrument_id, "venue_id": venue_id,
         "last_event_ts_ms": decision_ts_ms,
     }, None).await.map_err(|e| format!("hierarchy outcome queue query failed: {e}"))?;
@@ -286,12 +288,14 @@ pub(crate) async fn mature_edge_outcome_for_workflows(
     collection: &Collection<Document>,
     instrument_id: &str,
     venue_id: &str,
+    workflow_id: &str,
     edge_id: &str,
     decision_ts_ms: i64,
     available_at_ms: i64,
     signed_net_outcome: f64,
 ) -> Result<usize, String> {
     let mut cursor = collection.find(doc! {
+        "workflow_id": workflow_id,
         "instrument_id": instrument_id, "venue_id": venue_id,
     }, None).await.map_err(|e| format!("hierarchy outcome maturity query failed: {e}"))?;
     let mut matured = 0usize;
