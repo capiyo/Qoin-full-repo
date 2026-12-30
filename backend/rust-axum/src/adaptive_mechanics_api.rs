@@ -486,6 +486,14 @@ pub(super) async fn observe(
         )
     };
 
+    // Build the feeder inventory from the trusted server-side adapter mapping.
+    // A request may carry measurements, but it cannot redefine feeder identities,
+    // sources, scales or normalization rules.
+    let canonical_hierarchy_schema =
+        crate::provider_feeder_adapter::schema_for_adaptive_variables(&schema);
+    relationships.register_provider_feeders(&schema, &canonical_hierarchy_schema)
+        .map_err(|_| StatusCode::CONFLICT)?;
+
     // Mature prior decisions only against a price explicitly observed at this
     // window's event-time boundary. Never infer a label from a later database read.
     let matured_directional_outcomes = if let Some(observed_price) = request.observed_price {
@@ -501,7 +509,11 @@ pub(super) async fn observe(
     // The hierarchical learner shares the exact account/instrument checkpoint.
     // Schema coordinates must correspond to the server-discovered mainstream keys;
     // source equality is checked again for every individual feeder observation.
-    let mut hierarchy_result = if let Some(hierarchy_schema) = request.hierarchy_schema.as_ref() {
+    let mut hierarchy_result = if let Some(requested_hierarchy_schema) = request.hierarchy_schema.as_ref() {
+        let hierarchy_schema = &canonical_hierarchy_schema;
+        if requested_hierarchy_schema != hierarchy_schema {
+            return Err(StatusCode::CONFLICT);
+        }
         hierarchy_schema.validate().map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
         let hierarchy_mainstream_keys = hierarchy_schema.mainstreams.iter()
             .map(|mainstream| mainstream.key.as_str()).collect::<Vec<_>>();
