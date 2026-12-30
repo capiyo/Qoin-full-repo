@@ -192,6 +192,7 @@ export type QoinAccountAdaptiveDecision = {
   broker_id?: string;
   account_id?: string;
   instrument_id?: string;
+  decision_record_id?: string;
   action?: string;
   score?: number;
   event_time_ms?: number;
@@ -1209,7 +1210,7 @@ export type QoinNormalizedOrder = {
   reduce_only: boolean;
 };
 export type QoinOrderSubmission = {
-  /** Exact persisted state-paced vector decision authorizing this live order. */
+  /** Exact account Mechanics decision ID for opening orders; durable exit identity for reduce-only orders. */
   decision_id: string;
   broker_id: string;
   order: QoinNormalizedOrder;
