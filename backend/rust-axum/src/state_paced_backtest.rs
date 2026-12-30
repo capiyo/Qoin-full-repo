@@ -3917,5 +3917,12 @@ mod provider_adaptive_schema_tests {
                 .collect::<Vec<_>>(),
             vec!["order_flow_imbalance", "realized_volatility"]
         );
+        for schema in [&forex, &stocks, &derivatives, &crypto, &options] {
+            let feeder_schema = crate::provider_feeder_adapter::schema_for_adaptive_variables(schema);
+            assert_eq!(feeder_schema.mainstreams.len(), schema.variables.len());
+            assert!(feeder_schema.mainstreams.iter().all(|mainstream| !mainstream.feeders.is_empty()
+                && mainstream.feeders.iter().all(|feeder| !feeder.source.starts_with("unavailable:"))),
+                "authoritative Adaptive Mechanics schemas must contain only variables with real provider feeders");
+        }
     }
 }
