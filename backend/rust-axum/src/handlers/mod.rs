@@ -7981,6 +7981,20 @@ pub(crate) async fn ingest(
                                                                         })));
                                                                     }
                                                                 }
+                                                                let hierarchy_collection = s.database.collection::<Document>("adaptive_vector_hierarchy_checkpoints");
+                                                                if let Err(error) = crate::provider_feeder_adapter::mature_edge_outcome_for_workflows(
+                                                                    &hierarchy_collection, &definition.instrument_id, &definition.venue_id,
+                                                                    edge_id, sample.decision_ts_ms, label_available_at_ms, target,
+                                                                ).await {
+                                                                    tracing::error!(error=%error, edge_id, decision_id=%sample.decision_id,
+                                                                        "hierarchical feeder outcome maturity failed");
+                                                                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                        "error":"hierarchical feeder outcome maturity failed",
+                                                                        "event_persisted":false,
+                                                                        "decision_generated":false,
+                                                                        "retryable":true
+                                                                    })));
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -8084,6 +8098,33 @@ pub(crate) async fn ingest(
                                                                     tracing::warn!(error, instrument_id=%definition.instrument_id,
                                                                         "adaptive directional decision sample rejected");
                                                                     market_mechanics_action = Some("WAIT".to_owned());
+                                                                } else if edge_eligible {
+                                                                    let hierarchy_collection = s.database.collection::<Document>("adaptive_vector_hierarchy_checkpoints");
+                                                                    match crate::provider_feeder_adapter::queue_edge_outcome_for_observed_workflows(
+                                                                        &hierarchy_collection, &definition.instrument_id, &definition.venue_id,
+                                                                        event.ts_ms, &edge_state.edge_id,
+                                                                    ).await {
+                                                                        Ok(queued) if queued > 0 => {
+                                                                            if let Some(payload) = market_mechanics_decision.as_mut() {
+                                                                                payload["hierarchy_outcome_queued_workflows"] = serde_json::json!(queued);
+                                                                            }
+                                                                        }
+                                                                        Ok(_) => {
+                                                                            tracing::warn!(instrument_id=%definition.instrument_id, edge_id=%edge_state.edge_id,
+                                                                                "eligible edge has no provider hierarchy checkpoint to supervise");
+                                                                            market_mechanics_action = Some("WAIT".to_owned());
+                                                                        }
+                                                                        Err(error) => {
+                                                                            tracing::error!(error=%error, edge_id=%edge_state.edge_id,
+                                                                                "hierarchical feeder outcome queue failed");
+                                                                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                                "error":"hierarchical feeder outcome queue failed",
+                                                                                "event_persisted":false,
+                                                                                "decision_generated":false,
+                                                                                "retryable":true
+                                                                            })));
+                                                                        }
+                                                                    }
                                                                 }
                                                             }
                                                         }
