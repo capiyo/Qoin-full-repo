@@ -2268,6 +2268,7 @@ pub(crate) async fn dispatch_state_paced_order(
         let Some(checkpoint_edge) = checkpoint.edge_lifecycle.as_ref().filter(|value|
             value.edge_id == edge.edge_id && value.generation as i64 == edge.generation
                 && value.schema_fingerprint == edge.schema_fingerprint
+                && value.execution_eligible(now_ms)
         ) else {
             return (StatusCode::CONFLICT, Json(serde_json::json!({
                 "error":"account edge lifecycle no longer matches its owning worker checkpoint",
@@ -2316,7 +2317,6 @@ pub(crate) async fn dispatch_state_paced_order(
         };
         submission.preflight.protective_stop_price = Some(protective_stop_price);
         let plan = doc! {
-            "_id": &decision_id,
             "owner_uid": &owner_uid,
             "broker_id": &broker_id,
             "account_id": account_id,
@@ -2585,6 +2585,10 @@ pub(crate) async fn dispatch_state_paced_order(
         "created_at_ms": now_ms,
         "updated_at_ms": now_ms
     };
+    if let Some(plan) = account_risk_plan.as_ref() {
+        approval_document.insert("account_risk_plan_id", decision_id.clone());
+        approval_document.insert("account_risk_plan", mongodb::bson::Bson::Document(plan.clone()));
+    }
     if let Some(edge) = adaptive_edge_link.as_ref() {
         approval_document.insert("adaptive_edge_id", edge.edge_id.clone());
         approval_document.insert("adaptive_edge_generation", edge.generation);
