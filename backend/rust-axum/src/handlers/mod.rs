@@ -8202,10 +8202,7 @@ pub(crate) async fn ingest(
                     Ok(value) => {
                         match serde_json::from_value::<crate::adaptive_vector_hierarchy::HierarchicalVectorSnapshot>(value) {
                             Ok(hierarchy_snapshot) => {
-                                workflow_hierarchy_snapshots.insert(workflow.clone(), hierarchy_snapshot.clone());
-                                if live_account_workflows.contains_key(&workflow) {
-                                    account_hierarchy_snapshots.insert(workflow.clone(), hierarchy_snapshot);
-                                }
+                                workflow_hierarchy_snapshots.insert(workflow.clone(), hierarchy_snapshot);
                             }
                             Err(error) => {
                                 tracing::error!(%error, workflow=%workflow,
