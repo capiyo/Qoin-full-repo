@@ -3235,7 +3235,13 @@ mod tests {
         assert!(result.decisions.iter().all(|decision| {
             decision.adaptive_mechanics.is_some()
                 && decision.vector_trace == decision.adaptive_mechanics
-        }));
+                && decision.vector_trace.as_ref()
+                    .and_then(|trace| trace.get("hierarchy"))
+                    .and_then(|hierarchy| hierarchy.get("normalized_snapshot"))
+                    .and_then(|snapshot| snapshot.get("mainstreams"))
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|mainstreams| !mainstreams.is_empty())
+        }), "provider-backed replay must persist its exact feeder hierarchy with every adaptive decision");
         assert_eq!(
             result.decisions[0].adaptive_mechanics.as_ref().unwrap()["reason"],
             "edge lifecycle has not independently established decision eligibility"
