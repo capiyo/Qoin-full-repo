@@ -2378,12 +2378,13 @@ pub(crate) async fn get_algorithm_decision(
         return match decision_lookup {
             Ok(Some(document)) => {
                 let authoritative_id = document.get_str("decision_id").unwrap_or_default().to_owned();
+                let authoritative_venue = document.get_str("venue").unwrap_or_default().to_owned();
                 match state_paced_decision_payload(document, &selection.algorithm_id, &selection.version) {
                     Ok(mut value) => {
                         if let Some(object) = value.as_object_mut() {
                             object.insert("decision_id".into(), serde_json::json!(authoritative_id));
                         }
-                        let venue_id = document.get_str("venue").unwrap_or_default();
+                        let venue_id = authoritative_venue.as_str();
                         match owner_account_mechanics_decisions(
                             &s, &owner_uid, &crate::live_execution::canonical_symbol(&symbol), venue_id,
                         ).await {
