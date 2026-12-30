@@ -6882,6 +6882,28 @@ async fn persist_worker_adaptive_mechanics_decision(
     relationship_state.observe_window(schema, &effective_snapshot)
         .map_err(|error| format!("worker Adaptive Mechanics window update failed: {error}"))?;
     let edge_execution_eligible = edge_lifecycle.execution_eligible(snapshot.event_time_cutoff_ms);
+    let current_edge_sample_staged = relationship_state.pending_directional_outcomes.iter().any(|sample|
+        sample.decision_ts_ms == snapshot.event_time_cutoff_ms
+            && sample.edge_id.as_deref() == Some(edge_lifecycle.edge_id.as_str())
+            && sample.decision_action == decision.action
+    );
+    if decision.evidence_readiness.ready && edge_execution_eligible && current_edge_sample_staged
+        && ((edge_lifecycle.direction == "buy" && decision.action == "buy")
+            || (edge_lifecycle.direction == "sell" && decision.action == "sell"))
+    {
+        let hierarchy_collection = state.database.collection::<Document>("adaptive_vector_hierarchy_checkpoints");
+        let workflow = adaptive_mechanics_workflow_id(worker_key);
+        match crate::provider_feeder_adapter::queue_edge_outcome_for_observed_workflows(
+            &hierarchy_collection, &worker_key.instrument, &worker_key.broker,
+            &workflow, snapshot.event_time_cutoff_ms, &edge_lifecycle.edge_id,
+        ).await {
+            Ok(1) => {}
+            Ok(count) => return Err(format!(
+                "account hierarchy edge outcome was not queued exactly once (count={count})"
+            )),
+            Err(error) => return Err(format!("account hierarchy edge outcome queue failed: {error}")),
+        }
+    }
     let checkpoint = AdaptiveMechanicsWorkerCheckpoint {
         owner_uid: worker_key.owner.clone(),
         broker_id: worker_key.broker.clone(),
