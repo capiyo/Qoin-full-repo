@@ -80,6 +80,8 @@ fn source_value(source: &str, state: &SymbolState) -> Option<SourceValue> {
     };
     let status = if source.starts_with("unavailable:") {
         FeederStatus::Unsupported
+    } else if !state.state_quality.is_finite() {
+        FeederStatus::Invalid
     } else {
         match value {
             Some(raw) if !raw.is_finite() => FeederStatus::Invalid,
@@ -91,7 +93,9 @@ fn source_value(source: &str, state: &SymbolState) -> Option<SourceValue> {
     Some(SourceValue {
         value: value.filter(|v| v.is_finite()),
         observed_at_ms: timestamp,
-        quality: if value.is_some() { state.state_quality.clamp(0.0, 1.0) } else { 0.0 },
+        quality: if value.is_some() && state.state_quality.is_finite() {
+            state.state_quality.clamp(0.0, 1.0)
+        } else { 0.0 },
         max_age_ms,
         status,
     })
