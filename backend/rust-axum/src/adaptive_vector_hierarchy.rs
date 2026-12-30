@@ -1385,6 +1385,18 @@ mod tests {
         assert!(migrated.mainstream_relationships.contains_key("volatility->macro_regime"));
         assert!(migrated.mainstream_relationships.contains_key("positioning->macro_regime"));
         assert_eq!(migrated.mainstream_relationships["positioning->macro_regime"].status, "candidate");
+
+        let mut changed_normalization = next.clone();
+        changed_normalization.fingerprint = "mainstream-link-normalization-v3".into();
+        changed_normalization.mainstreams.iter_mut()
+            .find(|mainstream| mainstream.key == "volatility").unwrap()
+            .feeders.iter_mut().find(|feeder| feeder.key == "ewma").unwrap()
+            .normalization.scale = 2.0;
+        let reset = migrated.migrate_to_schema(&next, &changed_normalization).unwrap();
+        assert_eq!(reset.feeder_relationships["ewma->atr"].status, "candidate");
+        assert_eq!(reset.feeder_relationships["ewma->atr"].weight, 0.0);
+        assert!(!reset.feeder_outcome_counts.contains_key("ewma"),
+            "normalization changes must not reuse weights trained in the previous coordinate system");
     }
 
     #[test]
