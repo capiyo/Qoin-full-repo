@@ -7118,6 +7118,9 @@ pub(crate) async fn ingest(
     let mut account_hierarchy_snapshots = std::collections::HashMap::<
         String, crate::adaptive_vector_hierarchy::HierarchicalVectorSnapshot,
     >::new();
+    let mut workflow_hierarchy_snapshots = std::collections::HashMap::<
+        String, crate::adaptive_vector_hierarchy::HierarchicalVectorSnapshot,
+    >::new();
     let mut account_adaptive_decisions = BTreeMap::<String, serde_json::Value>::new();
     let mut poke_adaptive_decisions: BTreeMap<String, crate::adaptive_mechanics::AdaptiveMechanicsDecision> = BTreeMap::new();
     let mut poke_adaptive_checkpoints: Vec<(String, PaperSession)> = Vec::new();
@@ -7393,19 +7396,20 @@ pub(crate) async fn ingest(
                     &hierarchy_checkpoints, &workflow, &hierarchy_schema, &event, &snapshot,
                 ).await {
                     Ok(value) => {
-                        if live_account_workflows.contains_key(&workflow) {
-                            match serde_json::from_value::<crate::adaptive_vector_hierarchy::HierarchicalVectorSnapshot>(value) {
-                                Ok(hierarchy_snapshot) => {
+                        match serde_json::from_value::<crate::adaptive_vector_hierarchy::HierarchicalVectorSnapshot>(value) {
+                            Ok(hierarchy_snapshot) => {
+                                workflow_hierarchy_snapshots.insert(workflow.clone(), hierarchy_snapshot.clone());
+                                if live_account_workflows.contains_key(&workflow) {
                                     account_hierarchy_snapshots.insert(workflow.clone(), hierarchy_snapshot);
                                 }
-                                Err(error) => {
-                                    tracing::error!(%error, workflow=%workflow,
-                                        "account-scoped provider hierarchy snapshot decode failed");
-                                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                                        "error":"account-scoped provider hierarchy snapshot invalid",
-                                        "event_persisted":false
-                                    })));
-                                }
+                            }
+                            Err(error) => {
+                                tracing::error!(%error, workflow=%workflow,
+                                    "isolated provider hierarchy snapshot decode failed");
+                                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                    "error":"isolated provider hierarchy snapshot invalid",
+                                    "event_persisted":false
+                                })));
                             }
                         }
                     }
