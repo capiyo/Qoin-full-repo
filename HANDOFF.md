@@ -1196,3 +1196,17 @@ Add an account-owned risk plan to each account decision/worker checkpoint: deriv
 ### Exact next implementation action
 
 Finish account-owned risk planning so scanner entries can pass protective-stop and quantity gates without using shared state-paced size/stop. Build the risk plan from the exact broker account's verified equity/balance, fresh quote, instrument contract, owner/account policy and account-local temporal calibration, persist it with the account decision, and validate it again at dispatch. Then inspect all remaining account execution consumers, especially Live session start/resume, scanner lease lifecycle, account Poke/paper separation, order audit and reconciliation. Add durable account live session checkpoints keyed by owner/broker/account/instrument and ensure phone disconnect/restart continues only those authorized sessions. Add same-owner same-instrument multi-account, idempotency, risk and reconciliation tests. Do not run builds/tests/scripts/CI.
+
+
+## Account-only scanner and Mechanics consumer wiring — 2026-12-30 — UNTESTED
+
+- `7dbb31b8d6f216d72968169c78f92e030c68830b` renames the scanner coordinator to `dispatch_account_mechanics_decisions_for_owner`, reflecting its new account-decision-only input.
+- `da1cc5fa77f11c45ee0e2ab820beac2a1be81133` adds explicit owner/broker/account/instrument identity to the account decision objects in the streamed Mechanics map.
+- `43bb39123f2f16536cb8d4ba0f39729fd255f70a` types account-scoped decision envelopes in the shared frontend API.
+- `6ab9a372af8a0f05480c5053c892a8b0e2400093` and `58570828731895a8842ad078c0aecba00f162e18` render account-specific action, score, edge lifecycle and eligibility in web/mobile Mechanics.
+- `7fa2ac1e4fb5fe02317c0c9b7b460ed22929dd23` attaches the map to the decision object consumed by both clients.
+- No builds, tests, compilers, formatters, scripts or CI were run. Changes remain UNTESTED.
+
+### Exact next implementation action
+
+Resolve the account-owned protective-stop and sizing policy, then continue the full account session/position lifecycle. The current scanner intentionally refuses to submit new exposure without an account-local protective stop; do not reintroduce a shared state-paced stop or size to bypass this. Build and persist a validated risk plan from account equity/balance, quote, instrument contract, account policy and account timing calibration, and revalidate it at dispatch. Then remove any remaining global state-paced session/position ownership from the Live coordinator and route all live entry/exit/worker/lease recovery through full owner/broker/account/instrument state. Keep shared provider observations immutable and generic market diagnostics non-authoritative. Add same-owner same-instrument multi-account order/risk/restart/reconciliation tests. No builds/tests/scripts/CI.
