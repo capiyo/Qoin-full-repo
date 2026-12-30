@@ -864,6 +864,13 @@ mod tests {
         assert_eq!(settlement.net_realized_pnl, d("1.71"));
         assert_eq!(settlement.quote_currency, "USD");
         assert_eq!(settlement.account_currency, "EUR");
+        assert_eq!(
+            settle_position_close(
+                &close_position(crate::broker_contract::OrderSide::Buy), "EUR", &reports,
+                &fee_rates, "USD", Decimal::ZERO, Decimal::ONE, 1_200,
+            ),
+            Err(AccountingError::CurrencyMismatch),
+        );
     }
 
     #[test]
