@@ -621,10 +621,10 @@ pub(super) async fn observe(
     let mut effective_snapshot = request.snapshot.clone();
     if let Some((_, _, hierarchy_snapshot)) = hierarchy_result.as_ref() {
         for mainstream in &hierarchy_snapshot.mainstreams {
-            // Feeder-backed mainstreams are derived exclusively from their feeder
-            // network. Direct-only mainstreams retain their canonical observation
-            // and enter the same cross-mainstream vector as first-class nodes.
-            if mainstream.feeder_keys.is_empty() { continue; }
+            // Every mainstream, including a direct-only node, receives the
+            // previously validated incoming network influences. Feeder-backed
+            // values originate from their feeder network; direct-only values
+            // originate from their canonical observation.
             if let Some(observation) = effective_snapshot.variables.iter_mut()
                 .find(|observation| observation.key == mainstream.key)
             {
