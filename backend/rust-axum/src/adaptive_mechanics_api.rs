@@ -25,6 +25,22 @@ use crate::{
     models::AppState,
 };
 
+fn adaptive_account_scope_filter(
+    owner_uid: &str,
+    broker_id: &str,
+    account_id: &str,
+    instrument_id: &str,
+    venue_id: &str,
+) -> Document {
+    doc! {
+        "owner_uid": owner_uid,
+        "broker_id": broker_id,
+        "account_id": account_id,
+        "instrument_id": instrument_id,
+        "venue_id": venue_id,
+    }
+}
+
 async fn require_canonical_instrument(
     state: &AppState,
     metadata: &InstrumentFeatureMetadata,
@@ -425,25 +441,21 @@ pub(super) async fn observe(
     collection.create_index(unique_key, None).await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    let mut filter = doc! {
-        "owner_uid": &owner_uid,
-        "broker_id": &request.broker_id,
-        "account_id": &request.account_id,
-        "instrument_id": &schema.instrument_id,
-        "venue_id": &schema.venue_id,
-        "schema_fingerprint": &schema.schema_fingerprint,
-        "schema_version": 4_i32,
-    };
+    let mut filter = adaptive_account_scope_filter(
+        &owner_uid, &request.broker_id, &request.account_id,
+        &schema.instrument_id, &schema.venue_id,
+    );
+    filter.insert("schema_fingerprint", &schema.schema_fingerprint);
+    filter.insert("schema_version", 4_i32);
     let mut stored = collection.find_one(filter.clone(), None).await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     // Reuse the latest owner-scoped checkpoint when the provider schema changes.
     if stored.is_none() {
         // Migrate schema versions only within this exact account scope.
-        let migration_filter = doc! {
-            "owner_uid": &owner_uid, "broker_id": &request.broker_id,
-            "account_id": &request.account_id,
-            "instrument_id": &schema.instrument_id, "venue_id": &schema.venue_id,
-        };
+        let migration_filter = adaptive_account_scope_filter(
+            &owner_uid, &request.broker_id, &request.account_id,
+            &schema.instrument_id, &schema.venue_id,
+        );
         let options = FindOneOptions::builder()
             .sort(doc! { "updated_at_ms": -1_i32 })
             .build();
@@ -949,3 +961,30 @@ pub(super) async fn hierarchy_snapshot(
     })))
 }
 
+
+
+#[cfg(test)]
+mod adaptive_account_scope_tests {
+    use super::*;
+
+    #[test]
+    fn checkpoint_scope_isolated_by_owner_broker_account_instrument_and_venue() {
+        let base = adaptive_account_scope_filter(
+            "owner-a", "binance", "account-a", "instrument-a", "binance",
+        );
+        let variants = [
+            adaptive_account_scope_filter("owner-b", "binance", "account-a", "instrument-a", "binance"),
+            adaptive_account_scope_filter("owner-a", "alpaca", "account-a", "instrument-a", "binance"),
+            adaptive_account_scope_filter("owner-a", "binance", "account-b", "instrument-a", "binance"),
+            adaptive_account_scope_filter("owner-a", "binance", "account-a", "instrument-b", "binance"),
+            adaptive_account_scope_filter("owner-a", "binance", "account-a", "instrument-a", "alpaca"),
+        ];
+        assert!(variants.iter().all(|filter| filter != &base));
+        assert_eq!(base.len(), 5);
+        assert!(base.contains_key("owner_uid"));
+        assert!(base.contains_key("broker_id"));
+        assert!(base.contains_key("account_id"));
+        assert!(base.contains_key("instrument_id"));
+        assert!(base.contains_key("venue_id"));
+    }
+}
