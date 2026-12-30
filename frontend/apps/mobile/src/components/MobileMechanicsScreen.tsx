@@ -168,7 +168,7 @@ type HierarchyFeederView = {
   quality:number; learned_influence:number; source:string;
   event_time_ms?:number; available_at_ms?:number;
 };
-type HierarchyMainstreamView = { key:string; normalized_value:number|null; directional_value:number|null; coverage:number; feeder_keys:string[] };
+type HierarchyMainstreamView = { key:string; normalized_value:number|null; directional_value:number|null; base_normalized_value?:number|null; base_directional_value?:number|null; coverage:number; feeder_keys:string[] };
 type HierarchyRelationshipView = {
   source_key:string; target_key:string; source_provenance:string; target_provenance:string;
   normalization_fingerprint:string; training:{count:number}; validation_samples:number;
