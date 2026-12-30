@@ -1227,7 +1227,7 @@ fn decision_from_boundary(
                             quality: if mainstream.directional_value.is_some() {
                                 mainstream.coverage.clamp(0.0, 1.0)
                             } else { 0.0 },
-                            source: format!("provider_feeder_hierarchy:{}", hierarchy.instrument_id),
+                            source: schema.variables.iter().find(|definition| definition.key == mainstream.key).map(|definition| definition.source.clone()).unwrap_or_default(),
                             event_time_ms: source_time,
                             available_at_ms: hierarchy.event_time_ms,
                         }
