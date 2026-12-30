@@ -6630,7 +6630,7 @@ async fn persist_worker_adaptive_mechanics_decision(
         "account_id": &worker_key.account,
         "instrument_id": &worker_key.instrument,
         "venue_id": &schema.venue_id,
-        "event_time_ms": tick.event_time_ms,
+        "event_time_ms": snapshot.event_time_cutoff_ms,
         "schema_fingerprint": &schema.schema_fingerprint,
         "hierarchy_workflow_id": adaptive_mechanics_workflow_id(worker_key),
         "decision_source": "completed_window",
