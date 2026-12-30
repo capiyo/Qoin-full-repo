@@ -8,6 +8,13 @@ pub const MAX_HIERARCHY_DIMENSIONS: usize = 1024;
 pub const MAX_HIERARCHY_RELATIONSHIPS: usize = 65_536;
 const EPSILON: f64 = 1e-9;
 
+fn deterministic_relationship_holdout(edge_id: &str, decision_ts_ms: i64) -> bool {
+    let hash = edge_id.bytes().chain(decision_ts_ms.to_le_bytes())
+        .fold(0xcbf29ce484222325_u64, |state, byte|
+            (state ^ u64::from(byte)).wrapping_mul(0x100000001b3));
+    hash % 5 == 0
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Normalization {
     pub center: f64,
@@ -700,8 +707,8 @@ impl HierarchicalVectorLearner {
         };
         let sample = self.pending_outcomes.remove(index);
         self.learn_outcome(schema, &sample.feeder_values, signed_outcome, 0.01)?;
-        self.learn_feeder_relationships(schema, &sample.feeder_values, decision_ts_ms, signed_outcome)?;
-        self.learn_mainstream_relationships(schema, &sample.mainstream_values, decision_ts_ms, signed_outcome)?;
+        self.learn_feeder_relationships(schema, &sample.feeder_values, edge_id, decision_ts_ms, signed_outcome)?;
+        self.learn_mainstream_relationships(schema, &sample.mainstream_values, edge_id, decision_ts_ms, signed_outcome)?;
         Ok(true)
     }
 
@@ -709,12 +716,12 @@ impl HierarchicalVectorLearner {
     /// edge outcome matures. A deterministic timestamp partition keeps held-out
     /// samples out of coefficient fitting. Active links are applied on later bars.
     fn learn_feeder_relationships(&mut self, schema: &HierarchicalVectorSchema,
-        feeder_values: &BTreeMap<String, f64>, decision_ts_ms: i64, signed_outcome: f64) -> Result<(), String> {
+        feeder_values: &BTreeMap<String, f64>, edge_id: &str, decision_ts_ms: i64,
+        signed_outcome: f64) -> Result<(), String> {
         if decision_ts_ms <= 0 || !signed_outcome.is_finite()
             || !(-1.0..=1.0).contains(&signed_outcome) {
             return Err("invalid causal feeder relationship label".into());
         }
-        let mut updates = Vec::<(String, bool, f64)>::new();
         for mainstream in &schema.mainstreams {
             for source in &mainstream.feeders {
                 let Some(source_value) = feeder_values.get(&source.key) else { continue; };
@@ -726,7 +733,7 @@ impl HierarchicalVectorLearner {
                     // captures whether source/target co-activation relates to
                     // the realized outcome, not merely their same-bar correlation.
                     let feature = (2.0 * source_value - 1.0) * (2.0 * target_value - 1.0);
-                    let held_out = decision_ts_ms.rem_euclid(5) == 0;
+                    let held_out = deterministic_relationship_holdout(edge_id, decision_ts_ms);
                     let relationship = self.feeder_relationships.get_mut(&key)
                         .ok_or_else(|| format!("missing feeder relationship state: {key}"))?;
                     if held_out {
@@ -741,7 +748,6 @@ impl HierarchicalVectorLearner {
                         relationship.training.observe(feature, signed_outcome);
                         relationship.signed_influence = relationship.training.correlation();
                     }
-                    updates.push((key, held_out, feature));
                 }
             }
         }
@@ -782,12 +788,12 @@ impl HierarchicalVectorLearner {
                 }
             }
         }
-        let _ = updates;
         Ok(())
     }
 
     fn learn_mainstream_relationships(&mut self, schema: &HierarchicalVectorSchema,
-        mainstream_values: &BTreeMap<String, f64>, decision_ts_ms: i64, signed_outcome: f64) -> Result<(), String> {
+        mainstream_values: &BTreeMap<String, f64>, edge_id: &str, decision_ts_ms: i64,
+        signed_outcome: f64) -> Result<(), String> {
         if decision_ts_ms <= 0 || !signed_outcome.is_finite()
             || !(-1.0..=1.0).contains(&signed_outcome) {
             return Err("invalid causal mainstream relationship label".into());
@@ -799,7 +805,7 @@ impl HierarchicalVectorLearner {
                 let Some(target_value) = mainstream_values.get(&target.key) else { continue; };
                 let key = format!("{}->{}", source.key, target.key);
                 let feature = source_value * target_value;
-                let held_out = decision_ts_ms.rem_euclid(5) == 0;
+                let held_out = deterministic_relationship_holdout(edge_id, decision_ts_ms);
                 let relationship = self.mainstream_relationships.get_mut(&key)
                     .ok_or_else(|| format!("missing mainstream relationship state: {key}"))?;
                 if held_out {
