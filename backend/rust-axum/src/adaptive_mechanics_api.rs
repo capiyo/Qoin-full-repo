@@ -703,9 +703,14 @@ pub(super) async fn observe(
                     let feeder_values = hierarchy_snapshot.feeders.iter()
                         .filter_map(|feeder| feeder.normalized_value.map(|value| (feeder.key.clone(), value)))
                         .collect::<std::collections::BTreeMap<_, _>>();
-                    if !feeder_values.is_empty() {
-                        learner.queue_edge_outcome(edge_id, pending.decision_ts_ms, feeder_values)
-                            .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+                    let mainstream_values = hierarchy_snapshot.mainstreams.iter()
+                        .filter_map(|mainstream| mainstream.directional_value
+                            .map(|value| (mainstream.key.clone(), value)))
+                        .collect::<std::collections::BTreeMap<_, _>>();
+                    if !feeder_values.is_empty() || !mainstream_values.is_empty() {
+                        learner.queue_edge_outcome_with_mainstreams(
+                            edge_id, pending.decision_ts_ms, feeder_values, mainstream_values,
+                        ).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
                     }
                 }
             }
