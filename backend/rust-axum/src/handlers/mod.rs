@@ -7687,12 +7687,27 @@ pub(crate) async fn ingest(
                                     && owned_worker_keys.contains(key));
                             if !owns_instrument_worker || !current_paper.is_active() || current_paper.is_paused() { continue; }
                             let mut staged_paper = current_paper.clone();
+                            let workflow = format!("card-poke:{}", session_key);
+                            let Some(workflow_hierarchy) = workflow_hierarchy_snapshots.get(&workflow) else {
+                                tracing::error!(workflow=%workflow, "instrument-card Poke hierarchy snapshot missing");
+                                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                    "error":"instrument-card Poke hierarchy snapshot missing","event_persisted":false
+                                })));
+                            };
+                            let card_tick = match adaptive_tick_with_hierarchy(&entry.schema, &tick, workflow_hierarchy) {
+                                Ok(value) => value,
+                                Err(error) => {
+                                    tracing::error!(%error, workflow=%workflow, "instrument-card Poke hierarchy tick rejected");
+                                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                        "error":"instrument-card Poke hierarchy tick invalid","event_persisted":false
+                                    })));
+                                }
+                            };
                             match staged_paper.observe_adaptive_tick(
-                                &event, &entry.schema, &tick,
+                                &event, &entry.schema, &card_tick,
                                 &crate::adaptive_mechanics::AdaptiveMechanicsConfig::default(),
                             ) {
                                 Ok(Some(decision)) => {
-                                    let workflow = format!("card-poke:{}", session_key);
                                     if let Err(error) = crate::provider_feeder_adapter::sync_poke_workflow_outcomes(
                                         &hierarchy_checkpoints, &workflow, &entry.instrument_id, &entry.venue_id,
                                         &staged_paper, &event,
@@ -7713,7 +7728,6 @@ pub(crate) async fn ingest(
                                     card_poke_staged_sessions.insert(session_key.clone(), staged_paper);
                                 }
                                 Ok(None) => {
-                                    let workflow = format!("card-poke:{}", session_key);
                                     if let Err(error) = crate::provider_feeder_adapter::sync_poke_workflow_outcomes(
                                         &hierarchy_checkpoints, &workflow, &entry.instrument_id, &entry.venue_id,
                                         &staged_paper, &event,
