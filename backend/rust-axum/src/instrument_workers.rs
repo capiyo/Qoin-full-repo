@@ -61,7 +61,8 @@ impl AdaptiveMechanicsWorkerCheckpoint {
             || self.hierarchy_workflow_id != adaptive_mechanics_workflow_id(key)
             || self.last_decision.is_some() != self.last_decision_at_ms.is_some()
             || self.last_decision_at_ms.is_some_and(|timestamp| timestamp <= 0
-                || self.relationship_state.last_window_end_ms.is_none_or(|end| timestamp > end))
+                || (self.relationship_state.last_window_end_ms != Some(timestamp)
+                    && self.relationship_state.last_tick_observation_at_ms != Some(timestamp)))
         {
             return Err("Adaptive Mechanics checkpoint worker identity mismatch".into());
         }
