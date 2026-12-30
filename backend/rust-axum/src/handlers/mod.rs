@@ -7672,6 +7672,9 @@ pub(crate) async fn ingest(
                     })));
                 }
             };
+            let pending_account_outcomes = before.state.adaptive_mechanics.as_ref()
+                .map(|checkpoint| checkpoint.relationship_state.pending_directional_outcomes.clone())
+                .unwrap_or_default();
             if before.state.adaptive_mechanics.as_ref()
                 .and_then(|checkpoint| checkpoint.relationship_state.last_window_end_ms)
                 .is_some_and(|last| account_snapshot.window_start_ms < last
@@ -7716,6 +7719,48 @@ pub(crate) async fn ingest(
                             "event_persisted":false,"decision_generated":false
                         })));
                     };
+                    if let Some(label_price) = account_reference_price
+                        .filter(|price| price.is_finite() && *price > 0.0)
+                    {
+                        let hierarchy_collection = s.database.collection::<Document>("adaptive_vector_hierarchy_checkpoints");
+                        for sample in pending_account_outcomes.iter().filter(|sample|
+                            sample.label_due_at_ms <= account_snapshot.event_time_cutoff_ms
+                                && sample.reference_price.is_finite() && sample.reference_price > 0.0
+                                && sample.round_trip_cost_bps.is_finite() && sample.round_trip_cost_bps >= 0.0
+                        ) {
+                            let Some(edge_id) = sample.edge_id.as_deref() else { continue; };
+                            let gross_directional_bps =
+                                (label_price - sample.reference_price) / sample.reference_price
+                                    * 10_000.0 * sample.direction as f64;
+                            let signed_net_outcome_bps = gross_directional_bps - sample.round_trip_cost_bps;
+                            if !signed_net_outcome_bps.is_finite() { continue; }
+                            match crate::provider_feeder_adapter::mature_edge_outcome_for_workflows(
+                                &hierarchy_collection, &worker_key.instrument, &worker_key.broker,
+                                workflow, edge_id, sample.decision_ts_ms,
+                                account_snapshot.event_time_cutoff_ms, signed_net_outcome_bps,
+                            ).await {
+                                Ok(0 | 1) => {}
+                                Ok(count) => {
+                                    tracing::error!(workflow=%workflow, count, edge_id,
+                                        decision_ts_ms=sample.decision_ts_ms,
+                                        "account hierarchy outcome maturity matched multiple records");
+                                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                        "error":"account hierarchy outcome maturity was ambiguous",
+                                        "event_persisted":false,"decision_generated":false,"retryable":true
+                                    })));
+                                }
+                                Err(error) => {
+                                    tracing::error!(workflow=%workflow, %error, edge_id,
+                                        decision_ts_ms=sample.decision_ts_ms,
+                                        "account hierarchy outcome maturity failed");
+                                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                        "error":"account hierarchy outcome maturity failed",
+                                        "event_persisted":false,"decision_generated":false,"retryable":true
+                                    })));
+                                }
+                            }
+                        }
+                    }
                     let account_decision_record_id = format!(
                         "{}:{}|{}:{}|{}:{}|{}:{}|{}|window",
                         worker_key.owner.len(), worker_key.owner,
@@ -9285,22 +9330,7 @@ pub(crate) async fn ingest(
                                                                         "retryable":true
                                                                     })));
                                                                 }
-                                                                 // Mature the same exact outcome in each account checkpoint
-                                                                 // that queued a direction-matched account decision.
-                                                                 for (workflow, _) in &live_account_workflows {
-                                                                     if let Err(error) = crate::provider_feeder_adapter::mature_edge_outcome_for_workflows(
-                                                                         &hierarchy_collection, &definition.instrument_id, &definition.venue_id,
-                                                                         workflow, edge_id, sample.decision_ts_ms,
-                                                                         label_available_at_ms, target,
-                                                                     ).await {
-                                                                         tracing::error!(error=%error, workflow=%workflow, edge_id,
-                                                                             "account hierarchy outcome maturity failed");
-                                                                         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                                                                             "error":"account hierarchy outcome maturity failed",
-                                                                             "event_persisted":false,"decision_generated":false,"retryable":true
-                                                                         })));
-                                                                     }
-                                                                 }
+
                                                             }
                                                         }
                                                     }
