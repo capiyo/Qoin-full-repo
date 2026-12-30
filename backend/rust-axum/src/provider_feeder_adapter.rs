@@ -155,12 +155,15 @@ pub(crate) fn schema_for_adaptive_variables(
             key: variable.key.clone(), label: variable.label.clone(), feeders,
         });
     }
+    let mapping_bytes = serde_json::to_vec(&mainstreams).unwrap_or_default();
+    let mapping_fingerprint = hex::encode(Sha256::digest(&mapping_bytes));
     HierarchicalVectorSchema {
         instrument_id: adaptive.instrument_id.clone(),
         venue_id: adaptive.venue_id.clone(),
         market_type: adaptive.market_type.clone(),
         mainstreams,
-        fingerprint: format!("provider-feeder-v2:{}", adaptive.schema_fingerprint),
+        fingerprint: format!("provider-feeder-v2:{}:{}:{}:{}",
+            adaptive.schema_fingerprint, adaptive.market_type, adaptive.venue_id, mapping_fingerprint),
     }
 }
 
@@ -250,6 +253,7 @@ pub(crate) async fn observe_and_persist(
 
 use futures_util::TryStreamExt;
 use std::collections::BTreeMap;
+use sha2::{Digest, Sha256};
 
 /// Queue the exact provider-fed vector that supported an eligible edge decision
 /// into every workflow checkpoint that observed that same accepted event.
