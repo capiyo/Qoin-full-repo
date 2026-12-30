@@ -426,9 +426,10 @@ fn account_mechanics_execution_link(
         || decision.get_str("schema_fingerprint").unwrap_or_default() != schema_fingerprint
         || eligible_at_ms <= 0
         || eligible_at_ms > last_event_time_ms
-        || last_event_time_ms != event_time_ms
+        || last_event_time_ms > event_time_ms
         || last_event_time_ms > now_ms
-        || now_ms.saturating_sub(last_event_time_ms) > max_age_ms
+        || event_time_ms.saturating_sub(last_event_time_ms) > max_age_ms
+        || now_ms.saturating_sub(event_time_ms) > max_age_ms
         || terminal_timestamp("expired_at_ms")
         || terminal_timestamp("invalidated_at_ms")
     {
