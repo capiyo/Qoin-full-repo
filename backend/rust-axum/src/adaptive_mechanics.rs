@@ -1556,7 +1556,7 @@ impl AdaptiveRelationshipState {
         }
         migrated.last_completed_at_ms = self.last_completed_at_ms;
         migrated.last_completed_values = new_to_old.iter().map(|old_index| {
-            old_index.and_then(|index| self.last_completed_values.get(index).copied().flatten())
+            (*old_index).and_then(|index| self.last_completed_values.get(index).copied().flatten())
         }).collect();
         migrated.cross_variable_dependencies = self.cross_variable_dependencies.iter()
             .filter(|dependency| {
@@ -2568,11 +2568,11 @@ pub fn evaluate_adaptive_snapshot(
             if values[target_index].is_some() {
                 if let Some(previous_source_value) = relationships.last_completed_values[source_index] {
                     let contribution = previous_source_value * dependency.signed_influence * dependency.normalized_weight;
-                if !contribution.is_finite() {
-                    return Err(AdaptiveMechanicsError::InvalidSnapshot);
-                }
-                attended[target_index] = (attended[target_index] + contribution).clamp(-3.0, 3.0);
-                cross_variable_contributions[target_index] += contribution;
+                    if !contribution.is_finite() {
+                        return Err(AdaptiveMechanicsError::InvalidSnapshot);
+                    }
+                    attended[target_index] = (attended[target_index] + contribution).clamp(-3.0, 3.0);
+                    cross_variable_contributions[target_index] += contribution;
                     active_cross_variable_dependencies.push(format!(
                         "{}->{}", dependency.source_key, dependency.target_key,
                     ));
