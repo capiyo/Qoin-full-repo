@@ -1192,6 +1192,9 @@ fn decision_from_boundary(
         adaptive_relationships.as_deref_mut(),
     ) {
         (Some(profile), Some(instrument_id), Some(schema), Some(relationships)) => {
+            if let Some(hierarchy_schema) = adaptive_hierarchy_schema {
+                relationships.register_provider_feeders(schema, hierarchy_schema)?;
+            }
             let market_snapshot = build_market_profile_snapshot(
                 event,
                 rolling_state,
