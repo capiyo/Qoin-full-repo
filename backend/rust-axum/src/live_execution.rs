@@ -2325,6 +2325,32 @@ pub(crate) async fn dispatch_state_paced_order(
             None => calculated_stop,
         };
         submission.preflight.protective_stop_price = Some(protective_stop_price);
+        let actual_stop_distance = match submission.order.side {
+            crate::broker_contract::OrderSide::Buy => quote.bid.checked_sub(protective_stop_price),
+            crate::broker_contract::OrderSide::Sell => protective_stop_price.checked_sub(quote.ask),
+        }.filter(|distance| *distance > Decimal::ZERO)
+            .ok_or("account-local protective stop distance is invalid");
+        let actual_stop_distance = match actual_stop_distance {
+            Ok(value) => value,
+            Err(reason) => return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error":reason,"dispatch_started":false
+            }))).into_response(),
+        };
+        let estimated_stop_loss = actual_stop_distance
+            .checked_mul(submission.order.quantity)
+            .and_then(|value| value.checked_mul(instrument.contract_multiplier))
+            .and_then(|value| value.checked_mul(instrument.price_currency_to_account_rate));
+        let Some(estimated_stop_loss) = estimated_stop_loss else {
+            return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error":"account-local stop loss arithmetic failed","dispatch_started":false
+            }))).into_response();
+        };
+        if estimated_stop_loss > risk_budget {
+            return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error":"account-local protective stop exceeds the account risk budget",
+                "dispatch_started":false
+            }))).into_response();
+        }
         let plan = doc! {
             "owner_uid": &owner_uid,
             "broker_id": &broker_id,
@@ -2342,6 +2368,7 @@ pub(crate) async fn dispatch_state_paced_order(
             "risk_budget_account_currency": risk_budget,
             "expected_move_bps": calibration.expected_move_bps,
             "expected_move_distance": expected_distance,
+            "estimated_stop_loss_account_currency": estimated_stop_loss,
             "quantity": submission.order.quantity,
             "protective_stop_price": protective_stop_price,
             "quote_bid": quote.bid,
