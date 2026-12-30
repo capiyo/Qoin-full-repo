@@ -704,21 +704,51 @@ pub(crate) async fn record_state_paced_execution(
     let update = doc! {
         "$push": {
             "execution_attempts": {
-                "$each": [attempt],
+                "$each": [attempt.clone()],
                 "$slice": -200_i64
             }
         },
-        "$set": set_fields
+        "$set": set_fields.clone()
     };
     let decisions = &state.state_paced_decisions;
-    if let Err(error) = decisions.update_one(
+    match decisions.update_one(
         scanner_decision_record_filter(decision_id),
-        update,
+        update.clone(),
         None,
     ).await {
-        tracing::error!(error=%error, owner_uid=%owner_uid, decision_id=%decision_id,
+        Ok(result) if result.matched_count == 0 => {
+            // Account Mechanics decisions own their execution history. Never
+            // attach an account attempt to a shared instrument decision.
+            let account_decisions = state.database.collection::<Document>("account_live_mechanics_decisions");
+            let mut account_fields = set_fields;
+            account_fields.insert("account_execution_updated_at_ms", now_ms);
+            if let Err(error) = account_decisions.update_one(
+                doc! {
+                    "_id": decision_id,
+                    "owner_uid": owner_uid,
+                    "broker_id": broker_id,
+                    "account_id": account_id,
+                },
+                doc! {
+                    "$push": {
+                        "execution_attempts": {
+                            "$each": [attempt],
+                            "$slice": -200_i64
+                        }
+                    },
+                    "$set": account_fields
+                },
+                None,
+            ).await {
+                tracing::error!(error=%error, owner_uid=%owner_uid, decision_id=%decision_id,
+                    broker_id=%broker_id, account_id=%account_id,
+                    "account Mechanics decision execution record could not be updated");
+            }
+        }
+        Ok(_) => {}
+        Err(error) => tracing::error!(error=%error, owner_uid=%owner_uid, decision_id=%decision_id,
             broker_id=%broker_id, account_id=%account_id,
-            "state-paced decision execution record could not be updated");
+            "state-paced decision execution record could not be updated"),
     }
     let controls = state.database.collection::<Document>("scanner_controls");
     let _ = controls.update_one(doc! { "owner_uid": owner_uid }, doc! { "$set": {
