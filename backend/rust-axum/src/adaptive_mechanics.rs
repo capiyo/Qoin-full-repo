@@ -442,6 +442,39 @@ pub const DIRECTIONAL_TIMING_MIN_SAMPLES: usize = 3;
 pub const DIRECTIONAL_TIMING_SAMPLES_PER_PASS: usize = 10;
 pub const MAX_DIRECTIONAL_OUTCOME_EVIDENCE: usize = 800;
 
+/// Persisted registry metadata for one provider-backed engine variable. A feeder is
+/// registered only when its source is explicitly advertised by the provider capability;
+/// absent sources are never synthesized.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AdaptiveFeederRegistryEntry {
+    pub key: String,
+    pub source: String,
+    pub normalized_weight: f64,
+    pub measurement_scale: String,
+    pub normalization: String,
+    pub update_path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AdaptiveVariableRegistryEntry {
+    pub key: String,
+    pub source: String,
+    pub feeders: Vec<AdaptiveFeederRegistryEntry>,
+    pub cross_variable_dependencies: Vec<String>,
+    pub measurement_scale: String,
+    pub normalization: String,
+    pub missing_policy: String,
+    /// None means the provider contract has not supplied a defensible staleness limit.
+    pub stale_after_ms: Option<i64>,
+    pub invalid_policy: String,
+    pub update_path: String,
+    pub causal_timestamp: String,
+    /// Signed direction is separate from the non-negative normalized variable weight.
+    pub signed_influence: f64,
+    pub normalized_weight: f64,
+    pub learning_observations: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AdaptiveRelationshipState {
     /// Immutable identity of this learner. Persisted identity prevents accidental
@@ -452,6 +485,9 @@ pub struct AdaptiveRelationshipState {
     pub venue_id: String,
     pub schema_fingerprint: String,
     pub variable_keys: Vec<String>,
+    /// Versioned, persisted registry aligned to variable_keys.
+    #[serde(default)]
+    pub variable_registry: Vec<AdaptiveVariableRegistryEntry>,
     pub observations: u64,
     /// Outcome-trained coefficients aligned to variable_keys. Initialized from
     /// research priors and updated only after a forward return is observable.
@@ -491,11 +527,42 @@ impl AdaptiveRelationshipState {
     pub fn new(schema: &AdaptiveVariableSchema) -> Result<Self, AdaptiveMechanicsError> {
         let n = schema.variables.len();
         if n > MAX_ADAPTIVE_VARIABLES { return Err(AdaptiveMechanicsError::SchemaTooLarge); }
+        let prior_total = schema.variables.iter()
+            .map(|item| item.prior_directional_weight.abs()).sum::<f64>();
+        let variable_registry = schema.variables.iter().map(|item| {
+            let normalized_weight = if prior_total > 0.0 {
+                item.prior_directional_weight.abs() / prior_total
+            } else { 0.0 };
+            AdaptiveVariableRegistryEntry {
+                key: item.key.clone(),
+                source: item.source.clone(),
+                feeders: vec![AdaptiveFeederRegistryEntry {
+                    key: format!("{}:provider", item.key),
+                    source: item.source.clone(),
+                    normalized_weight: 1.0,
+                    measurement_scale: "signed_unit_interval".into(),
+                    normalization: "provider_normalized_identity".into(),
+                    update_path: "provider_observation".into(),
+                }],
+                cross_variable_dependencies: Vec::new(),
+                measurement_scale: "signed_unit_interval".into(),
+                normalization: "provider_normalized_identity".into(),
+                missing_policy: "preserve_none".into(),
+                stale_after_ms: None,
+                invalid_policy: "reject_non_finite_or_out_of_range".into(),
+                update_path: "provider_observation".into(),
+                causal_timestamp: "available_at_ms".into(),
+                signed_influence: item.prior_directional_weight,
+                normalized_weight,
+                learning_observations: 0,
+            }
+        }).collect::<Vec<_>>();
         Ok(Self {
             instrument_id: schema.instrument_id.clone(),
             venue_id: schema.venue_id.clone(),
             schema_fingerprint: schema.schema_fingerprint.clone(),
             variable_keys: schema.variables.iter().map(|item| item.key.clone()).collect(),
+            variable_registry,
             observations: 0,
             directional_weights: schema.variables.iter().map(|item| item.prior_directional_weight).collect(),
             directional_weight_observations: vec![0; n],
@@ -574,6 +641,12 @@ impl AdaptiveRelationshipState {
             }
         }
         self.observations=self.observations.checked_add(1).ok_or(AdaptiveMechanicsError::InvalidSnapshot)?;
+        for entry in &mut self.variable_registry {
+            if values.get(schema.variables.iter().position(|definition| definition.key == entry.key).unwrap_or(usize::MAX))
+                .is_some_and(Option::is_some) {
+                entry.learning_observations = entry.learning_observations.saturating_add(1);
+            }
+        }
         self.last_tick_observation_at_ms=Some(tick.event_time_ms);
         Ok(true)
     }
@@ -627,6 +700,12 @@ impl AdaptiveRelationshipState {
             }
         }
         self.observations = self.observations.saturating_add(1);
+        for entry in &mut self.variable_registry {
+            if values.get(schema.variables.iter().position(|definition| definition.key == entry.key).unwrap_or(usize::MAX))
+                .is_some_and(Option::is_some) {
+                entry.learning_observations = entry.learning_observations.saturating_add(1);
+            }
+        }
         self.first_window_start_ms.get_or_insert(snapshot.window_start_ms);
         self.last_window_end_ms = Some(snapshot.event_time_cutoff_ms);
         let correlations = self.correlation_matrix().into_iter().flatten().collect();
@@ -1040,6 +1119,9 @@ impl AdaptiveRelationshipState {
         schema: &AdaptiveVariableSchema,
     ) -> Result<Self, String> {
         let old_n = self.variable_keys.len();
+        if !self.variable_registry.is_empty() && !registry_matches_schema(&self.variable_registry, old_schema) {
+            return Err("persisted variable registry does not match the old schema".into());
+        }
         let old_schema_keys = old_schema.variables.iter()
             .map(|definition| definition.key.clone()).collect::<Vec<_>>();
         let legacy_identity_missing = self.instrument_id.is_empty() && self.venue_id.is_empty();
@@ -1127,6 +1209,16 @@ impl AdaptiveRelationshipState {
             .map_err(|error| format!("new adaptive schema is invalid: {error}"))?;
         let new_n = schema.variables.len();
         migrated.observations = self.observations;
+        for (new_index, old_index) in new_to_old.iter().enumerate() {
+            if let Some(old_index) = old_index {
+                if let Some(old_entry) = self.variable_registry.get(*old_index) {
+                    migrated.variable_registry[new_index].normalized_weight = old_entry.normalized_weight;
+                    migrated.variable_registry[new_index].learning_observations = old_entry.learning_observations;
+                    migrated.variable_registry[new_index].signed_influence = old_entry.signed_influence;
+                }
+            }
+        }
+        normalize_registry_variable_weights(&mut migrated.variable_registry);
         migrated.last_tick_observation_at_ms = self.last_tick_observation_at_ms;
         migrated.first_window_start_ms = self.first_window_start_ms;
         migrated.last_window_end_ms = self.last_window_end_ms;
@@ -1227,6 +1319,34 @@ impl AdaptiveRelationshipState {
             state.venue_id = schema.venue_id.clone();
         }
         let n = schema.variables.len();
+        if state.variable_registry.is_empty() {
+            // Explicit deterministic v1 migration: rebuild registry metadata from
+            // the canonical schema and preserve the legacy directional coefficients.
+            let mut migrated = Self::new(schema)
+                .map_err(|error| format!("adaptive registry migration failed: {error}"))?;
+            if state.directional_weights.len() == n {
+                for (entry, coefficient) in migrated.variable_registry.iter_mut().zip(&state.directional_weights) {
+                    entry.signed_influence = *coefficient;
+                }
+            }
+            migrated.observations = state.observations;
+            migrated.directional_weights = state.directional_weights.clone();
+            migrated.directional_weight_observations = state.directional_weight_observations.clone();
+            migrated.directional_outcomes_matured = state.directional_outcomes_matured;
+            migrated.pending_directional_outcomes = state.pending_directional_outcomes.clone();
+            migrated.directional_outcome_evidence = state.directional_outcome_evidence.clone();
+            migrated.last_directional_label_at_ms = state.last_directional_label_at_ms;
+            migrated.pair_means_left = state.pair_means_left.clone();
+            migrated.pair_means_right = state.pair_means_right.clone();
+            migrated.co_moment = state.co_moment.clone();
+            migrated.pair_counts = state.pair_counts.clone();
+            migrated.last_tick_observation_at_ms = state.last_tick_observation_at_ms;
+            migrated.recent_relationships = state.recent_relationships.clone();
+            migrated.first_window_start_ms = state.first_window_start_ms;
+            migrated.last_window_end_ms = state.last_window_end_ms;
+            migrated.temporal_calibration = state.temporal_calibration.clone();
+            state = migrated;
+        }
         // Backward-compatible migration for checkpoints written before
         // outcome-trained coefficients were introduced.
         if state.directional_weights.is_empty() && n > 0 {
@@ -1270,6 +1390,7 @@ impl AdaptiveRelationshipState {
             || state.venue_id != schema.venue_id
             || state.schema_fingerprint != schema.schema_fingerprint
             || state.variable_keys != keys
+            || !registry_matches_schema(&state.variable_registry, schema)
             || state.directional_weights.len() != n
             || state.directional_weight_observations.len() != n
             || state.directional_weights.iter().any(|weight| !weight.is_finite() || weight.abs() > 1.0)
@@ -1345,6 +1466,46 @@ impl AdaptiveRelationshipState {
         }
         matrix
     }
+}
+
+fn normalize_registry_variable_weights(registry: &mut [AdaptiveVariableRegistryEntry]) {
+    let total = registry.iter().map(|entry| entry.normalized_weight).sum::<f64>();
+    if total > 0.0 && total.is_finite() {
+        for entry in registry { entry.normalized_weight /= total; }
+    }
+}
+
+fn registry_matches_schema(
+    registry: &[AdaptiveVariableRegistryEntry],
+    schema: &AdaptiveVariableSchema,
+) -> bool {
+    if registry.len() != schema.variables.len() { return false; }
+    let total = registry.iter().map(|entry| entry.normalized_weight).sum::<f64>();
+    let all_zero = registry.iter().all(|entry| entry.normalized_weight == 0.0);
+    if !total.is_finite() || (!all_zero && (total - 1.0).abs() > 1e-9) { return false; }
+    registry.iter().zip(&schema.variables).all(|(entry, definition)| {
+        entry.key == definition.key
+            && entry.source == definition.source
+            && entry.feeders.len() == 1
+            && entry.feeders[0].source == definition.source
+            && entry.feeders[0].normalized_weight == 1.0
+            && entry.feeders[0].normalized_weight.is_finite()
+            && (0.0..=1.0).contains(&entry.normalized_weight)
+            && entry.signed_influence.is_finite()
+            && (-1.0..=1.0).contains(&entry.signed_influence)
+            && entry.feeders[0].measurement_scale == "signed_unit_interval"
+            && entry.measurement_scale == "signed_unit_interval"
+            && entry.normalization == "provider_normalized_identity"
+            && entry.missing_policy == "preserve_none"
+            && entry.invalid_policy == "reject_non_finite_or_out_of_range"
+            && entry.update_path == "provider_observation"
+            && entry.causal_timestamp == "available_at_ms"
+            && entry.stale_after_ms.is_none_or(|age| age > 0)
+            && entry.feeders[0].key == format!("{}:provider", entry.key)
+            && entry.cross_variable_dependencies.iter().all(|key| {
+                key != &entry.key && schema.variables.iter().any(|variable| &variable.key == key)
+            })
+    })
 }
 
 fn validate_snapshot(
