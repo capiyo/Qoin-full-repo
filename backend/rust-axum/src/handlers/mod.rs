@@ -8574,6 +8574,14 @@ pub(crate) async fn ingest(
                                                             payload["broker_id"] = serde_json::json!(worker_key.broker);
                                                             payload["account_id"] = serde_json::json!(worker_key.account);
                                                             payload["instrument_id"] = serde_json::json!(worker_key.instrument);
+                                                            payload["decision_record_id"] = serde_json::json!(format!(
+                                                                "{}:{}|{}:{}|{}:{}|{}:{}|{}|window",
+                                                                worker_key.owner.len(), worker_key.owner,
+                                                                worker_key.broker.len(), worker_key.broker,
+                                                                worker_key.account.len(), worker_key.account,
+                                                                worker_key.instrument.len(), worker_key.instrument,
+                                                                adaptive_snapshot.event_time_cutoff_ms,
+                                                            ));
                                                             payload["edge_lifecycle"] = serde_json::to_value(
                                                                 checkpoint.edge_lifecycle.clone(),
                                                             ).unwrap_or(serde_json::Value::Null);
