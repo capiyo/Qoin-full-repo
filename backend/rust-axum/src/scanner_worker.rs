@@ -922,27 +922,9 @@ async fn dispatch_state_paced_decisions_for_owner(
             };
             let raw_symbol = account_record.get_str("instrument_id").unwrap_or_default();
             let instrument_id = crate::live_execution::canonical_symbol(raw_symbol);
-            let decision_id = match state.state_paced_decisions.find_one(
-                doc! {
-                    "symbol": raw_symbol,
-                    "venue": &broker_id,
-                    "strategy_key": "qoin-vector-baseline",
-                    "window_end_ms": { "$gte": account_record.get_i64("event_time_ms").unwrap_or_default(),
-                        "$lte": now_ms + 5_000_i64 },
-                },
-                Some(FindOneOptions::builder().sort(doc! { "window_end_ms": -1_i32 }).build()),
-            ).await {
-                Ok(Some(market_decision)) => market_decision.get_str("decision_id")
-                    .unwrap_or_default().to_owned(),
-                Ok(None) => continue,
-                Err(error) => {
-                    tracing::warn!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id,
-                        account_id=%account_id, instrument=%instrument_id,
-                        "shared market provenance lookup failed; account entry remains blocked");
-                    continue;
-                }
-            };
-            if decision_id.is_empty() { continue; }
+            // The account decision ID is the execution identity. No shared
+            // state-paced decision is needed to authorize or veto this account.
+            let decision_id = account_mechanics_decision_id.clone();
             if instrument_id.is_empty()
                 || !scanner_instrument_matches_scope(
                     instrument_scope, selected_instruments, raw_symbol, &instrument_id
