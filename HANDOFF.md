@@ -1297,3 +1297,18 @@ Review the complete Live session and execution attempt lifecycle after the decis
 ### Exact next implementation action
 
 Complete the account session/position lifecycle and remaining order reconciliation. Ensure account risk plan records are invalidated or recomputed on edge generation, timing pass, quote, equity, contract or account changes. Ensure account decision ID, risk plan ID, edge ID and full owner/broker/account/instrument identity survive every provider acknowledgement, fill, partial fill, cancel, reduce-only exit and reconciliation replay. Then audit all remaining state-paced session/position references to prove they cannot authorize or veto account execution, and finish durable account live session recovery after phone disconnect and worker restart. Add same-instrument multi-account, risk-plan invalidation, idempotency and reconciliation tests. No builds/tests/scripts/CI.
+
+
+## Account hierarchy, tick and completed-window learning decoupled from shared caches — 2026-12-30 — UNTESTED
+
+- `a1c1e90` builds each live account's hierarchy schema from canonical instrument metadata and observes provider events into its own full-key hierarchy checkpoint independently of adaptive_tick_cache.
+- `a1c1e90` builds account Mechanics windows from the account hierarchy snapshot and immutable provider spread observations; completed-window account decisions no longer reuse the shared adaptive_mechanics_runtime_states snapshot.
+- `a1c1e90` advances each account's tick learner from an account hierarchy tick, not the shared adaptive_tick_cache. The legacy shared-cache account tick loop was removed.
+- `a1c1e90` evaluates account windows using the account checkpoint's own last_window_end_ms and fixed Mechanics window cadence; it no longer requires shared state-paced boundary closure/configuration. Duplicate completed-window detection is separate from per-tick last_decision_at_ms.
+- `1b5a402886bced42cef5089b2e5dbeb159c1e5c2` queues hierarchy outcome labels against each account's own eligible edge ID and removes the old account outcome queue that was gated by the shared global edge/action.
+- Account decision maps retain the latest persisted account decision between new windows, so web/mobile consumers do not clear account state on non-decision ticks.
+- No builds/tests/compilers/formatters/scripts/CI were run. These changes remain UNTESTED.
+
+### Exact next implementation action
+
+Static-inspect the new independent account hierarchy/tick/window path for type and schema correctness, then complete account live session/position ownership and recovery. Ensure every account workflow has its own schema fingerprint, event/availability times, feeder/mainstream hierarchy, tick learner, completed-window learner, edge lifecycle, outcome queue, risk plan and execution attempt. Ensure global adaptive_mechanics_runtime_states, adaptive_tick_cache, state_paced_sessions and state_paced_decisions cannot gate or mutate those account paths. Verify all live entry/exit dispatches use exact account decision IDs and full owner/broker/account/instrument leases. Add multi-account same-instrument, cold-cache, missing-global-session, app-disconnect, restart, duplicate-event and reconciliation tests. Do not run builds/tests/scripts/CI.
