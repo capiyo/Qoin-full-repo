@@ -2793,12 +2793,12 @@ mod tests {
         let account_b = record("owner-a", "account-b", "sell", "schema-b");
         let link_a = account_mechanics_execution_link(
             &account_a, "owner-a", "exness", "account-a", "EURUSD", "exness",
-            "live-account:owner-a:account-a:EURUSD",
+            "live-account:7:owner-a|6:exness|9:account-a|6:EURUSD",
             crate::broker_contract::OrderSide::Buy, 100_500, 60_000,
         ).unwrap();
         let link_b = account_mechanics_execution_link(
             &account_b, "owner-a", "exness", "account-b", "EURUSD", "exness",
-            "live-account:owner-a:account-b:EURUSD",
+            "live-account:7:owner-a|6:exness|9:account-b|6:EURUSD",
             crate::broker_contract::OrderSide::Sell, 100_500, 60_000,
         ).unwrap();
         assert_ne!(link_a.edge_id, link_b.edge_id);
@@ -2807,12 +2807,12 @@ mod tests {
         assert_eq!(link_b.direction, "sell");
         assert!(account_mechanics_execution_link(
             &account_a, "owner-b", "exness", "account-b", "EURUSD", "exness",
-            "live-account:owner-a:account-b:EURUSD",
+            "live-account:7:owner-a|6:exness|9:account-b|6:EURUSD",
             crate::broker_contract::OrderSide::Sell, 100_500, 60_000,
         ).is_err());
         assert!(account_mechanics_execution_link(
             &account_b, "owner-a", "exness", "account-a", "EURUSD", "exness",
-            "live-account:owner-a:account-a:EURUSD",
+            "live-account:7:owner-a|6:exness|9:account-a|6:EURUSD",
             crate::broker_contract::OrderSide::Buy, 100_500, 60_000,
         ).is_err());
     }
