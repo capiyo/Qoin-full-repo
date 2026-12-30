@@ -105,9 +105,25 @@ pub(crate) async fn observe_and_persist(
         "venue_id": &schema.venue_id, "schema_fingerprint": &schema.fingerprint };
     let stored = collection.find_one(filter.clone(), None).await
         .map_err(|e| format!("hierarchy checkpoint read failed: {e}"))?;
+    if let Some(document) = stored.as_ref() {
+        if document.get_i64("last_event_ts_ms").ok() == Some(event.ts_ms)
+            && document.get_str("last_event_id").ok() == Some(event.event_id.as_str())
+        {
+            let snapshot = document.get_document("latest_snapshot")
+                .map_err(|e| format!("hierarchy idempotency snapshot missing: {e}"))?;
+            return mongodb::bson::from_document::<serde_json::Value>(snapshot.clone())
+                .map_err(|e| format!("hierarchy idempotency snapshot decode failed: {e}"));
+        }
+        if document.get_i64("last_event_ts_ms").ok().is_some_and(|last| event.ts_ms < last) {
+            return Err("hierarchy event is older than its durable checkpoint".to_owned());
+        }
+    }
     let mut learner = match stored.as_ref().and_then(|d| d.get_document("learner").ok()).cloned() {
-        Some(document) => mongodb::bson::from_document::<HierarchicalVectorLearner>(document)
-            .map_err(|e| format!("hierarchy learner decode failed: {e}"))?,
+        Some(document) => {
+            let bytes = mongodb::bson::to_vec(&document)
+                .map_err(|e| format!("hierarchy learner checkpoint encode failed: {e}"))?;
+            HierarchicalVectorLearner::restore(schema, &bytes)?
+        }
         None => HierarchicalVectorLearner::new(schema)?,
     };
     let snapshot = learner.observe(schema, event.ts_ms, &measurements)?;
