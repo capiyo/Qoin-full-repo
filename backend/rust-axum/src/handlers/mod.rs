@@ -6749,7 +6749,9 @@ async fn persist_worker_adaptive_mechanics_decision(
         Some(checkpoint) => {
             checkpoint.validate_for_worker(worker_key)?;
             if checkpoint.schema.schema_fingerprint == schema.schema_fingerprint {
-                if checkpoint.last_decision_at_ms == Some(snapshot.event_time_cutoff_ms) {
+                if checkpoint.relationship_state.last_window_end_ms == Some(snapshot.event_time_cutoff_ms)
+                    && checkpoint.last_decision_at_ms == Some(snapshot.event_time_cutoff_ms)
+                {
                     return checkpoint.last_decision
                         .ok_or_else(|| "worker completed-bar decision checkpoint is missing".to_owned());
                 }
