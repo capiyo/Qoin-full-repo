@@ -7716,7 +7716,9 @@ pub(crate) async fn ingest(
                     account_snapshot.event_time_cutoff_ms,
                 );
                 let exact_record = match decisions.find_one(
-                    doc! { "_id": &decision_record_id, "owner_uid": &worker_key.owner },
+                    doc! { "_id": &decision_record_id, "owner_uid": &worker_key.owner,
+                        "broker_id": &worker_key.broker, "account_id": &worker_key.account,
+                        "instrument_id": &worker_key.instrument },
                     None,
                 ).await {
                     Ok(value) => value,
@@ -7734,9 +7736,18 @@ pub(crate) async fn ingest(
                         account_adaptive_decisions.insert(workflow.clone(), payload);
                     }
                 } else if let Some(checkpoint) = before.state.adaptive_mechanics.as_ref().filter(|checkpoint|
-                    checkpoint.relationship_state.last_window_end_ms == Some(account_snapshot.event_time_cutoff_ms)
+                    checkpoint.schema.schema_fingerprint == schema.schema_fingerprint
+                        && checkpoint.relationship_state.last_window_end_ms == Some(account_snapshot.event_time_cutoff_ms)
                         && checkpoint.last_decision_at_ms == Some(account_snapshot.event_time_cutoff_ms)
                 ) {
+                    if let Err(error) = checkpoint.validate_for_worker(worker_key) {
+                        tracing::error!(workflow=%workflow, %error,
+                            "account worker checkpoint identity invalid during decision recovery");
+                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                            "error":"account worker checkpoint identity invalid",
+                            "event_persisted":false,"decision_generated":false
+                        })));
+                    }
                     if let Some(decision) = checkpoint.last_decision.clone() {
                         let edge_lifecycle = checkpoint.edge_lifecycle.clone();
                         let edge_execution_eligible = edge_lifecycle.as_ref().is_some_and(|edge|
@@ -7772,7 +7783,9 @@ pub(crate) async fn ingest(
                             "source": "account_scoped_adaptive_mechanics_worker_recovery",
                         };
                         if let Err(error) = decisions.update_one(
-                            doc! { "_id": &decision_record_id, "owner_uid": &worker_key.owner },
+                            doc! { "_id": &decision_record_id, "owner_uid": &worker_key.owner,
+                                "broker_id": &worker_key.broker, "account_id": &worker_key.account,
+                                "instrument_id": &worker_key.instrument },
                             doc! { "$setOnInsert": decision_document.clone() },
                             Some(UpdateOptions::builder().upsert(true).build()),
                         ).await {
