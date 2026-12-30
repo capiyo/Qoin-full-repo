@@ -2044,15 +2044,17 @@ pub(crate) async fn submit_state_paced_live_order(
             "dispatch_started":false
         }))).into_response(),
     };
-    let (lease_owner, lease_generation) = match current_scanner_lease(&state, &owner_uid).await {
-        Ok(lease) => lease,
-        Err(error) => return (StatusCode::LOCKED, Json(serde_json::json!({
-            "error":error,"dispatch_started":false
-        }))).into_response(),
-    };
     let mut submission = submission;
-    submission.scanner_lease_owner = Some(lease_owner);
-    submission.scanner_lease_generation = Some(lease_generation);
+    if !submission.order.reduce_only {
+        let (lease_owner, lease_generation) = match current_scanner_lease(&state, &owner_uid).await {
+            Ok(lease) => lease,
+            Err(error) => return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error":error,"dispatch_started":false
+            }))).into_response(),
+        };
+        submission.scanner_lease_owner = Some(lease_owner);
+        submission.scanner_lease_generation = Some(lease_generation);
+    }
     dispatch_state_paced_order(state, owner_uid, submission).await
 }
 
@@ -2085,22 +2087,24 @@ pub(crate) async fn dispatch_state_paced_order(
     // Never trust a client-supplied account decision reference. The exact
     // record is resolved again below from authenticated owner and order scope.
     submission.account_mechanics_decision_id.clear();
-    if let Err(reason) = live_dispatch_kill_switch_clear(&state, &owner_uid).await {
-        return (StatusCode::LOCKED, Json(serde_json::json!({"error":reason,"dispatch_started":false}))).into_response();
-    }
-    match scanner_lease_is_current(
-        &state, &owner_uid,
-        submission.scanner_lease_owner.as_deref(),
-        submission.scanner_lease_generation,
-    ).await {
-        Ok(true) => {}
-        Ok(false) => return (StatusCode::LOCKED, Json(serde_json::json!({
-            "error":"scanner lease was lost before dispatch",
-            "dispatch_started":false
-        }))).into_response(),
-        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "error":error,"dispatch_started":false
-        }))).into_response(),
+    if !submission.order.reduce_only {
+        if let Err(reason) = live_dispatch_kill_switch_clear(&state, &owner_uid).await {
+            return (StatusCode::LOCKED, Json(serde_json::json!({"error":reason,"dispatch_started":false}))).into_response();
+        }
+        match scanner_lease_is_current(
+            &state, &owner_uid,
+            submission.scanner_lease_owner.as_deref(),
+            submission.scanner_lease_generation,
+        ).await {
+            Ok(true) => {}
+            Ok(false) => return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error":"scanner lease was lost before dispatch",
+                "dispatch_started":false
+            }))).into_response(),
+            Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":error,"dispatch_started":false
+            }))).into_response(),
+        }
     }
     let decision_id = submission.decision_id.trim().to_owned();
     if decision_id.is_empty() || decision_id.len() > 128 {
@@ -2234,26 +2238,31 @@ pub(crate) async fn dispatch_state_paced_order(
     let controls = state.database.collection::<Document>("scanner_controls");
     let lease_owner = submission.scanner_lease_owner.as_deref().unwrap_or_default();
     let lease_generation = submission.scanner_lease_generation.unwrap_or_default();
-    let current_control = match controls.find_one(doc! {
-        "owner_uid": &owner_uid,
-        "lease_generation": lease_generation,
-        "lease_owner": lease_owner,
-        "desired_state": "running",
-        "execution_enabled": true,
-        "execution_mode": "live",
-        "lease_expires_at_ms": { "$gt": chrono::Utc::now().timestamp_millis() },
-        "selected_account_ids": &selection_key
-    }, None).await {
-        Ok(value) => value,
-        Err(error) => {
-            tracing::error!(error=%error, owner_uid=%owner_uid, "scanner account selection lease could not be revalidated");
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                "error":"scanner account selection lease could not be revalidated",
-                "dispatch_started":false
-            }))).into_response();
+    let current_control = if submission.order.reduce_only {
+        None
+    } else {
+        match controls.find_one(doc! {
+            "owner_uid": &owner_uid,
+            "lease_generation": lease_generation,
+            "lease_owner": lease_owner,
+            "desired_state": "running",
+            "execution_enabled": true,
+            "execution_mode": "live",
+            "live_session_state": "active",
+            "lease_expires_at_ms": { "$gt": chrono::Utc::now().timestamp_millis() },
+            "selected_account_ids": &selection_key
+        }, None).await {
+            Ok(value) => value,
+            Err(error) => {
+                tracing::error!(error=%error, owner_uid=%owner_uid, "scanner account selection lease could not be revalidated");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"scanner account selection lease could not be revalidated",
+                    "dispatch_started":false
+                }))).into_response();
+            }
         }
     };
-    if current_control.is_none() {
+    if !submission.order.reduce_only && current_control.is_none() {
         return (StatusCode::LOCKED, Json(serde_json::json!({
             "error":"scanner lease or selected live account changed before dispatch",
             "dispatch_started":false
@@ -2850,26 +2859,28 @@ pub(crate) async fn dispatch_state_paced_order(
             }))).into_response(),
         }
     }
-    match scanner_lease_is_current(
-        &state, &owner_uid,
-        submission.scanner_lease_owner.as_deref(),
-        submission.scanner_lease_generation,
-    ).await {
-        Ok(true) => {}
-        Ok(false) => return (StatusCode::LOCKED, Json(serde_json::json!({
-            "error":"scanner lease was lost before broker dispatch",
-            "dispatch_started":false
-        }))).into_response(),
-        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "error":error,"dispatch_started":false
-        }))).into_response(),
-    }
-    if let Err(reason) = live_dispatch_kill_switch_clear(&state, &owner_uid).await {
-        let _ = approval_collection.update_one(
-            doc! { "owner_uid": &owner_uid, "client_order_id": &submission.order.client_order_id },
-            doc! { "$set": { "status": "blocked_kill_switch", "updated_at_ms": chrono::Utc::now().timestamp_millis() } }, None,
-        ).await;
-        return (StatusCode::LOCKED, Json(serde_json::json!({"error":reason,"dispatch_started":false}))).into_response();
+    if !submission.order.reduce_only {
+        match scanner_lease_is_current(
+            &state, &owner_uid,
+            submission.scanner_lease_owner.as_deref(),
+            submission.scanner_lease_generation,
+        ).await {
+            Ok(true) => {}
+            Ok(false) => return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error":"scanner lease was lost before broker dispatch",
+                "dispatch_started":false
+            }))).into_response(),
+            Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":error,"dispatch_started":false
+            }))).into_response(),
+        }
+        if let Err(reason) = live_dispatch_kill_switch_clear(&state, &owner_uid).await {
+            let _ = approval_collection.update_one(
+                doc! { "owner_uid": &owner_uid, "client_order_id": &submission.order.client_order_id },
+                doc! { "$set": { "status": "blocked_kill_switch", "updated_at_ms": chrono::Utc::now().timestamp_millis() } }, None,
+            ).await;
+            return (StatusCode::LOCKED, Json(serde_json::json!({"error":reason,"dispatch_started":false}))).into_response();
+        }
     }
     let response = handlers::submit_live_order_for_owner(state.clone(), owner_uid.clone(), submission.clone()).await.into_response();
     let response_status = response.status();
