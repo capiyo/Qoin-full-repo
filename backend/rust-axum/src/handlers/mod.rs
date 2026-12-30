@@ -7452,6 +7452,98 @@ pub(crate) async fn ingest(
         String, crate::adaptive_vector_hierarchy::HierarchicalVectorSnapshot,
     >::new();
     let mut account_adaptive_decisions = BTreeMap::<String, serde_json::Value>::new();
+    let mut account_adaptive_schema: Option<crate::adaptive_mechanics::AdaptiveVariableSchema> = None;
+    let mut account_hierarchy_schema: Option<crate::adaptive_vector_hierarchy::HierarchicalVectorSchema> = None;
+    if !live_account_worker_keys.is_empty()
+        && config.window_ms == crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS
+    {
+        let definition_document = match s.market_instrument_definitions.find_one(
+            doc! { "venue_id": &event.venue, "native_symbol": &event.symbol }, None,
+        ).await {
+            Ok(Some(document)) => document,
+            Ok(None) => {
+                tracing::warn!(venue=%event.venue, symbol=%event.symbol,
+                    "account Mechanics hierarchy skipped because canonical instrument metadata is missing");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"account Mechanics requires canonical instrument metadata",
+                    "event_persisted":false,"decision_generated":false
+                })));
+            }
+            Err(error) => {
+                tracing::error!(%error, venue=%event.venue, symbol=%event.symbol,
+                    "account Mechanics instrument metadata lookup failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"account Mechanics instrument metadata unavailable",
+                    "event_persisted":false,"decision_generated":false
+                })));
+            }
+        };
+        let definition = match mongodb::bson::from_document::<crate::market_instrument::InstrumentDefinition>(definition_document) {
+            Ok(value) if value.validate().is_ok()
+                && value.venue_id == event.venue && value.native_symbol == event.symbol => value,
+            _ => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+                "error":"account Mechanics instrument metadata is invalid or mismatched",
+                "event_persisted":false,"decision_generated":false
+            }))),
+        };
+        let profile = match crate::state_paced_backtest::market_profile_for_definition(&definition) {
+            Ok(value) => value,
+            Err(error) => {
+                tracing::error!(%error, instrument_id=%definition.instrument_id,
+                    "account Mechanics has no canonical market profile");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"account Mechanics market profile unavailable",
+                    "event_persisted":false,"decision_generated":false
+                })));
+            }
+        };
+        let schema = match crate::state_paced_backtest::adaptive_schema_for_profile(
+            profile, &definition.instrument_id, &definition.venue_id, &event.symbol,
+        ) {
+            Ok(value) => value,
+            Err(error) => {
+                tracing::error!(%error, instrument_id=%definition.instrument_id,
+                    "account Mechanics schema creation failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"account Mechanics schema unavailable",
+                    "event_persisted":false,"decision_generated":false
+                })));
+            }
+        };
+        let hierarchy_schema = crate::provider_feeder_adapter::schema_for_adaptive_variables(&schema);
+        let hierarchy_checkpoints = s.database.collection::<Document>("adaptive_vector_hierarchy_checkpoints");
+        account_adaptive_schema = Some(schema);
+        account_hierarchy_schema = Some(hierarchy_schema.clone());
+        for worker_key in &live_account_worker_keys {
+            let workflow = crate::instrument_workers::adaptive_mechanics_workflow_id(worker_key);
+            live_account_workflows.insert(workflow.clone(), worker_key.clone());
+            match crate::provider_feeder_adapter::observe_and_persist(
+                &hierarchy_checkpoints, &workflow, &hierarchy_schema, &event, &snapshot,
+            ).await {
+                Ok(value) => match serde_json::from_value::<crate::adaptive_vector_hierarchy::HierarchicalVectorSnapshot>(value) {
+                    Ok(hierarchy_snapshot) => {
+                        account_hierarchy_snapshots.insert(workflow, hierarchy_snapshot);
+                    }
+                    Err(error) => {
+                        tracing::error!(%error, workflow=%workflow,
+                            "account hierarchy snapshot decode failed");
+                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                            "error":"account hierarchy snapshot invalid",
+                            "event_persisted":false,"decision_generated":false
+                        })));
+                    }
+                },
+                Err(error) => {
+                    tracing::error!(error=%error, workflow=%workflow,
+                        "account hierarchy checkpoint failed independently of shared adaptive cache");
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"account hierarchy checkpoint unavailable",
+                        "event_persisted":false,"decision_generated":false
+                    })));
+                }
+            }
+        }
+    }
     let mut poke_adaptive_decisions: BTreeMap<String, crate::adaptive_mechanics::AdaptiveMechanicsDecision> = BTreeMap::new();
     let mut poke_adaptive_checkpoints: Vec<(String, PaperSession)> = Vec::new();
     let mut card_poke_adaptive_decisions: BTreeMap<String, crate::adaptive_mechanics::AdaptiveMechanicsDecision> = BTreeMap::new();
