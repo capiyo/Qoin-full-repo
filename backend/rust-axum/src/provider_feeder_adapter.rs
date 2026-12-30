@@ -540,6 +540,15 @@ mod tests {
         assert_eq!(hierarchy.mainstreams[2].feeders[0].source, "symbol_state.order_flow_imbalance");
         assert!(hierarchy.mainstreams[3].feeders[0].source.starts_with("unavailable:"));
         assert!(hierarchy.mainstreams[4].feeders[0].source.starts_with("unavailable:"));
+        let observed_sources = hierarchy.mainstreams.iter().flat_map(|mainstream|
+            mainstream.feeders.iter().filter(|feeder| !feeder.source.starts_with("unavailable:"))
+                .map(|feeder| feeder.source.as_str())
+        ).collect::<std::collections::BTreeSet<_>>();
+        let observed_source_count = hierarchy.mainstreams.iter().flat_map(|mainstream|
+            mainstream.feeders.iter().filter(|feeder| !feeder.source.starts_with("unavailable:"))
+        ).count();
+        assert_eq!(observed_sources.len(), observed_source_count,
+            "a provider raw source must not be duplicated across mainstream feeders");
         assert!(hierarchy.validate().is_ok());
     }
 
