@@ -2113,9 +2113,7 @@ fn update_cross_variable_dependencies(
     event_time_ms: i64,
 ) -> Result<(), AdaptiveMechanicsError> {
     let n = schema.variables.len();
-    if current_values.len() != n || state.last_completed_values.len() != n
-        || state.last_completed_at_ms.is_some_and(|last| event_time_ms <= last)
-    {
+    if current_values.len() != n || state.last_completed_values.len() != n {
         return Err(AdaptiveMechanicsError::InvalidSnapshot);
     }
     if let Some(previous_at_ms) = state.last_completed_at_ms {
