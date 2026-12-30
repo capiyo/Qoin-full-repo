@@ -193,6 +193,7 @@ export type QoinAccountAdaptiveDecision = {
   account_id?: string;
   instrument_id?: string;
   decision_record_id?: string;
+  decision_id?: string;
   action?: string;
   score?: number;
   event_time_ms?: number;
