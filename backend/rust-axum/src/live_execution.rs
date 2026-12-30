@@ -214,6 +214,115 @@ fn adaptive_opportunity_execution_link(
     }))
 }
 
+async fn persist_account_execution_session(
+    state: &AppState,
+    worker_key: &crate::instrument_workers::InstrumentWorkerKey,
+    decision_id: &str,
+    scanner_lease_owner: &str,
+    scanner_lease_generation: i64,
+    now_ms: i64,
+) -> Result<(String, i64), String> {
+    let worker_leases = state.database.collection::<Document>("instrument_worker_leases");
+    let worker_lease = worker_leases.find_one(doc! {
+        "owner_uid": &worker_key.owner,
+        "broker_id": &worker_key.broker,
+        "account_id": &worker_key.account,
+        "instrument_id": &worker_key.instrument,
+        "lease_expires_at_ms": { "$gt": now_ms },
+        "session_active": { "$ne": false },
+        "session_paused": { "$ne": true },
+    }, None).await.map_err(|error| format!("account worker lease lookup failed: {error}"))?
+        .ok_or_else(|| "exact account worker lease is unavailable for live session persistence".to_owned())?;
+    let worker_lease_owner = worker_lease.get_str("lease_owner")
+        .map_err(|_| "account worker lease owner is missing".to_owned())?.to_owned();
+    let worker_fencing_generation = worker_lease.get_i64("fencing_generation")
+        .map_err(|_| "account worker fencing generation is missing".to_owned())?;
+    if worker_lease_owner.trim().is_empty() || worker_fencing_generation <= 0 {
+        return Err("account worker lease proof is invalid".into());
+    }
+    let session_id = format!(
+        "{}|live-session",
+        crate::instrument_workers::adaptive_mechanics_workflow_id(worker_key),
+    );
+    let sessions = state.database.collection::<Document>("live_account_execution_sessions");
+    sessions.update_one(
+        doc! {
+            "_id": &session_id,
+            "owner_uid": &worker_key.owner,
+            "broker_id": &worker_key.broker,
+            "account_id": &worker_key.account,
+            "instrument_id": &worker_key.instrument,
+        },
+        doc! {
+            "$set": {
+                "session_state": "active",
+                "session_authority": "server_scanner_worker",
+                "scanner_lease_owner": scanner_lease_owner,
+                "scanner_lease_generation": scanner_lease_generation,
+                "worker_lease_owner": &worker_lease_owner,
+                "worker_fencing_generation": worker_fencing_generation,
+                "last_account_decision_id": decision_id,
+                "last_seen_at_ms": now_ms,
+                "updated_at_ms": now_ms,
+            },
+            "$setOnInsert": {
+                "owner_uid": &worker_key.owner,
+                "broker_id": &worker_key.broker,
+                "account_id": &worker_key.account,
+                "instrument_id": &worker_key.instrument,
+                "created_at_ms": now_ms,
+            }
+        },
+        Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+    ).await.map_err(|error| format!("durable account execution session persistence failed: {error}"))?;
+    Ok((worker_lease_owner, worker_fencing_generation))
+}
+
+async fn account_execution_session_is_current(
+    state: &AppState,
+    worker_key: &crate::instrument_workers::InstrumentWorkerKey,
+    decision_id: &str,
+    scanner_lease_owner: &str,
+    scanner_lease_generation: i64,
+    worker_lease_owner: &str,
+    worker_fencing_generation: i64,
+    now_ms: i64,
+) -> Result<bool, String> {
+    let session_id = format!(
+        "{}|live-session",
+        crate::instrument_workers::adaptive_mechanics_workflow_id(worker_key),
+    );
+    let sessions = state.database.collection::<Document>("live_account_execution_sessions");
+    let session = sessions.find_one(doc! {
+        "_id": &session_id,
+        "owner_uid": &worker_key.owner,
+        "broker_id": &worker_key.broker,
+        "account_id": &worker_key.account,
+        "instrument_id": &worker_key.instrument,
+        "session_state": "active",
+        "session_authority": "server_scanner_worker",
+        "scanner_lease_owner": scanner_lease_owner,
+        "scanner_lease_generation": scanner_lease_generation,
+        "worker_lease_owner": worker_lease_owner,
+        "worker_fencing_generation": worker_fencing_generation,
+        "last_account_decision_id": decision_id,
+    }, None).await.map_err(|error| format!("durable account execution session lookup failed: {error}"))?;
+    if session.is_none() { return Ok(false); }
+    let leases = state.database.collection::<Document>("instrument_worker_leases");
+    let current_worker_lease = leases.find_one(doc! {
+        "owner_uid": &worker_key.owner,
+        "broker_id": &worker_key.broker,
+        "account_id": &worker_key.account,
+        "instrument_id": &worker_key.instrument,
+        "lease_owner": worker_lease_owner,
+        "fencing_generation": worker_fencing_generation,
+        "lease_expires_at_ms": { "$gt": now_ms },
+        "session_active": { "$ne": false },
+        "session_paused": { "$ne": true },
+    }, None).await.map_err(|error| format!("account worker fencing lease recheck failed: {error}"))?;
+    Ok(current_worker_lease.is_some())
+}
+
 fn account_mechanics_execution_link(
     record: &Document,
     owner_uid: &str,
