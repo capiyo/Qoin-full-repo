@@ -190,7 +190,7 @@ function isAdaptiveReplayDecision(decision:QoinVectorDecision|null):decision is 
   const count=names.length;
   return attention.length===count&&attention.every(row=>row.length===count)&&learned.length===count&&learned.every(row=>row.length===count);
 }
-function FeederCanvas({feeders,width}:{feeders:HierarchyFeederView[];width:number}){
+function FeederCanvas({feeders,width,hierarchy,mainstreamKey}:{feeders:HierarchyFeederView[];width:number;hierarchy?:HierarchySnapshotView;mainstreamKey:string}){
   // Native renderer mirrors the desktop FieldCanvas camera, sphere geometry,
   // curved complete graph, guide planes, depth sorting and node lighting.
   // Engine measurement is the only live input that deforms the feeder field.
@@ -243,13 +243,22 @@ function FeederCanvas({feeders,width}:{feeders:HierarchyFeederView[];width:numbe
     const curve=(a:number[],c:number[],b:number[],t:number)=>{
       const u=1-t;return a.map((v,i)=>v*u*u+2*c[i]*u*t+b[i]*t*t);
     };
+    const layerIndex=new Map((hierarchy?.layer_keys??[]).map((key,index)=>[key,index]));
+    const matrix=hierarchy?.all_layer_relationships??[];
+    const learnedStrength=(left:string,right:string)=>{
+      const a=layerIndex.get(left),b=layerIndex.get(right);
+      const value=a!=null&&b!=null?matrix[a]?.[b]:undefined;
+      return typeof value==="number"&&Number.isFinite(value)?Math.max(0,Math.min(1,Math.abs(value))):0;
+    };
     let edgeIndex=0;
     for(let i=0;i<nodes.length;i++)for(let j=i+1;j<nodes.length;j++){
       const c=control(nodes[i].world,nodes[j].world,edgeIndex),samples=Array.from({length:25},(_,k)=>project(curve(nodes[i].world,c,nodes[j].world,k/24)));
-      edges.push({key:"peer-"+i+"-"+j,d:samples.map((p,k)=>(k?"L":"M")+p.x.toFixed(2)+" "+p.y.toFixed(2)).join(" "),opacity:.16});
+      const strength=learnedStrength("feeder:"+feeders[i].key,"feeder:"+feeders[j].key);
+      edges.push({key:"peer-"+i+"-"+j,d:samples.map((p,k)=>(k?"L":"M")+p.x.toFixed(2)+" "+p.y.toFixed(2)).join(" "),opacity:.04+strength*.72});
       edgeIndex++;
     }
-    const spokes=nodes.map((node,i)=>({key:"spoke-"+i,d:"M"+center.x+" "+center.y+" L"+node.point.x+" "+node.point.y}));
+    const spokes=nodes.map((node,i)=>({key:"spoke-"+i,d:"M"+center.x+" "+center.y+" L"+node.point.x+" "+node.point.y,
+      opacity:.08+learnedStrength("feeder:"+feeders[i].key,"mainstream:"+mainstreamKey)*.78}));
     // Desktop's three orthogonal 2.85-radius guide planes.
     const guides=Array.from({length:3},(_,plane)=>{
       const pts=Array.from({length:97},(_,step)=>{
@@ -261,7 +270,7 @@ function FeederCanvas({feeders,width}:{feeders:HierarchyFeederView[];width:numbe
     });
     const flowPhase=((clock()*.00018)%1);
     return {nodes,center,edges,spokes,guides,flowPhase};
-  },[feeders,width,camera]);
+  },[feeders,width,camera,hierarchy,mainstreamKey]);
   const panResponder=useMemo(()=>PanResponder.create({
     onStartShouldSetPanResponder:()=>true,
     onMoveShouldSetPanResponder:()=>true,
@@ -282,7 +291,7 @@ function FeederCanvas({feeders,width}:{feeders:HierarchyFeederView[];width:numbe
       <Defs><RadialGradient id="qoinFeederNode" cx="35%" cy="28%" r="75%"><Stop offset="0%" stopColor="#FFF2B2"/><Stop offset="42%" stopColor="#F0B90B"/><Stop offset="100%" stopColor="#9A6B00"/></RadialGradient><RadialGradient id="qoinFeederGlow"><Stop offset="0%" stopColor="#F0B90B" stopOpacity=".30"/><Stop offset="100%" stopColor="#F0B90B" stopOpacity="0"/></RadialGradient></Defs>
       {geometry.guides.map(g=><Path key={g.key} d={g.d} fill="none" stroke="#386EA8" strokeOpacity={.16} strokeWidth={1.2}/>)}
       {geometry.edges.map(edge=><Path key={edge.key} d={edge.d} fill="none" stroke="#F0B90B" strokeOpacity={edge.opacity} strokeWidth={1.4}/>)}
-      {geometry.spokes.map(spoke=><Path key={spoke.key} d={spoke.d} fill="none" stroke="#F0B90B" strokeOpacity={.72} strokeWidth={1.8}/>)}
+      {geometry.spokes.map(spoke=><Path key={spoke.key} d={spoke.d} fill="none" stroke="#F0B90B" strokeOpacity={spoke.opacity} strokeWidth={1.8}/>)}
       <Circle cx={geometry.center.x} cy={geometry.center.y} r={54} fill="url(#qoinFeederGlow)"/>
       <Circle cx={geometry.center.x} cy={geometry.center.y} r={19} fill="url(#qoinFeederNode)" stroke="#FFE08A" strokeWidth={1}/>
       <SvgText x={geometry.center.x} y={geometry.center.y+4} fill="#0B0E11" fontSize={12} fontWeight="900" textAnchor="middle">MAIN</SvgText>
@@ -313,7 +322,7 @@ function DetailSheet({decision,vector,frame,marketProfile,feeders,onDismiss}:{de
     <Pressable style={[StyleSheet.absoluteFill,{backgroundColor:"rgba(100,116,139,0.16)"}]} onPress={onDismiss}/>
     <View style={styles.sheet} onTouchStart={e=>{touch.current=e.nativeEvent.pageY;}} onTouchEnd={e=>{if(!(vector&&feeders.length>0)&&touch.current!=null&&e.nativeEvent.pageY-touch.current>70)onDismiss();touch.current=null;}}>
       <View style={styles.feederModalHeader}><View style={{flex:1,minWidth:0}}><Text style={styles.feederKicker}>FEEDER GEOMETRY · SPACING 3</Text><Text style={styles.feederModalTitle}>{vector?.name.replaceAll("_"," ")??"Mechanics decision"}</Text>{hierarchy?<Text style={styles.feederModalCopy}>Market aggregate {hierarchy.market_normalized_value==null?"UNAVAILABLE":fmt(hierarchy.market_normalized_value,4)} · direction {hierarchy.market_directional_value==null?"—":fmt(hierarchy.market_directional_value,4)}</Text>:null}<Text style={styles.feederModalCopy}>{vector&&feeders.length>0?`Center vector plus ${feeders.length} independently measured feeders. Missing measurements remain unavailable.`:"No feeder definitions are currently published for this discovered variable."}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Close feeder field" onPress={onDismiss} style={styles.feederClose}><Text style={{color:"#EAECEF",fontSize:23}}>×</Text></Pressable></View>
-      {vector&&feeders.length>0?<><FeederCanvas feeders={feeders} width={360}/><View style={styles.feederFooter}><Text style={styles.feederLegend}>● Mainstream center</Text><Text style={styles.feederLegend}>● Feeder variables</Text><Text style={styles.feederCount}>{feeders.filter(item=>item.normalized_value!=null).length}/{feeders.length} available · unavailable values stay explicit</Text></View><View style={{paddingHorizontal:14,gap:8}}>{feeders.map(feeder=>{const age=hierarchy?.event_time_ms!=null&&feeder.event_time_ms!=null?Math.max(0,hierarchy.event_time_ms-feeder.event_time_ms):null;return <View key={feeder.key} style={{paddingVertical:8,borderBottomWidth:1,borderBottomColor:"#2B3139",gap:3}}><Text style={{color:"#EAECEF",fontSize:11,fontWeight:"700"}}>{feeder.key.replaceAll("_"," ")} · {feeder.normalized_value==null?"UNAVAILABLE":fmt(feeder.normalized_value,4)}</Text><Text style={styles.detailLabel}>{(feeder.status??"missing").toUpperCase()} · Direction {feeder.directional_value==null?"—":fmt(feeder.directional_value,4)} · Quality {fmt(feeder.quality,3)} · Age {age==null?"—":Math.round(age/1000)+"s"}</Text><Text style={styles.detailLabel}>Source: {feeder.source}</Text></View>;})}</View></>:vector?<Text style={styles.detailLabel}>No feeder definitions are published for this discovered variable yet. Its engine measurements and learned interactions remain available below.</Text>:null}
+      {vector&&feeders.length>0?<><FeederCanvas feeders={feeders} width={360} hierarchy={hierarchy} mainstreamKey={vector?.name??""}/><View style={styles.feederFooter}><Text style={styles.feederLegend}>● Mainstream center</Text><Text style={styles.feederLegend}>● Feeder variables</Text><Text style={styles.feederCount}>{feeders.filter(item=>item.normalized_value!=null).length}/{feeders.length} available · unavailable values stay explicit</Text></View><View style={{paddingHorizontal:14,gap:8}}>{feeders.map(feeder=>{const age=hierarchy?.event_time_ms!=null&&feeder.event_time_ms!=null?Math.max(0,hierarchy.event_time_ms-feeder.event_time_ms):null;return <View key={feeder.key} style={{paddingVertical:8,borderBottomWidth:1,borderBottomColor:"#2B3139",gap:3}}><Text style={{color:"#EAECEF",fontSize:11,fontWeight:"700"}}>{feeder.key.replaceAll("_"," ")} · {feeder.normalized_value==null?"UNAVAILABLE":fmt(feeder.normalized_value,4)}</Text><Text style={styles.detailLabel}>{(feeder.status??"missing").toUpperCase()} · Direction {feeder.directional_value==null?"—":fmt(feeder.directional_value,4)} · Quality {fmt(feeder.quality,3)} · Age {age==null?"—":Math.round(age/1000)+"s"}</Text><Text style={styles.detailLabel}>Source: {feeder.source}</Text></View>;})}</View></>:vector?<Text style={styles.detailLabel}>No feeder definitions are published for this discovered variable yet. Its engine measurements and learned interactions remain available below.</Text>:null}
       <ScrollView showsVerticalScrollIndicator contentContainerStyle={{paddingBottom:22}}>
         {vector?<><Text style={styles.sheetTitle}>{vector.name.replaceAll("_"," ")}</Text><View style={styles.detailGrid}>
           {[["Raw value",fmt(vector.rawValue)],["Normalized",fmt(vector.hierarchyNormalizedValue??vector.normalizedValue)],["Hierarchy direction",fmt(vector.hierarchyDirectionalValue??vector.normalizedValue,4)],["Hierarchy coverage",vector.hierarchyCoverage==null?"—":fmt(vector.hierarchyCoverage*100,1)+"%"],["Scale",fmt(vector.scale)],["Clamped",fmt(vector.clampedValue)],["Direction",fmt(vector.direction,4)+" rad"],["Magnitude",fmt(vector.magnitude)],["Weight",fmt(vector.weight)],["Spacing",fmt(vector.spacing)]].map(([label,value])=><View key={label} style={styles.detailCell}><Text style={styles.detailLabel}>{label}</Text><Text style={styles.detailValue}>{value}</Text></View>)}
