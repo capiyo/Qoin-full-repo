@@ -2244,7 +2244,7 @@ mod tests {
             document.remove("provider_activity_accumulator");
             let decoded: InstrumentWorkerState = mongodb::bson::from_document(document).unwrap();
             let migrated = migrate_worker_state_schema(decoded).unwrap();
-            assert_eq!(migrated.schema_version, 5);
+            assert_eq!(migrated.schema_version, 6);
             assert_eq!(migrated.provider_activity_threshold, None);
             assert_eq!(migrated.provider_activity_accumulator, 0.0);
             let migrated_timing = migrated.adaptive_timing.unwrap();
