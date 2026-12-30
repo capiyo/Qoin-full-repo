@@ -1333,3 +1333,13 @@ Continue static integration of the full account live lifecycle. Verify the indep
 - 702da5ce5ac1a1159b5c596c8d97c898cf802b14 queues a new account hierarchy edge outcome inside the account worker decision lifecycle, only when the exact account edge is eligible and its directional sample was staged, before checkpoint persistence.
 - 9643185102f42676d9d8a9239b99255c3ad7a558 removes the duplicate post-persistence account outcome queue.
 - This ordering keeps account hierarchy outcome labels independent of the global edge and makes a failed queue write fail the account decision checkpoint closed. No tests or CI were run.
+
+
+## Account isolation follow-through — 2026-12-30 — UNTESTED
+
+- 830c262f755bf809e9590a1930f7cee81c845783 moves account hierarchy outcome maturity ahead of the account worker checkpoint write, using only the account's pending directional samples and account provider price.
+- 702da5ce5ac1a1159b5c596c8d97c898cf802b14 queues each new account hierarchy outcome inside the account decision lifecycle before the worker checkpoint is persisted; 9643185102f42676d9d8a9239b99255c3ad7a558 removes the duplicate later queue.
+- b91d702870cd34d73c673de50d47f307a842126e prevents the shared-cache Poke/global workflow loop from overwriting account hierarchy snapshots.
+- 755b9409b81b879c0353e7a93f8affb1c038c3b9 updates adaptive-edge schema fixtures for strict schema-bound execution links.
+- d8088c11d9aa916efddd2078bd6d1c313689af52 types account-specific authority metadata; 559fb576046cdc9c9fdc9e22cde4e2133ad19e65 scopes direct account decision lookup by venue when supplied.
+- No builds/tests/compilers/formatters/scripts/CI were run. All changes remain UNTESTED.
