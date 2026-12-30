@@ -1309,7 +1309,11 @@ mod tests {
             }
         }
         assert_eq!(continuous, resumed);
-        assert_eq!(continuous.feeder_relationships["ewma->atr"].status, "active");
+        let learned = &continuous.feeder_relationships["ewma->atr"];
+        assert_eq!(learned.status, "active");
+        assert!(learned.signed_influence > 0.0);
+        assert!(learned.confidence > 0.0);
+        assert_eq!(learned.weight, 1.0);
     }
 
     #[test]
@@ -1395,11 +1399,12 @@ mod tests {
         let relationship = &learner.mainstream_relationships[&relationship_key];
         assert!(relationship.training.count >= 16);
         assert!(relationship.validation_samples >= 8);
-        assert!((-1.0..=1.0).contains(&relationship.signed_influence));
-        assert!((0.0..=1.0).contains(&relationship.weight));
-        if relationship.status == "active" {
-            assert!(relationship.validation_model_sse < relationship.validation_baseline_sse);
-            assert!(relationship.confidence > 0.0);
+        assert_eq!(relationship.status, "active");
+        assert!(relationship.signed_influence > 0.0 && relationship.signed_influence <= 1.0);
+        assert_eq!(relationship.weight, 1.0);
+        assert!(relationship.validation_model_sse < relationship.validation_baseline_sse);
+        assert!(relationship.confidence > 0.0);
+        {
             let snapshot = learner.observe_with_direct_measurements(&s, 500_000, &[
                 FeederMeasurement { key:"ewma".into(), raw_value:Some(0.8), quality:1.0,
                     source:"market:ewma".into(), event_time_ms:499_999, available_at_ms:499_999,
