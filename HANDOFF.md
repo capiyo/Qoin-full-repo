@@ -1325,3 +1325,11 @@ Static-inspect the new independent account hierarchy/tick/window path for type a
 ### Exact next implementation action
 
 Continue static integration of the full account live lifecycle. Verify the independent account hierarchy update is idempotent under duplicate provider events, account window cadence is independent of shared cache/session state, and account outcome queues remain idempotent. Then ensure every account live session/position is durable under owner/broker/account/instrument identity and survives phone disconnect, app close, backend restart and lease fencing. Inspect all remaining state-paced session/decision/cache references and prove they are diagnostic-only. Add same-owner multi-account concurrency, cold-cache, no-global-session, restart, duplicate-event, risk-plan invalidation, idempotency and reconciliation tests. Do not run builds/tests/scripts/CI.
+
+
+## Account outcome queue/maturity retry ordering — 2026-12-30 — UNTESTED
+
+- 830c262f755bf809e9590a1930f7cee81c845783 matures account hierarchy edge outcomes from that account worker's own pending directional samples and current account provider price before persisting the completed-window worker checkpoint.
+- 702da5ce5ac1a1159b5c596c8d97c898cf802b14 queues a new account hierarchy edge outcome inside the account worker decision lifecycle, only when the exact account edge is eligible and its directional sample was staged, before checkpoint persistence.
+- 9643185102f42676d9d8a9239b99255c3ad7a558 removes the duplicate post-persistence account outcome queue.
+- This ordering keeps account hierarchy outcome labels independent of the global edge and makes a failed queue write fail the account decision checkpoint closed. No tests or CI were run.
