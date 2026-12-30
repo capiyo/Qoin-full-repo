@@ -2674,6 +2674,9 @@ pub(crate) async fn dispatch_state_paced_order(
     if let Some(object) = audit_payload.as_object_mut() {
         object.insert("account_mechanics_decision_id".into(),
             serde_json::json!(submission.account_mechanics_decision_id));
+        if account_risk_plan.is_some() {
+            object.insert("account_risk_plan_id".into(), serde_json::json!(submission.account_mechanics_decision_id));
+        }
         if let Some(edge) = adaptive_edge_link.as_ref() {
             object.insert("account_edge_id".into(), serde_json::json!(edge.edge_id));
             object.insert("account_edge_generation".into(), serde_json::json!(edge.generation));
