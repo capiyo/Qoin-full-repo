@@ -4819,7 +4819,7 @@ pub(crate) async fn submit_live_order_for_owner(
     owner_uid: String,
     submission: BrokerOrderSubmission,
 ) -> impl IntoResponse {
-    if !submission.order.reduce_only && !live_execution_release_approved() {
+    if crate::live_execution::requires_live_entry_session(submission.order.reduce_only) && !live_execution_release_approved() {
         return (StatusCode::LOCKED, Json(serde_json::json!({
             "error":"live execution release approval is not enabled; no order was submitted",
             "dispatch_started":false
@@ -4828,7 +4828,7 @@ pub(crate) async fn submit_live_order_for_owner(
     if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
         return (status, Json(serde_json::json!({"error":"user account is unavailable; order rejected","dispatch_started":false})));
     }
-    if !submission.order.reduce_only {
+    if crate::live_execution::requires_live_entry_session(submission.order.reduce_only) {
         match crate::payments::live_wallet_eligibility(&s, &owner_uid).await {
             Ok((true, _, _)) => {}
             Ok((false, balance_kes, Some(minimum_kes))) => {
