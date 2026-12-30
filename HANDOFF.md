@@ -1343,3 +1343,11 @@ Continue static integration of the full account live lifecycle. Verify the indep
 - 755b9409b81b879c0353e7a93f8affb1c038c3b9 updates adaptive-edge schema fixtures for strict schema-bound execution links.
 - d8088c11d9aa916efddd2078bd6d1c313689af52 types account-specific authority metadata; 559fb576046cdc9c9fdc9e22cde4e2133ad19e65 scopes direct account decision lookup by venue when supplied.
 - No builds/tests/compilers/formatters/scripts/CI were run. All changes remain UNTESTED.
+
+
+## Account decision and outcome persistence recovery — 2026-12-30 — UNTESTED
+
+- 47694ad140b8cfa47b11332f095983f2c3f368c4 reconstructs a missing account_live_mechanics_decisions record from the exact durable account worker checkpoint when a completed-window checkpoint committed but its decision-record write was interrupted.
+- 975a12a2cc2591b1deb1af8aea9c52c6acec2d9d handles BSON serialization failures as explicit service errors during that recovery path.
+- Account edge outcome queueing now occurs inside the account decision helper before the worker checkpoint is committed. Account hierarchy outcome maturity is calculated from the account's own pending directional samples and account provider price before the checkpoint update.
+- No builds/tests/compilers/formatters/scripts/CI were run. Changes are UNTESTED.
