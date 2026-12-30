@@ -6559,7 +6559,9 @@ async fn persist_worker_adaptive_mechanics_decision(
     }
     let worker = state.instrument_workers.snapshot(worker_key).await
         .map_err(|error| format!("worker snapshot unavailable: {error}"))?;
-    let mut relationship_state = match worker.state.adaptive_mechanics {
+    let previous_edge_lifecycle = worker.state.adaptive_mechanics.as_ref()
+        .and_then(|checkpoint| checkpoint.edge_lifecycle.clone());
+    let mut relationship_state = match worker.state.adaptive_mechanics.clone() {
         Some(checkpoint) => {
             checkpoint.validate_for_worker(worker_key)?;
             if checkpoint.schema.schema_fingerprint == schema.schema_fingerprint {
@@ -6587,6 +6589,14 @@ async fn persist_worker_adaptive_mechanics_decision(
     ).map_err(|error| format!("worker Adaptive Mechanics evaluation failed: {error}"))?;
     relationship_state.observe_window(schema, &effective_snapshot)
         .map_err(|error| format!("worker Adaptive Mechanics window update failed: {error}"))?;
+    let edge_lifecycle = crate::edge_lifecycle::advance_edge_with_calibration(
+        previous_edge_lifecycle,
+        &effective_snapshot,
+        &decision,
+        AdaptiveMechanicsConfig::default().minimum_coverage,
+        &relationship_state.temporal_calibration,
+    ).map_err(|error| format!("account Adaptive Mechanics edge lifecycle failed: {error}"))?;
+    let edge_execution_eligible = edge_lifecycle.execution_eligible(snapshot.event_time_cutoff_ms);
     let checkpoint = AdaptiveMechanicsWorkerCheckpoint {
         owner_uid: worker_key.owner.clone(),
         broker_id: worker_key.broker.clone(),
@@ -6596,6 +6606,7 @@ async fn persist_worker_adaptive_mechanics_decision(
         relationship_state,
         last_decision: Some(decision.clone()),
         last_decision_at_ms: Some(snapshot.event_time_cutoff_ms),
+        edge_lifecycle: Some(edge_lifecycle.clone()),
         hierarchy_workflow_id: adaptive_mechanics_workflow_id(worker_key),
     };
     state.instrument_workers.set_adaptive_mechanics_checkpoint(worker_key, checkpoint).await?;
@@ -6610,7 +6621,7 @@ async fn persist_worker_adaptive_mechanics_decision(
         worker_key.account.len(), worker_key.account,
         worker_key.instrument.len(), worker_key.instrument,
         snapshot.event_time_cutoff_ms,
-    );
+    ) + "|window";
     let account_decisions = state.database.collection::<Document>("account_live_mechanics_decisions");
     let decision_document = doc! {
         "_id": &decision_record_id,
@@ -6622,6 +6633,10 @@ async fn persist_worker_adaptive_mechanics_decision(
         "event_time_ms": tick.event_time_ms,
         "schema_fingerprint": &schema.schema_fingerprint,
         "hierarchy_workflow_id": adaptive_mechanics_workflow_id(worker_key),
+        "decision_source": "completed_window",
+        "edge_lifecycle": mongodb::bson::to_bson(&edge_lifecycle)
+            .map_err(|error| format!("account edge lifecycle serialization failed: {error}"))?,
+        "edge_execution_eligible": edge_execution_eligible,
         "decision": mongodb::bson::to_bson(&decision)
             .map_err(|error| format!("account Mechanics decision serialization failed: {error}"))?,
         "execution_authorized": false,
@@ -6739,7 +6754,9 @@ async fn persist_worker_adaptive_mechanics_tick_decision(
     }
     let worker = state.instrument_workers.snapshot(worker_key).await
         .map_err(|error| format!("account worker snapshot unavailable: {error}"))?;
-    let mut relationship_state = match worker.state.adaptive_mechanics {
+    let previous_edge_lifecycle = worker.state.adaptive_mechanics.as_ref()
+        .and_then(|checkpoint| checkpoint.edge_lifecycle.clone());
+    let mut relationship_state = match worker.state.adaptive_mechanics.clone() {
         Some(checkpoint) => {
             checkpoint.validate_for_worker(worker_key)?;
             if checkpoint.schema.schema_fingerprint == schema.schema_fingerprint {
@@ -6776,6 +6793,7 @@ async fn persist_worker_adaptive_mechanics_tick_decision(
         relationship_state,
         last_decision: Some(decision.clone()),
         last_decision_at_ms: Some(tick.event_time_ms),
+        edge_lifecycle: previous_edge_lifecycle,
         hierarchy_workflow_id: adaptive_mechanics_workflow_id(worker_key),
     };
     state.instrument_workers.set_adaptive_mechanics_checkpoint(worker_key, checkpoint).await?;
@@ -6787,7 +6805,7 @@ async fn persist_worker_adaptive_mechanics_tick_decision(
         worker_key.account.len(), worker_key.account,
         worker_key.instrument.len(), worker_key.instrument,
         tick.event_time_ms,
-    );
+    ) + "|tick";
     let account_decisions = state.database.collection::<Document>("account_live_mechanics_decisions");
     let decision_document = doc! {
         "_id": &decision_record_id,
@@ -6799,6 +6817,7 @@ async fn persist_worker_adaptive_mechanics_tick_decision(
         "event_time_ms": tick.event_time_ms,
         "schema_fingerprint": &schema.schema_fingerprint,
         "hierarchy_workflow_id": adaptive_mechanics_workflow_id(worker_key),
+        "decision_source": "account_worker_tick",
         "decision": mongodb::bson::to_bson(&decision)
             .map_err(|error| format!("account Mechanics decision serialization failed: {error}"))?,
         "execution_authorized": false,
