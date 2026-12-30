@@ -137,6 +137,53 @@ export type QoinEdgeLifecycleState = {
   dominant_scale: string; conflicting_scales: boolean; scales: QoinEdgeScaleLearner[]; transitions: QoinEdgeLifecycleTransition[];
 };
 
+export type QoinAdaptiveHierarchyRelationship = {
+  source_key: string;
+  target_key: string;
+  source_provenance: string;
+  target_provenance: string;
+  normalization_fingerprint: string;
+  training: { count: number; mean_left?: number; mean_right?: number };
+  validation_samples: number;
+  validation_baseline_sse: number;
+  validation_model_sse: number;
+  signed_influence: number;
+  weight: number;
+  confidence: number;
+  status: "candidate" | "active" | "rejected" | string;
+};
+export type QoinAdaptiveHierarchySnapshot = {
+  event_time_ms: number;
+  feeders: Array<{
+    key: string; mainstream_key: string; status: string;
+    normalized_value: number | null; directional_value: number | null;
+    interconnected_value?: number | null; interconnected_directional_value?: number | null;
+    quality: number; learned_influence: number; source: string;
+    event_time_ms: number; available_at_ms: number;
+  }>;
+  mainstreams: Array<{
+    key: string; normalized_value: number | null; directional_value: number | null;
+    coverage: number; feeder_keys: string[]; direct_source?: string | null;
+    event_time_ms?: number | null; available_at_ms?: number | null;
+  }>;
+  normalized_market_vector: Array<number | null>;
+  market_normalized_value: number | null;
+  market_directional_value: number | null;
+  layer_keys: string[];
+  all_layer_relationships: number[][];
+  feeder_relationship_states: QoinAdaptiveHierarchyRelationship[];
+  mainstream_relationship_states: QoinAdaptiveHierarchyRelationship[];
+};
+export type QoinAdaptiveHierarchy = {
+  schema_fingerprint: string;
+  observations: number;
+  feeder_count: number;
+  mainstream_count: number;
+  layer_keys: string[];
+  normalized_snapshot: QoinAdaptiveHierarchySnapshot;
+  persisted_in_same_account_checkpoint: boolean;
+};
+
 export type QoinVectorDecision = {
   symbol: string;
   venue?: string;
@@ -148,6 +195,8 @@ export type QoinVectorDecision = {
   combined_state?: number[];
   windows_used?: Array<Record<string, unknown>>;
   entry_trace?: { entry_score?: number; learned_score?: number; live_score?: number; learned_weight?: number; live_weight?: number; angular_trigger_radians?: number; angular_trigger_threshold_radians?: number; angular_trigger_passed?: boolean; angular_trigger_source?: string };
+  /** Persisted account-scoped feeder/mainstream network attached to Adaptive Mechanics decisions. */
+  hierarchy?: QoinAdaptiveHierarchy | null;
   /** Market-specific adaptive feature gate attached by the live ingestion engine. */
   market_mechanics?: QoinMarketMechanicsDecision | null;
   temporal?: QoinAdaptiveTemporalEstimate | null;
