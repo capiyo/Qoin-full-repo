@@ -1965,7 +1965,10 @@ fn cross_variable_state_valid(
             || !dependency.linked_validation_mse.is_finite()
             || dependency.linked_validation_mse < 0.0
             || dependency.failed_validation_passes > CROSS_VARIABLE_DEACTIVATION_FAILURES
-            || dependency.last_validation_at_ms.is_some_and(|timestamp| timestamp <= 0)
+            || dependency.last_validation_at_ms.is_some_and(|timestamp| timestamp <= 0
+                || state.last_completed_at_ms.is_some_and(|last| timestamp > last))
+            || dependency.samples.last().is_some_and(|sample|
+                state.last_completed_at_ms.is_none_or(|last| sample.event_time_ms > last))
             || (dependency.active && (dependency.normalized_weight <= 0.0
                 || dependency.signed_influence == 0.0
                 || dependency.improvement_score <= 0.0
@@ -1990,8 +1993,10 @@ fn cross_variable_state_valid(
             .collect::<BTreeSet<_>>();
         let entry = state.variable_registry.iter().find(|entry| entry.key == target.key);
         if entry.is_none_or(|entry| {
-            entry.cross_variable_dependencies.iter().map(String::as_str).collect::<BTreeSet<_>>()
-                != expected_sources
+            let registered = entry.cross_variable_dependencies.iter().map(String::as_str)
+                .collect::<BTreeSet<_>>();
+            registered.len() != entry.cross_variable_dependencies.len()
+                || registered != expected_sources
         }) { return false; }
     }
     true
@@ -2101,9 +2106,9 @@ fn update_cross_variable_dependencies(
                     dependency.validation_samples = (dependency.samples.len()
                         - dependency.samples.len().saturating_mul(3) / 4) as u64;
                     dependency.last_validation_at_ms = Some(event_time_ms);
-                    if linked_mse + 1e-12 < baseline_mse {
+                    if linked_mse + 1e-12 < baseline_mse && slope.abs() > 1e-9 {
                         dependency.active = true;
-                        dependency.signed_influence = slope.signum().clamp(-1.0, 1.0);
+                        dependency.signed_influence = slope.clamp(-1.0, 1.0);
                         dependency.improvement_score =
                             ((baseline_mse - linked_mse) / baseline_mse).clamp(0.0, 1.0);
                         dependency.validation_passes = dependency.validation_passes.saturating_add(1);
