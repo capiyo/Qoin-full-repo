@@ -777,8 +777,8 @@ impl HierarchicalVectorLearner {
                     // Pair interaction is a distinct conditioning feature. It
                     // captures whether source/target co-activation relates to
                     // the realized outcome, not merely their same-bar correlation.
-                    let source_direction = 2.0 * source_value - 1.0;
-                    let target_direction = 2.0 * target_value - 1.0;
+                    let source_direction = 2.0 * *source_value - 1.0;
+                    let target_direction = 2.0 * *target_value - 1.0;
                     let feature = source_direction * (0.5 + 0.5 * target_direction.abs());
                     let held_out = deterministic_relationship_holdout(edge_id, decision_ts_ms);
                     let relationship = self.feeder_relationships.get_mut(&key)
@@ -853,7 +853,7 @@ impl HierarchicalVectorLearner {
                 if source.key == target.key { continue; }
                 let Some(target_value) = mainstream_values.get(&target.key) else { continue; };
                 let key = format!("{}->{}", source.key, target.key);
-                let feature = source_value * (0.5 + 0.5 * target_value.abs());
+                let feature = *source_value * (0.5 + 0.5 * target_value.abs());
                 let held_out = deterministic_relationship_holdout(edge_id, decision_ts_ms);
                 let relationship = self.mainstream_relationships.get_mut(&key)
                     .ok_or_else(|| format!("missing mainstream relationship state: {key}"))?;
@@ -946,10 +946,14 @@ impl HierarchicalVectorLearner {
                     || !relationship.validation_baseline_sse.is_finite() || relationship.validation_baseline_sse < 0.0
                     || !relationship.validation_model_sse.is_finite() || relationship.validation_model_sse < 0.0
                     || !["candidate","active","rejected"].contains(&relationship.status.as_str())
-                    || (relationship.status != "active" && relationship.weight != 0.0)
+                    || (relationship.status == "active" && (
+                        relationship.training.count < 16 || relationship.validation_samples < 8
+                        || relationship.confidence <= 0.0 || relationship.signed_influence.abs() < 0.05
+                        || relationship.validation_model_sse + 1e-9 >= relationship.validation_baseline_sse))
+                    || (relationship.status != "active" && (relationship.weight != 0.0 || relationship.confidence != 0.0))
             })
             || state.mainstream_relationships.values().any(|relationship| {
-                relationship.training.count > state.observations.saturating_add(512)
+                relationship.training.count > 10_000_000
                     || relationship.validation_samples > 1_000_000
                     || (relationship.training.count > 0 && (
                         !relationship.training.mean_left.is_finite() || !relationship.training.mean_right.is_finite()
@@ -958,16 +962,20 @@ impl HierarchicalVectorLearner {
                         || relationship.training.m2_right < -EPSILON))
             })
             || schema.mainstreams.iter().any(|target| {
-                let total = state.mainstream_relationships.values()
+                let active = state.mainstream_relationships.values()
                     .filter(|relationship| relationship.target_key == target.key && relationship.status == "active")
-                    .map(|relationship| relationship.weight).sum::<f64>();
-                total > 0.0 && (total - 1.0).abs() > 1e-6
+                    .collect::<Vec<_>>();
+                let total = active.iter().map(|relationship| relationship.weight).sum::<f64>();
+                (!active.is_empty() && (total - 1.0).abs() > 1e-6)
+                    || (active.is_empty() && total.abs() > 1e-9)
             })
             || schema.mainstreams.iter().any(|mainstream| mainstream.feeders.iter().any(|target| {
-                let total = state.feeder_relationships.values()
+                let active = state.feeder_relationships.values()
                     .filter(|relationship| relationship.target_key == target.key && relationship.status == "active")
-                    .map(|relationship| relationship.weight).sum::<f64>();
-                total > 0.0 && (total - 1.0).abs() > 1e-6
+                    .collect::<Vec<_>>();
+                let total = active.iter().map(|relationship| relationship.weight).sum::<f64>();
+                (!active.is_empty() && (total - 1.0).abs() > 1e-6)
+                    || (active.is_empty() && total.abs() > 1e-9)
             }))
             || state.feeder_relationships.values().any(|relationship| {
                 relationship.source_key == relationship.target_key
@@ -979,7 +987,7 @@ impl HierarchicalVectorLearner {
                     || !schema.mainstreams.iter().any(|mainstream|
                         mainstream.feeders.iter().any(|feeder| feeder.key == relationship.source_key)
                         && mainstream.feeders.iter().any(|feeder| feeder.key == relationship.target_key))
-                    || relationship.training.count > state.observations.saturating_add(512)
+                    || relationship.training.count > 10_000_000
                     || relationship.validation_samples > 1_000_000
                     || !relationship.signed_influence.is_finite() || !(-1.0..=1.0).contains(&relationship.signed_influence)
                     || !relationship.weight.is_finite() || !(0.0..=1.0).contains(&relationship.weight)
@@ -992,7 +1000,11 @@ impl HierarchicalVectorLearner {
                         || !relationship.training.co_moment.is_finite() || !relationship.training.m2_left.is_finite()
                         || !relationship.training.m2_right.is_finite() || relationship.training.m2_left < -EPSILON
                         || relationship.training.m2_right < -EPSILON)
-                    || (relationship.status != "active" && relationship.weight != 0.0)
+                    || (relationship.status == "active" && (
+                        relationship.training.count < 16 || relationship.validation_samples < 8
+                        || relationship.confidence <= 0.0 || relationship.signed_influence.abs() < 0.05
+                        || relationship.validation_model_sse + 1e-9 >= relationship.validation_baseline_sse))
+                    || (relationship.status != "active" && (relationship.weight != 0.0 || relationship.confidence != 0.0))
             })
             || state.pending_outcomes.len() > 512
             || state.pending_outcomes.iter().any(|sample| sample.edge_id.trim().is_empty()
