@@ -4,7 +4,7 @@
 //! the provider event reducer. A missing field stays unavailable; no feeder is
 //! synthesized from a mainstream variable or from a neutral default.
 use crate::{adaptive_vector_hierarchy::{FeederDefinition, FeederMeasurement, FeederStatus, HierarchicalVectorLearner, HierarchicalVectorSchema, Normalization, MainstreamDefinition}, models::{MarketEvent, SymbolState}};
-use mongodb::{bson::{doc, Document}, Collection};
+use mongodb::{bson::{doc, Document}, options::FindOneOptions, Collection};
 
 #[derive(Clone, Copy)]
 struct SourceValue {
@@ -169,10 +169,26 @@ pub(crate) async fn observe_and_persist(
     let measurements = measurements_from_provider_state(schema, event, state)?;
     // One durable learner per workflow/instrument/venue. Schema changes migrate
     // compatible feeder state instead of silently creating a fresh learner.
-    let filter = doc! { "workflow_id": workflow_id, "instrument_id": &schema.instrument_id,
+    let identity_filter = doc! { "workflow_id": workflow_id, "instrument_id": &schema.instrument_id,
         "venue_id": &schema.venue_id };
-    let stored = collection.find_one(filter.clone(), None).await
-        .map_err(|e| format!("hierarchy checkpoint read failed: {e}"))?;
+    let current_schema_filter = doc! { "workflow_id": workflow_id,
+        "instrument_id": &schema.instrument_id, "venue_id": &schema.venue_id,
+        "schema_fingerprint": &schema.fingerprint };
+    let stored = match collection.find_one(current_schema_filter, None).await
+        .map_err(|e| format!("hierarchy current checkpoint read failed: {e}"))? {
+        Some(current) => Some(current),
+        None => collection.find_one(identity_filter.clone(), Some(
+            FindOneOptions::builder().sort(doc! { "updated_at_ms": -1 }).build()
+        )).await.map_err(|e| format!("hierarchy migration checkpoint read failed: {e}"))?,
+    };
+    let write_filter = if let Some(document) = stored.as_ref() {
+        let previous_fingerprint = document.get_str("schema_fingerprint")
+            .map_err(|e| format!("hierarchy stored schema fingerprint missing: {e}"))?;
+        doc! { "workflow_id": workflow_id, "instrument_id": &schema.instrument_id,
+            "venue_id": &schema.venue_id, "schema_fingerprint": previous_fingerprint }
+    } else {
+        identity_filter
+    };
     if let Some(document) = stored.as_ref() {
         if document.get_i64("last_event_ts_ms").ok() == Some(event.ts_ms)
             && document.get_str("last_event_id").ok() == Some(event.event_id.as_str())
@@ -213,13 +229,13 @@ pub(crate) async fn observe_and_persist(
         .map_err(|e| format!("hierarchy schema encode failed: {e}"))?;
     let snapshot_document = mongodb::bson::to_document(&snapshot)
         .map_err(|e| format!("hierarchy snapshot encode failed: {e}"))?;
-    collection.update_one(filter,
+    collection.update_one(write_filter,
         doc! { "$set": { "workflow_id": workflow_id, "instrument_id": &schema.instrument_id,
             "venue_id": &schema.venue_id, "schema_fingerprint": &schema.fingerprint,
             "schema": schema_document, "learner": learner_document,
             "latest_snapshot": snapshot_document, "last_event_ts_ms": event.ts_ms,
             "last_event_id": &event.event_id, "updated_at_ms": chrono::Utc::now().timestamp_millis() } },
-        Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await
+        Some(mongodb::options::UpdateOptions::builder().upsert(stored.is_none()).build())).await
         .map_err(|e| format!("hierarchy checkpoint write failed: {e}"))?;
     serde_json::to_value(snapshot).map_err(|e| format!("hierarchy snapshot serialization failed: {e}"))
 }
