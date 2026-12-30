@@ -2034,6 +2034,30 @@ async fn run_worker(
                         break;
                     }
                 }
+                if let Some(decision) = state.adaptive_mechanics.as_ref()
+                    .and_then(|checkpoint| checkpoint.last_decision.as_ref())
+                {
+                    let checkpoint = state.adaptive_mechanics.as_ref().expect("checkpoint checked above");
+                    let signal = WorkerSignal {
+                        key: key.clone(),
+                        signal_id: format!(
+                            "adaptive-mechanics:{}:{}:{}",
+                            key.instrument,
+                            checkpoint.last_decision_at_ms.unwrap_or_default(),
+                            state.revision,
+                        ),
+                        payload: serde_json::json!({
+                            "adaptive_mechanics_decision": decision,
+                            "workflow_id": adaptive_mechanics_workflow_id(&key),
+                            "schema_fingerprint": checkpoint.schema.schema_fingerprint,
+                            "decision_at_ms": checkpoint.last_decision_at_ms,
+                            "worker_revision": state.revision,
+                            "execution_authorized": false,
+                            "source": "account_scoped_adaptive_mechanics"
+                        }),
+                    };
+                    let _ = signals.send(signal);
+                }
                 let _ = reply.send(Ok(()));
             }
             WorkerCommand::Snapshot(reply) => {
