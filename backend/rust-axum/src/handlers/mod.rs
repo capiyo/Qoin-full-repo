@@ -6615,6 +6615,45 @@ async fn persist_worker_adaptive_mechanics_decision(
     Ok(decision)
 }
 
+fn adaptive_tick_with_hierarchy(
+    schema: &crate::adaptive_mechanics::AdaptiveVariableSchema,
+    tick: &crate::adaptive_mechanics::AdaptiveTickSnapshot,
+    hierarchy: &crate::adaptive_vector_hierarchy::HierarchicalVectorSnapshot,
+) -> Result<crate::adaptive_mechanics::AdaptiveTickSnapshot, String> {
+    if hierarchy.event_time_ms != tick.event_time_ms
+        || hierarchy.instrument_id != schema.instrument_id
+        || hierarchy.venue_id != schema.venue_id
+        || tick.instrument_id != schema.instrument_id
+        || tick.venue_id != schema.venue_id
+        || !hierarchy.mainstreams.iter().map(|item| item.key.as_str())
+            .eq(schema.variables.iter().map(|item| item.key.as_str())) {
+        return Err("workflow hierarchy does not match the exact Mechanics tick identity".into());
+    }
+    let mut effective = tick.clone();
+    effective.variables = hierarchy.mainstreams.iter().map(|mainstream| {
+        let value = mainstream.directional_value.map(|direction| direction.clamp(-1.0, 1.0));
+        let event_time_ms = mainstream.event_time_ms.unwrap_or(hierarchy.event_time_ms);
+        let available_at_ms = mainstream.available_at_ms.unwrap_or(hierarchy.event_time_ms);
+        crate::adaptive_mechanics::AdaptiveVariableObservation {
+            key: mainstream.key.clone(),
+            value,
+            quality: if value.is_some() { mainstream.coverage.clamp(0.0, 1.0) } else { 0.0 },
+            source: mainstream.direct_source.clone()
+                .unwrap_or_else(|| format!("adaptive_hierarchy:{}", mainstream.key)),
+            event_time_ms,
+            available_at_ms,
+        }
+    }).collect();
+    if effective.variables.iter().any(|observation|
+        observation.event_time_ms <= 0 || observation.event_time_ms > tick.event_time_ms
+            || observation.available_at_ms < observation.event_time_ms
+            || observation.available_at_ms > tick.event_time_ms
+            || !observation.quality.is_finite() || !(0.0..=1.0).contains(&observation.quality)) {
+        return Err("workflow hierarchy produced a non-causal Mechanics observation".into());
+    }
+    Ok(effective)
+}
+
 async fn persist_worker_adaptive_mechanics_tick_decision(
     state: &AppState,
     worker_key: &crate::instrument_workers::InstrumentWorkerKey,
