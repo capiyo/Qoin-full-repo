@@ -7288,6 +7288,18 @@ pub(crate) async fn ingest(
                                 &crate::adaptive_mechanics::AdaptiveMechanicsConfig::default(),
                             ) {
                                 Ok(Some(decision)) => {
+                                    let workflow = format!("appheader-poke:{}:{}:{}", owner_uid, event.venue, event.symbol);
+                                    if let Err(error) = crate::provider_feeder_adapter::sync_poke_workflow_outcomes(
+                                        &hierarchy_checkpoints, &workflow, &entry.instrument_id, &entry.venue_id,
+                                        &staged_paper, &event,
+                                    ).await {
+                                        tracing::error!(error=%error, workflow=%workflow,
+                                            "AppHeader Poke hierarchy outcome synchronization failed");
+                                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                            "error":"AppHeader Poke hierarchy outcome synchronization failed",
+                                            "event_persisted":false
+                                        })));
+                                    }
                                     poke_adaptive_decisions.insert(owner_uid.clone(), decision);
                                     if staged_paper.adaptive_checkpoint_due(&event) {
                                         let mut checkpoint = staged_paper.clone();
@@ -7296,7 +7308,20 @@ pub(crate) async fn ingest(
                                     }
                                     poke_staged_sessions.insert(owner_uid.clone(), staged_paper);
                                 }
-                                Ok(None) => {}
+                                Ok(None) => {
+                                    let workflow = format!("appheader-poke:{}:{}:{}", owner_uid, event.venue, event.symbol);
+                                    if let Err(error) = crate::provider_feeder_adapter::sync_poke_workflow_outcomes(
+                                        &hierarchy_checkpoints, &workflow, &entry.instrument_id, &entry.venue_id,
+                                        &staged_paper, &event,
+                                    ).await {
+                                        tracing::error!(error=%error, workflow=%workflow,
+                                            "AppHeader Poke hierarchy outcome replay synchronization failed");
+                                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                            "error":"AppHeader Poke hierarchy outcome replay synchronization failed",
+                                            "event_persisted":false
+                                        })));
+                                    }
+                                }
                                 Err(error) => tracing::warn!(
                                     error=%error, owner_uid=%owner_uid, symbol=%event.symbol,
                                     "Poke-owned adaptive tick rejected; this event remains fail-closed"
@@ -7322,6 +7347,18 @@ pub(crate) async fn ingest(
                                 &crate::adaptive_mechanics::AdaptiveMechanicsConfig::default(),
                             ) {
                                 Ok(Some(decision)) => {
+                                    let workflow = format!("card-poke:{}", session_key);
+                                    if let Err(error) = crate::provider_feeder_adapter::sync_poke_workflow_outcomes(
+                                        &hierarchy_checkpoints, &workflow, &entry.instrument_id, &entry.venue_id,
+                                        &staged_paper, &event,
+                                    ).await {
+                                        tracing::error!(error=%error, workflow=%workflow,
+                                            "instrument-card Poke hierarchy outcome synchronization failed");
+                                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                            "error":"instrument-card Poke hierarchy outcome synchronization failed",
+                                            "event_persisted":false
+                                        })));
+                                    }
                                     card_poke_adaptive_decisions.insert(session_key.clone(), decision);
                                     if staged_paper.adaptive_checkpoint_due(&event) {
                                         let mut checkpoint = staged_paper.clone();
@@ -7330,7 +7367,20 @@ pub(crate) async fn ingest(
                                     }
                                     card_poke_staged_sessions.insert(session_key.clone(), staged_paper);
                                 }
-                                Ok(None) => {}
+                                Ok(None) => {
+                                    let workflow = format!("card-poke:{}", session_key);
+                                    if let Err(error) = crate::provider_feeder_adapter::sync_poke_workflow_outcomes(
+                                        &hierarchy_checkpoints, &workflow, &entry.instrument_id, &entry.venue_id,
+                                        &staged_paper, &event,
+                                    ).await {
+                                        tracing::error!(error=%error, workflow=%workflow,
+                                            "instrument-card Poke hierarchy outcome replay synchronization failed");
+                                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                            "error":"instrument-card Poke hierarchy outcome replay synchronization failed",
+                                            "event_persisted":false
+                                        })));
+                                    }
+                                }
                                 Err(error) => tracing::warn!(
                                     error=%error, session_key=%session_key, symbol=%event.symbol,
                                     "instrument-card Poke adaptive tick rejected; this event remains fail-closed"
@@ -7356,6 +7406,18 @@ pub(crate) async fn ingest(
                                 &crate::adaptive_mechanics::AdaptiveMechanicsConfig::default(),
                             ) {
                                 Ok(Some(decision)) => {
+                                    let workflow = format!("scanner-paper:{}", session_key);
+                                    if let Err(error) = crate::provider_feeder_adapter::sync_poke_workflow_outcomes(
+                                        &hierarchy_checkpoints, &workflow, &entry.instrument_id, &entry.venue_id,
+                                        &staged_paper, &event,
+                                    ).await {
+                                        tracing::error!(error=%error, workflow=%workflow,
+                                            "scanner paper hierarchy outcome synchronization failed");
+                                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                            "error":"scanner paper hierarchy outcome synchronization failed",
+                                            "event_persisted":false
+                                        })));
+                                    }
                                     scanner_poke_adaptive_decisions.insert(session_key.clone(), decision);
                                     if staged_paper.adaptive_checkpoint_due(&event) {
                                         let mut checkpoint = staged_paper.clone();
@@ -7364,7 +7426,20 @@ pub(crate) async fn ingest(
                                     }
                                     scanner_poke_staged_sessions.insert(session_key.clone(), staged_paper);
                                 }
-                                Ok(None) => {}
+                                Ok(None) => {
+                                    let workflow = format!("scanner-paper:{}", session_key);
+                                    if let Err(error) = crate::provider_feeder_adapter::sync_poke_workflow_outcomes(
+                                        &hierarchy_checkpoints, &workflow, &entry.instrument_id, &entry.venue_id,
+                                        &staged_paper, &event,
+                                    ).await {
+                                        tracing::error!(error=%error, workflow=%workflow,
+                                            "scanner paper hierarchy outcome replay synchronization failed");
+                                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                            "error":"scanner paper hierarchy outcome replay synchronization failed",
+                                            "event_persisted":false
+                                        })));
+                                    }
+                                }
                                 Err(error) => tracing::warn!(
                                     error=%error, session_key=%session_key, symbol=%event.symbol,
                                     "scanner paper adaptive tick rejected; this event remains fail-closed"
