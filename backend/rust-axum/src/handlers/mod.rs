@@ -7226,7 +7226,9 @@ pub(crate) async fn ingest(
                         >(hierarchy_value.clone()) {
                             Ok(value) if value.event_time_ms == tick.event_time_ms
                                 && value.instrument_id == tick.instrument_id
-                                && value.venue_id == tick.venue_id => value,
+                                && value.venue_id == tick.venue_id
+                                && value.mainstreams.iter().map(|item| item.key.as_str())
+                                    .eq(entry.schema.variables.iter().map(|item| item.key.as_str())) => value,
                             Ok(_) => {
                                 tracing::error!(symbol=%event.symbol,
                                     "provider hierarchy snapshot identity mismatch for Poke tick");
@@ -7647,7 +7649,9 @@ pub(crate) async fn ingest(
                                             let hierarchy_snapshot = match hierarchy_value {
                                                 Ok(value) if value.instrument_id == definition.instrument_id
                                                     && value.venue_id == definition.venue_id
-                                                    && value.event_time_ms == event.ts_ms => value,
+                                                    && value.event_time_ms == event.ts_ms
+                                                    && value.mainstreams.iter().map(|item| item.key.as_str())
+                                                        .eq(schema.variables.iter().map(|item| item.key.as_str())) => value,
                                                 Ok(_) => {
                                                     tracing::error!(instrument_id=%definition.instrument_id,
                                                         "provider hierarchy snapshot identity mismatch");
