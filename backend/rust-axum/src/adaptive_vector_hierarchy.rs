@@ -757,14 +757,24 @@ impl HierarchicalVectorLearner {
         feeder_values: BTreeMap<String, f64>, mainstream_values: BTreeMap<String, f64>) -> Result<(), String> {
         if edge_id.trim().is_empty() || decision_ts_ms <= 0
             || (feeder_values.is_empty() && mainstream_values.is_empty())
-            || self.pending_outcomes.len() >= 512
             || feeder_values.iter().any(|(key, value)| !self.feeder_keys.contains(key)
                 || !value.is_finite() || !(0.0..=1.0).contains(value))
             || mainstream_values.iter().any(|(key, value)| !self.mainstream_keys.contains(key)
-                || !value.is_finite() || !(-1.0..=1.0).contains(value))
-            || self.pending_outcomes.iter().any(|sample|
-                sample.edge_id == edge_id && sample.decision_ts_ms == decision_ts_ms) {
-            return Err("invalid or duplicate pending hierarchical outcome".into());
+                || !value.is_finite() || !(-1.0..=1.0).contains(value)) {
+            return Err("invalid pending hierarchical outcome".into());
+        }
+        if let Some(existing) = self.pending_outcomes.iter().find(|sample|
+            sample.edge_id == edge_id && sample.decision_ts_ms == decision_ts_ms) {
+            if existing.feeder_values != feeder_values
+                || (!existing.mainstream_values.is_empty() && existing.mainstream_values != mainstream_values) {
+                return Err("duplicate pending outcome has conflicting hierarchical features".into());
+            }
+            // Older feeder-only pending samples remain idempotent across the
+            // mainstream-network schema addition; never rewrite their features.
+            return Ok(());
+        }
+        if self.pending_outcomes.len() >= 512 {
+            return Err("pending hierarchical outcome capacity exceeded".into());
         }
         self.pending_outcomes.push(PendingFeederOutcome { edge_id: edge_id.to_owned(),
             decision_ts_ms, feeder_values, mainstream_values });
