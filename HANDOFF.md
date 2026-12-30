@@ -1249,3 +1249,14 @@ Complete the durable account risk plan and full session/position ownership. Ensu
 ### Exact next implementation action
 
 Finish account risk planning and durable account execution lifecycle. Scanner currently refuses opening orders without an account-local protective stop; create a persisted risk plan from exact account equity/balance, fresh quote, instrument contract, account policy and account-local temporal calibration, then revalidate it at dispatch. Trace and update the order ledger/reconciliation path so every attempt and fill is keyed by owner/broker/account/instrument and account decision ID, including unique indexes and retry races. Then ensure Live session start/resume/stop, scanner worker leases, Poke workflows and app disconnect recovery use only durable full-key account sessions; shared state-paced sessions, decisions and adaptive caches must remain diagnostic-only. Add same-owner same-instrument multi-account concurrency, restart, lease-loss, idempotency, risk and reconciliation regression tests. Do not run builds/tests/scripts/CI.
+
+
+## Shared decision authority flags normalized to diagnostic-only — 2026-12-30 — UNTESTED
+
+- `cf6b2556c0e817742c78878c872ba8a9071c4348` marks the shared state-paced live payload and no-decision fallback as non-authoritative diagnostic data and updates the existing regression assertions accordingly.
+- `2bdca3dd7f0c2ee422bd6cc439beb71770f865cf` marks the health endpoint's state-paced model as diagnostic-only.
+- No builds/tests/compilers/formatters/scripts/CI were run. These changes are UNTESTED.
+
+### Exact next implementation action
+
+Finish account-owned risk plan, and verify all live API consumers now pass the account decision record ID rather than the shared diagnostic ID. Ensure every order and execution attempt preserves owner/broker/account/instrument and account edge identity, including reconciliation and audit. Then implement/verify durable full-key account live session state and recovery after phone disconnect, with scanner lease fencing and no shared state-paced position/session authority. Keep provider observations immutable and generic state-paced data diagnostic-only. Add multi-account same-instrument and restart/replay tests. Do not run builds/tests/scripts/CI.
