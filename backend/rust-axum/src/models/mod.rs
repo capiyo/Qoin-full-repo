@@ -209,6 +209,19 @@ pub(crate) struct BrokerOrderSubmission {
     pub(crate) scanner_lease_owner: Option<String>,
     #[serde(skip)]
     pub(crate) scanner_lease_generation: Option<i64>,
+    /// Internal account session proof, populated only after backend resolution.
+    #[serde(default, skip_deserializing)]
+    pub(crate) live_session_generation: Option<i64>,
+    #[serde(default, skip_deserializing)]
+    pub(crate) worker_lease_owner: Option<String>,
+    #[serde(default, skip_deserializing)]
+    pub(crate) worker_fencing_generation: Option<i64>,
+    #[serde(default, skip_deserializing)]
+    pub(crate) account_edge_schema_fingerprint: Option<String>,
+    #[serde(default, skip_deserializing)]
+    pub(crate) account_edge_id: Option<String>,
+    #[serde(default, skip_deserializing)]
+    pub(crate) account_edge_generation: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
