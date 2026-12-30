@@ -1151,7 +1151,7 @@ async fn persist_worker_state(
     fencing_generation: i64,
     lease_duration_ms: i64,
 ) -> Result<(), String> {
-    if state.schema_version != 5 {
+    if state.schema_version != 6 {
         return Err("unsupported worker checkpoint schema".to_owned());
     }
     // The actor may have passed its command-boundary check just before a
