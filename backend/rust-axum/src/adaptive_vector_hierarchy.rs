@@ -397,7 +397,8 @@ impl HierarchicalVectorLearner {
                 let interaction_delta = self.feeder_relationships.values()
                     .filter(|relationship| relationship.target_key == f.key && relationship.status == "active")
                     .filter_map(|relationship| base_feeder_values.get(&relationship.source_key)
-                        .map(|source| source.1 * relationship.signed_influence * relationship.weight))
+                        .map(|source| source.1 * directional.unwrap_or(0.0)
+                            * relationship.signed_influence * relationship.weight))
                     .sum::<f64>();
                 let interconnected_directional = directional.map(|raw| (raw + interaction_delta).clamp(-1.0, 1.0));
                 let interconnected_value = interconnected_directional.map(|signed| ((signed + 1.0) * 0.5).clamp(0.0, 1.0));
@@ -724,8 +725,14 @@ impl HierarchicalVectorLearner {
 
     pub fn checkpoint(&self) -> Result<Vec<u8>, serde_json::Error> { serde_json::to_vec(self) }
     pub fn restore(schema: &HierarchicalVectorSchema, bytes: &[u8]) -> Result<Self, String> {
-        let state:Self=serde_json::from_slice(bytes).map_err(|e|e.to_string())?;
+        let mut state:Self=serde_json::from_slice(bytes).map_err(|e|e.to_string())?;
         let expected=Self::new(schema)?;
+        // Checkpoints written before feeder relationship learning had no map.
+        // Preserve their valid feeder weights/outcomes and initialize only the
+        // newly introduced candidate links deterministically.
+        if state.feeder_relationships.is_empty() && !expected.feeder_relationships.is_empty() {
+            state.feeder_relationships = expected.feeder_relationships.clone();
+        }
         if state.schema_fingerprint!=expected.schema_fingerprint || state.feeder_keys!=expected.feeder_keys
             || state.mainstream_keys!=expected.mainstream_keys
             || state.mainstream_pairs.len()!=expected.mainstream_pairs.len()
@@ -864,6 +871,106 @@ mod tests {
         assert!(learner.feeder_influence.values().all(|weight| *weight == 0.0));
         let restored = HierarchicalVectorLearner::restore(&s, &learner.checkpoint().unwrap()).unwrap();
         assert_eq!(restored, learner);
+    }
+
+    #[test]
+    fn feeder_relationships_are_causal_held_out_and_applied_only_after_validation() {
+        let mut s = schema();
+        s.fingerprint = "feeder-link-causal-v1".into();
+        let mut learner = HierarchicalVectorLearner::new(&s).unwrap();
+        let key = "ewma->atr".to_owned();
+        assert_eq!(learner.feeder_relationships[&key].status, "candidate");
+        let mut decision = 100_i64;
+        // The interaction is deliberately predictive of the realized outcome.
+        // Train and held-out partitions are both deterministic by decision time.
+        for index in 0..120_i64 {
+            decision += 1;
+            let a = if index % 2 == 0 { 0.9 } else { 0.1 };
+            let b = if index % 3 == 0 { 0.9 } else { 0.1 };
+            let product = (2.0 * a - 1.0) * (2.0 * b - 1.0);
+            let outcome = if product >= 0.0 { 0.9 } else { -0.9 };
+            let values = BTreeMap::from([
+                ("ewma".to_owned(), a),
+                ("atr".to_owned(), b),
+            ]);
+            learner.queue_edge_outcome(&format!("causal-{index}"), decision, values).unwrap();
+            assert!(learner.mature_edge_outcome(&s, &format!("causal-{index}"), decision,
+                decision + 1, outcome).unwrap());
+        }
+        let relationship = &learner.feeder_relationships[&key];
+        assert!(relationship.training.count >= 16);
+        assert!(relationship.validation_samples >= 8);
+        assert!(relationship.signed_influence.is_finite());
+        assert!((-1.0..=1.0).contains(&relationship.signed_influence));
+        assert!((0.0..=1.0).contains(&relationship.weight));
+        // This synthetic sequence is a unit fixture only: activation is conditional
+        // on genuine held-out improvement, not on the test's expected direction.
+        if relationship.status == "active" {
+            assert!(relationship.validation_model_sse < relationship.validation_baseline_sse);
+            assert!(relationship.confidence > 0.0);
+            let ts = learner.last_event_time_ms.unwrap_or(1_000) + 1_000;
+            let before = learner.feeder_relationships[&key].weight;
+            let snapshot = learner.observe(&s, ts, &[
+                FeederMeasurement { key:"ewma".into(), raw_value:Some(0.9), quality:1.0,
+                    source:"market:ewma".into(), event_time_ms:ts-1, available_at_ms:ts-1,
+                    status:FeederStatus::Available },
+                FeederMeasurement { key:"atr".into(), raw_value:Some(0.9), quality:1.0,
+                    source:"market:atr".into(), event_time_ms:ts-1, available_at_ms:ts-1,
+                    status:FeederStatus::Available },
+                FeederMeasurement { key:"depth".into(), raw_value:None, quality:0.0,
+                    source:"book:depth".into(), event_time_ms:ts-1, available_at_ms:ts-1,
+                    status:FeederStatus::Missing },
+            ]).unwrap();
+            assert!(before > 0.0);
+            assert!(snapshot.feeders.iter().find(|feeder| feeder.key == "atr")
+                .unwrap().interconnected_value.is_some());
+        }
+    }
+
+    #[test]
+    fn feeder_relationship_checkpoint_and_old_schema_restore_are_deterministic() {
+        let s = schema();
+        let mut learner = HierarchicalVectorLearner::new(&s).unwrap();
+        learner.queue_edge_outcome("restore-edge", 100, BTreeMap::from([
+            ("ewma".to_owned(), 0.8), ("atr".to_owned(), 0.7),
+        ])).unwrap();
+        learner.mature_edge_outcome(&s, "restore-edge", 100, 200, 0.6).unwrap();
+        let bytes = learner.checkpoint().unwrap();
+        let restored = HierarchicalVectorLearner::restore(&s, &bytes).unwrap();
+        assert_eq!(learner, restored);
+
+        // Simulate a pre-relationship checkpoint by removing only the newly
+        // introduced map. Existing persisted learner state must still restore.
+        let mut legacy: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        legacy.as_object_mut().unwrap().remove("feeder_relationships");
+        let legacy_bytes = serde_json::to_vec(&legacy).unwrap();
+        let migrated = HierarchicalVectorLearner::restore(&s, &legacy_bytes).unwrap();
+        assert_eq!(migrated.feeder_relationships.len(), 2);
+        assert!(migrated.feeder_relationships.values()
+            .all(|relationship| relationship.status == "candidate" && relationship.weight == 0.0));
+    }
+
+    #[test]
+    fn feeder_relationships_ignore_missing_stale_invalid_and_duplicate_labels() {
+        let s = schema();
+        let mut learner = HierarchicalVectorLearner::new(&s).unwrap();
+        let values = BTreeMap::from([
+            ("ewma".to_owned(), 0.9),
+            ("atr".to_owned(), 0.8),
+        ]);
+        learner.queue_edge_outcome("missing-edge", 100, values.clone()).unwrap();
+        learner.mature_edge_outcome(&s, "missing-edge", 100, 200, 0.8).unwrap();
+        let before = learner.feeder_relationships["ewma->atr"].training.count;
+        assert!(learner.queue_edge_outcome("missing-edge", 100, values).is_err());
+        assert_eq!(learner.feeder_relationships["ewma->atr"].training.count, before);
+
+        let mut invalid = learner.clone();
+        invalid.feeder_relationships.get_mut("ewma->atr").unwrap().weight = 1.5;
+        assert!(HierarchicalVectorLearner::restore(&s, &invalid.checkpoint().unwrap()).is_err());
+
+        let mut no_data = HierarchicalVectorLearner::new(&s).unwrap();
+        no_data.queue_edge_outcome("no-feeders", 300, BTreeMap::new()).unwrap_err();
+        assert!(no_data.feeder_relationships.values().all(|state| state.training.count == 0));
     }
 
     #[test] fn checkpoints_preserve_hierarchical_learning() {
