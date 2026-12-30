@@ -694,6 +694,8 @@ impl AdaptiveRelationshipState {
         {
             return Err("provider feeder snapshot identity is invalid".into());
         }
+        let expected_feeder_count = self.variable_registry.iter()
+            .map(|variable| variable.feeders.len()).sum::<usize>();
         let mut seen = BTreeSet::new();
         for feeder in snapshot.feeders.iter()
             .filter(|feeder| !feeder.source.starts_with("unavailable:")) {
@@ -732,6 +734,9 @@ impl AdaptiveRelationshipState {
                 entry.learning_observations = entry.learning_observations.saturating_add(1);
                 entry.last_observed_at_ms = Some(snapshot.event_time_ms);
             }
+        }
+        if seen.len() != expected_feeder_count {
+            return Err("provider feeder snapshot does not contain the complete registered feeder inventory".into());
         }
         Ok(())
     }
