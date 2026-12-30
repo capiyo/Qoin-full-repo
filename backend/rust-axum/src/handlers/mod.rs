@@ -6640,10 +6640,27 @@ async fn persist_worker_adaptive_mechanics_tick_decision(
     relationship_state.register_provider_feeders(schema, hierarchy_schema)?;
     relationship_state.sync_provider_feeder_snapshot_weights(schema, hierarchy_schema, hierarchy_snapshot)?;
     relationship_state.observe_provider_feeder_snapshot(schema, hierarchy_schema, hierarchy_snapshot)?;
+    let mut effective_tick = tick.clone();
+    for mainstream in &hierarchy_snapshot.mainstreams {
+        // The account worker's tick decision consumes the same connected
+        // mainstream coordinates as the completed-window Mechanics path.
+        // Direct-only variables are included; unavailable values remain None.
+        if let Some(observation) = effective_tick.variables.iter_mut()
+            .find(|observation| observation.key == mainstream.key) {
+            observation.value = mainstream.directional_value
+                .map(|direction| direction.clamp(-1.0, 1.0));
+            observation.quality = if observation.value.is_some() {
+                mainstream.coverage.clamp(0.0, 1.0)
+            } else { 0.0 };
+            observation.source = format!("adaptive_hierarchy:{}", mainstream.key);
+            observation.event_time_ms = mainstream.event_time_ms.unwrap_or(tick.event_time_ms);
+            observation.available_at_ms = mainstream.available_at_ms.unwrap_or(tick.event_time_ms);
+        }
+    }
     let decision = evaluate_adaptive_tick_snapshot(
-        schema, &relationship_state, tick, &AdaptiveMechanicsConfig::default(),
+        schema, &relationship_state, &effective_tick, &AdaptiveMechanicsConfig::default(),
     ).map_err(|error| format!("account Adaptive Mechanics tick evaluation failed: {error}"))?;
-    relationship_state.observe_tick(schema, tick)
+    relationship_state.observe_tick(schema, &effective_tick)
         .map_err(|error| format!("account Adaptive Mechanics tick observation failed: {error}"))?;
     let checkpoint = AdaptiveMechanicsWorkerCheckpoint {
         owner_uid: worker_key.owner.clone(),
