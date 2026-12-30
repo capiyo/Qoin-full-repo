@@ -3390,6 +3390,33 @@ fn live_timing_exit_idempotency_key(
     format!("qoin-timing-exit-{}", &digest_hex[..40])
 }
 
+fn live_timing_exit_instruction_matches_association(
+    instruction: &Document,
+    association: &Document,
+    association_generation: i64,
+) -> bool {
+    instruction.get_str("owner_uid").ok() == association.get_str("owner_uid").ok()
+        && instruction.get_str("broker_id").ok() == association.get_str("broker_id").ok()
+        && instruction.get_str("account_id").ok() == association.get_str("account_id").ok()
+        && instruction.get_str("provider_position_id").ok() == association.get_str("provider_position_id").ok()
+        && instruction.get_str("instrument_id").ok() == association.get_str("instrument_id").ok()
+        && instruction.get_str("opening_edge_id").ok() == association.get_str("opening_edge_id").ok()
+        && instruction.get_str("account_mechanics_decision_id").unwrap_or_default()
+            == association.get_str("account_mechanics_decision_id").unwrap_or_default()
+        && instruction.get_str("account_risk_plan_id").unwrap_or_default()
+            == association.get_str("account_risk_plan_id").unwrap_or_default()
+        && instruction.get_str("schema_fingerprint").unwrap_or_default()
+            == association.get_str("schema_fingerprint").unwrap_or_default()
+        && instruction.get_i64("edge_generation").unwrap_or_default()
+            == association.get_i64("edge_generation").unwrap_or_default()
+        && instruction.get_i64("session_generation").unwrap_or_default()
+            == association.get_i64("session_generation").unwrap_or_default()
+        && instruction.get_i64("worker_fencing_generation").unwrap_or_default()
+            == association.get_i64("worker_fencing_generation").unwrap_or_default()
+        && instruction.get_i64("association_fencing_generation").unwrap_or_default()
+            == association_generation
+}
+
 /// Poll broker-confirmed opening-edge associations and dispatch a durable,
 /// idempotent reduce-only close when the owning instrument worker requires
 /// timing risk reduction. Accepted closes remain unconfirmed until provider
@@ -3745,20 +3772,9 @@ pub(crate) async fn process_live_timing_exit_associations(
         let instruction = instructions.find_one(instruction_filter.clone(), None).await
             .map_err(|error| format!("Live timing exit instruction read-after-write failed: {error}"))?;
         let Some(instruction) = instruction else { continue; };
-        let association_identity_matches = instruction.get_str("account_mechanics_decision_id").unwrap_or_default()
-                == association.get_str("account_mechanics_decision_id").unwrap_or_default()
-            && instruction.get_str("account_risk_plan_id").unwrap_or_default()
-                == association.get_str("account_risk_plan_id").unwrap_or_default()
-            && instruction.get_str("schema_fingerprint").unwrap_or_default()
-                == association.get_str("schema_fingerprint").unwrap_or_default()
-            && instruction.get_i64("edge_generation").unwrap_or_default()
-                == association.get_i64("edge_generation").unwrap_or_default()
-            && instruction.get_i64("session_generation").unwrap_or_default()
-                == association.get_i64("session_generation").unwrap_or_default()
-            && instruction.get_i64("worker_fencing_generation").unwrap_or_default()
-                == association.get_i64("worker_fencing_generation").unwrap_or_default()
-            && instruction.get_i64("association_fencing_generation").unwrap_or_default()
-                == association_generation;
+        let association_identity_matches = live_timing_exit_instruction_matches_association(
+            &instruction, &association, association_generation,
+        );
         if !association_identity_matches {
             instructions.update_one(
                 instruction_filter,
@@ -15567,6 +15583,36 @@ mod confirmed_live_timing_association_tests {
             live_timing_exit_idempotency_key("owner", "broker", "account", "position", "edge", 0),
             live_timing_exit_idempotency_key("owner", "broker", "account", "position", "edge", 0),
         );
+    }
+
+    #[test]
+    fn timing_exit_instruction_cannot_cross_same_instrument_account_associations() {
+        let association = doc! {
+            "owner_uid":"owner-1","broker_id":"exness","account_id":"account-a",
+            "provider_position_id":"position-1","instrument_id":"EURUSD",
+            "opening_edge_id":"edge-a","account_mechanics_decision_id":"decision-a",
+            "account_risk_plan_id":"decision-a","schema_fingerprint":"schema-a",
+            "edge_generation":4_i64,"session_generation":7_i64,
+            "worker_fencing_generation":11_i64,"association_fencing_generation":3_i64
+        };
+        let instruction = doc! {
+            "owner_uid":"owner-1","broker_id":"exness","account_id":"account-a",
+            "provider_position_id":"position-1","instrument_id":"EURUSD",
+            "opening_edge_id":"edge-a","account_mechanics_decision_id":"decision-a",
+            "account_risk_plan_id":"decision-a","schema_fingerprint":"schema-a",
+            "edge_generation":4_i64,"session_generation":7_i64,
+            "worker_fencing_generation":11_i64,"association_fencing_generation":3_i64
+        };
+        assert!(live_timing_exit_instruction_matches_association(&instruction, &association, 3));
+        let mut other_account = association.clone();
+        other_account.insert("account_id", "account-b");
+        assert!(!live_timing_exit_instruction_matches_association(&instruction, &other_account, 3));
+        let mut other_decision = association.clone();
+        other_decision.insert("account_mechanics_decision_id", "decision-b");
+        assert!(!live_timing_exit_instruction_matches_association(&instruction, &other_decision, 3));
+        let mut stale_generation = association.clone();
+        stale_generation.insert("association_fencing_generation", 4_i64);
+        assert!(!live_timing_exit_instruction_matches_association(&instruction, &stale_generation, 3));
     }
 
     #[test]
