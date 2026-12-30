@@ -1428,6 +1428,11 @@ impl AdaptiveRelationshipState {
             || self.co_moment.len() != old_n * old_n
             || self.pair_counts.len() != old_n * old_n
             || self.recent_relationships.len() > MAX_RECENT_RELATIONSHIP_SNAPSHOTS
+            || self.last_completed_values.len() != old_n
+            || self.last_completed_values.iter().flatten()
+                .any(|value| !value.is_finite() || !(-1.0..=1.0).contains(value))
+            || self.last_completed_at_ms.is_some_and(|timestamp| timestamp <= 0)
+            || self.cross_variable_dependencies.len() > MAX_CROSS_VARIABLE_DEPENDENCIES
             || self.pending_directional_outcomes.len() > 512
             || self.pair_means_left.iter().chain(&self.pair_means_right)
                 .chain(&self.co_moment).any(|value| !value.is_finite())
@@ -1547,6 +1552,35 @@ impl AdaptiveRelationshipState {
                 }
             }
         }
+        migrated.last_completed_at_ms = self.last_completed_at_ms;
+        migrated.last_completed_values = new_to_old.iter().map(|old_index| {
+            old_index.and_then(|index| self.last_completed_values.get(index).copied().flatten())
+        }).collect();
+        migrated.cross_variable_dependencies = self.cross_variable_dependencies.iter()
+            .filter(|dependency| {
+                new_to_old.iter().enumerate().any(|(index, old_index)|
+                    old_index.is_some() && schema.variables[index].key == dependency.source_key)
+                    && new_to_old.iter().enumerate().any(|(index, old_index)|
+                        old_index.is_some() && schema.variables[index].key == dependency.target_key)
+            })
+            .cloned().collect();
+        for target in &schema.variables {
+            let total = migrated.cross_variable_dependencies.iter()
+                .filter(|dependency| dependency.target_key == target.key && dependency.active)
+                .map(|dependency| dependency.improvement_score).sum::<f64>();
+            for dependency in migrated.cross_variable_dependencies.iter_mut()
+                .filter(|dependency| dependency.target_key == target.key) {
+                dependency.normalized_weight = if dependency.active && total > 0.0 {
+                    dependency.improvement_score / total
+                } else { 0.0 };
+            }
+        }
+        for entry in &mut migrated.variable_registry {
+            entry.cross_variable_dependencies = migrated.cross_variable_dependencies.iter()
+                .filter(|dependency| dependency.target_key == entry.key && dependency.active)
+                .map(|dependency| dependency.source_key.clone()).collect();
+            entry.cross_variable_dependencies.sort();
+        }
         migrated.recent_relationships = self.recent_relationships.iter().map(|recent| {
             let mut projected = RecentRelationshipSnapshot {
                 event_time_cutoff_ms: recent.event_time_cutoff_ms,
@@ -1627,6 +1661,8 @@ impl AdaptiveRelationshipState {
             }
             migrated.observations = state.observations;
             migrated.variable_registry_version = ADAPTIVE_VARIABLE_REGISTRY_VERSION;
+            migrated.last_completed_values = vec![None; n];
+            migrated.last_completed_at_ms = None;
             migrated.directional_weights = state.directional_weights.clone();
             migrated.directional_weight_observations = state.directional_weight_observations.clone();
             migrated.directional_outcomes_matured = state.directional_outcomes_matured;
@@ -1684,6 +1720,7 @@ impl AdaptiveRelationshipState {
                     && *timely <= calibration.scale_completed_outcomes.get(name).copied().unwrap_or(0)
             });
         if state.variable_registry_version != ADAPTIVE_VARIABLE_REGISTRY_VERSION
+            || !cross_variable_state_valid(&state, schema)
             || state.instrument_id != schema.instrument_id
             || state.venue_id != schema.venue_id
             || state.schema_fingerprint != schema.schema_fingerprint
