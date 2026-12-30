@@ -7106,9 +7106,20 @@ pub(crate) async fn ingest(
             // SymbolState used by the live decision path. Every execution workflow
             // receives a distinct durable checkpoint and cannot borrow another
             // workflow's learner or outcome history.
-            let hierarchy_schema = crate::provider_feeder_adapter::schema_for_instrument(
-                &entry.instrument_id, &entry.venue_id, &format!("{:?}", entry.profile).to_ascii_lowercase(),
+            let adaptive_hierarchy_base = crate::state_paced_backtest::adaptive_schema_for_profile(
+                entry.profile.clone(), &entry.instrument_id, &entry.venue_id, &event.symbol,
             );
+            let hierarchy_schema = match adaptive_hierarchy_base {
+                Ok(schema) => crate::provider_feeder_adapter::schema_for_adaptive_variables(&schema),
+                Err(error) => {
+                    tracing::error!(error=%error, instrument_id=%entry.instrument_id,
+                        "provider hierarchy schema discovery failed");
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"provider hierarchy schema discovery failed",
+                        "event_persisted":false,"decision_generated":false
+                    })));
+                }
+            };
             let hierarchy_checkpoints = s.database.collection::<Document>("adaptive_vector_hierarchy_checkpoints");
             let live_hierarchy_key = format!("live:{}:{}", event.venue, event.symbol);
             match crate::provider_feeder_adapter::observe_and_persist(
