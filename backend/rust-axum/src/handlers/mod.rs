@@ -7741,6 +7741,17 @@ pub(crate) async fn ingest(
                         let edge_lifecycle = checkpoint.edge_lifecycle.clone();
                         let edge_execution_eligible = edge_lifecycle.as_ref().is_some_and(|edge|
                             edge.execution_eligible(account_snapshot.event_time_cutoff_ms));
+                        let decision_bson = match mongodb::bson::to_bson(&decision) {
+                            Ok(value) => value,
+                            Err(error) => {
+                                tracing::error!(workflow=%workflow, %error,
+                                    "account Mechanics decision recovery serialization failed");
+                                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                    "error":"account Mechanics decision recovery serialization failed",
+                                    "event_persisted":false,"decision_generated":false
+                                })));
+                            }
+                        };
                         let decision_document = doc! {
                             "_id": &decision_record_id,
                             "owner_uid": &worker_key.owner,
@@ -7755,8 +7766,7 @@ pub(crate) async fn ingest(
                             "edge_lifecycle": mongodb::bson::to_bson(&edge_lifecycle)
                                 .unwrap_or(mongodb::bson::Bson::Null),
                             "edge_execution_eligible": edge_execution_eligible,
-                            "decision": mongodb::bson::to_bson(&decision)
-                                .map_err(|error| format!("account Mechanics decision recovery serialization failed: {error}"))?,
+                            "decision": decision_bson,
                             "execution_authorized": false,
                             "orders_authorized": false,
                             "source": "account_scoped_adaptive_mechanics_worker_recovery",
