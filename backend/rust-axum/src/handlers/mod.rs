@@ -8504,6 +8504,22 @@ pub(crate) async fn ingest(
                                                                         "retryable":true
                                                                     })));
                                                                 }
+                                                                 // Mature the same exact outcome in each account checkpoint
+                                                                 // that queued a direction-matched account decision.
+                                                                 for (workflow, _) in &live_account_workflows {
+                                                                     if let Err(error) = crate::provider_feeder_adapter::mature_edge_outcome_for_workflows(
+                                                                         &hierarchy_collection, &definition.instrument_id, &definition.venue_id,
+                                                                         workflow, edge_id, sample.decision_ts_ms,
+                                                                         label_available_at_ms, target,
+                                                                     ).await {
+                                                                         tracing::error!(error=%error, workflow=%workflow, edge_id,
+                                                                             "account hierarchy outcome maturity failed");
+                                                                         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                             "error":"account hierarchy outcome maturity failed",
+                                                                             "event_persisted":false,"decision_generated":false,"retryable":true
+                                                                         })));
+                                                                     }
+                                                                 }
                                                             }
                                                         }
                                                     }
@@ -8619,7 +8635,43 @@ pub(crate) async fn ingest(
                                                                                 payload["hierarchy_outcome_queued_workflows"] = serde_json::json!(queued);
                                                                             }
                                                                         }
-                                                                        Ok(_) => {
+                                                                        
+                                                                             // Queue this exact edge into each eligible account workflow.
+                                                                             // Mutable hierarchy state remains isolated under its account.
+                                                                             for (workflow, _) in &live_account_workflows {
+                                                                                 let Some(account_decision) = account_adaptive_decisions.get(workflow) else { continue; };
+                                                                                 let account_action = account_decision.get("action")
+                                                                                     .and_then(serde_json::Value::as_str).unwrap_or_default();
+                                                                                 let account_ready = account_decision.get("evidence_readiness")
+                                                                                     .and_then(|value| value.get("ready"))
+                                                                                     .and_then(serde_json::Value::as_bool).unwrap_or(false);
+                                                                                 if !account_ready || !account_action.eq_ignore_ascii_case(&decision.action) {
+                                                                                     continue;
+                                                                                 }
+                                                                                 match crate::provider_feeder_adapter::queue_edge_outcome_for_observed_workflows(
+                                                                                     &hierarchy_collection, &definition.instrument_id, &definition.venue_id,
+                                                                                     workflow, event.ts_ms, &edge_state.edge_id,
+                                                                                 ).await {
+                                                                                     Ok(1) => {}
+                                                                                     Ok(count) => {
+                                                                                         tracing::error!(workflow=%workflow, queued=count, edge_id=%edge_state.edge_id,
+                                                                                             "account hierarchy outcome was not queued exactly once");
+                                                                                         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                                             "error":"account hierarchy outcome queue was incomplete",
+                                                                                             "event_persisted":false,"decision_generated":false,"retryable":true
+                                                                                         })));
+                                                                                     }
+                                                                                     Err(error) => {
+                                                                                         tracing::error!(workflow=%workflow, %error, edge_id=%edge_state.edge_id,
+                                                                                             "account hierarchy outcome queue failed");
+                                                                                         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                                             "error":"account hierarchy outcome queue failed",
+                                                                                             "event_persisted":false,"decision_generated":false,"retryable":true
+                                                                                         })));
+                                                                                     }
+                                                                                 }
+                                                                             }
+                                                                         Ok(_) => {
                                                                             tracing::warn!(instrument_id=%definition.instrument_id, edge_id=%edge_state.edge_id,
                                                                                 "eligible edge has no provider hierarchy checkpoint to supervise");
                                                                             market_mechanics_action = Some("WAIT".to_owned());
