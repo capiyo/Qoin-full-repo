@@ -7602,6 +7602,21 @@ pub(crate) async fn ingest(
                 .is_some_and(|last| account_snapshot.window_start_ms < last
                     || account_snapshot.event_time_cutoff_ms <= last)
             {
+                let decisions = s.database.collection::<Document>("account_live_mechanics_decisions");
+                if let Ok(Some(record)) = decisions.find_one(
+                    doc! {
+                        "owner_uid": &worker_key.owner,
+                        "broker_id": &worker_key.broker,
+                        "account_id": &worker_key.account,
+                        "instrument_id": &worker_key.instrument,
+                        "decision_source": "completed_window",
+                    },
+                    Some(FindOneOptions::builder().sort(doc! { "event_time_ms": -1_i32 }).build()),
+                ).await {
+                    if let Ok(payload) = account_mechanics_record_payload(&record, &worker_key.owner) {
+                        account_adaptive_decisions.insert(workflow.clone(), payload);
+                    }
+                }
                 continue;
             }
             match persist_worker_adaptive_mechanics_decision(
