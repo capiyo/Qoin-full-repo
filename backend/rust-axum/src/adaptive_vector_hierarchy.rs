@@ -56,7 +56,7 @@ impl HierarchicalVectorSchema {
         let mut feeder_sources = BTreeSet::new();
         let mut count = 0usize;
         for m in &self.mainstreams {
-            if m.key.trim().is_empty() || m.label.trim().is_empty() || m.feeders.is_empty()
+            if m.key.trim().is_empty() || m.label.trim().is_empty()
                 || !main_keys.insert(m.key.as_str()) { return Err("invalid or duplicate mainstream".into()); }
             for f in &m.feeders {
                 count += 1;
@@ -92,6 +92,19 @@ pub struct FeederMeasurement {
     #[serde(default)]
     pub status: FeederStatus,
 }
+
+/// A mainstream without a feeder family is still a first-class network node.
+/// Its normalized value is derived from the canonical signed mainstream
+/// observation; source and availability metadata remain attached to the node.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DirectMainstreamMeasurement {
+    pub key: String,
+    pub normalized_value: Option<f64>,
+    pub quality: f64,
+    pub source: String,
+    pub event_time_ms: i64,
+    pub available_at_ms: i64,
+}
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct NormalizedFeeder {
     pub key: String,
@@ -117,6 +130,12 @@ pub struct MainstreamVectorValue {
     pub directional_value: Option<f64>,
     pub coverage: f64,
     pub feeder_keys: Vec<String>,
+    #[serde(default)]
+    pub direct_source: Option<String>,
+    #[serde(default)]
+    pub event_time_ms: Option<i64>,
+    #[serde(default)]
+    pub available_at_ms: Option<i64>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct HierarchicalVectorSnapshot {
@@ -225,6 +244,12 @@ impl HierarchicalVectorLearner {
 
     pub fn observe(&mut self, schema: &HierarchicalVectorSchema, event_time_ms: i64,
         measurements: &[FeederMeasurement]) -> Result<HierarchicalVectorSnapshot, String> {
+        self.observe_with_direct_measurements(schema, event_time_ms, measurements, &[])
+    }
+
+    pub fn observe_with_direct_measurements(&mut self, schema: &HierarchicalVectorSchema, event_time_ms: i64,
+        measurements: &[FeederMeasurement], direct_measurements: &[DirectMainstreamMeasurement])
+        -> Result<HierarchicalVectorSnapshot, String> {
         schema.validate()?;
         let expected_feeders = schema.mainstreams.iter().flat_map(|m| m.feeders.iter().map(|f| f.key.clone())).collect::<Vec<_>>();
         let expected_main = schema.mainstreams.iter().map(|m| m.key.clone()).collect::<Vec<_>>();
@@ -235,6 +260,22 @@ impl HierarchicalVectorLearner {
             || self.layer_keys != expected_layer_keys || self.layer_pairs.len() != expected_layer_keys.len().pow(2)
             || event_time_ms <= 0 || self.last_event_time_ms.is_some_and(|last| event_time_ms < last) {
             return Err("hierarchical learner identity, dimensions or chronology mismatch".into());
+        }
+        let mut direct_seen = BTreeSet::new();
+        for direct in direct_measurements {
+            let expected_direct = schema.mainstreams.iter()
+                .any(|mainstream| mainstream.key == direct.key && mainstream.feeders.is_empty());
+            if !expected_direct || !direct_seen.insert(direct.key.as_str())
+                || direct.source.trim().is_empty()
+                || !direct.quality.is_finite() || !(0.0..=1.0).contains(&direct.quality)
+                || direct.event_time_ms <= 0 || direct.event_time_ms > event_time_ms
+                || direct.available_at_ms < direct.event_time_ms
+                || direct.available_at_ms > event_time_ms
+                || direct.normalized_value.is_some_and(|value| !value.is_finite() || !(0.0..=1.0).contains(&value))
+                || (direct.normalized_value.is_some() && direct.quality <= 0.0)
+                || (direct.normalized_value.is_none() && direct.quality != 0.0) {
+                return Err(format!("invalid or non-causal direct mainstream observation: {}", direct.key));
+            }
         }
         let mut seen = BTreeSet::new();
         for o in measurements {
@@ -257,6 +298,21 @@ impl HierarchicalVectorLearner {
         let mut normalized = Vec::new();
         let mut mainstreams = Vec::new();
         for m in &schema.mainstreams {
+            if m.feeders.is_empty() {
+                let direct = direct_measurements.iter().find(|measurement| measurement.key == m.key);
+                let value = direct.and_then(|measurement| measurement.normalized_value);
+                mainstreams.push(MainstreamVectorValue {
+                    key: m.key.clone(),
+                    normalized_value: value,
+                    directional_value: value.map(|normalized| 2.0 * normalized - 1.0),
+                    coverage: direct.map(|measurement| measurement.quality).unwrap_or(0.0),
+                    feeder_keys: Vec::new(),
+                    direct_source: direct.map(|measurement| measurement.source.clone()),
+                    event_time_ms: direct.map(|measurement| measurement.event_time_ms),
+                    available_at_ms: direct.map(|measurement| measurement.available_at_ms),
+                });
+                continue;
+            }
             let mut weighted = 0.0; let mut weight_sum = 0.0;
             let mut total_influence = 0.0; let mut available_influence = 0.0;
             for f in &m.feeders {
@@ -297,7 +353,8 @@ impl HierarchicalVectorLearner {
                 coverage: if total_influence > EPSILON {
                     (available_influence / total_influence).clamp(0.0,1.0)
                 } else { 0.0 },
-                feeder_keys:m.feeders.iter().map(|f|f.key.clone()).collect() });
+                feeder_keys:m.feeders.iter().map(|f|f.key.clone()).collect(),
+                direct_source: None, event_time_ms: None, available_at_ms: None });
         }
         let values = mainstreams.iter().map(|m|m.directional_value).collect::<Vec<_>>();
         // The market coordinate is a quality-weighted aggregate of available
