@@ -777,6 +777,47 @@ impl AdaptiveRelationshipState {
         Ok(())
     }
 
+    /// Synchronize learned feeder weights from the exact persisted hierarchy
+    /// snapshot used by the live tick evaluator.
+    pub fn sync_provider_feeder_snapshot_weights(
+        &mut self,
+        schema: &AdaptiveVariableSchema,
+        hierarchy: &crate::adaptive_vector_hierarchy::HierarchicalVectorSchema,
+        snapshot: &crate::adaptive_vector_hierarchy::HierarchicalVectorSnapshot,
+    ) -> Result<(), String> {
+        if !registry_matches_schema(&self.variable_registry, schema)
+            || hierarchy.validate().is_err()
+            || hierarchy.instrument_id != schema.instrument_id
+            || hierarchy.venue_id != schema.venue_id
+            || snapshot.instrument_id != schema.instrument_id
+            || snapshot.venue_id != schema.venue_id
+            || snapshot.event_time_ms <= 0
+        {
+            return Err("provider feeder weight snapshot identity is invalid".into());
+        }
+        let mut next = self.variable_registry.clone();
+        for entry in &mut next {
+            for feeder in &mut entry.feeders {
+                let observed = snapshot.feeders.iter().find(|value| value.key == feeder.key
+                    && value.mainstream_key == entry.key && value.source == feeder.source)
+                    .ok_or_else(|| format!("provider feeder weight is missing: {}", feeder.key))?;
+                if !observed.learned_influence.is_finite()
+                    || !(0.0..=1.0).contains(&observed.learned_influence)
+                {
+                    return Err("provider feeder learned weight is outside [0,1]".into());
+                }
+                feeder.normalized_weight = observed.learned_influence;
+            }
+            let total = entry.feeders.iter().map(|feeder| feeder.normalized_weight).sum::<f64>();
+            let all_zero = entry.feeders.iter().all(|feeder| feeder.normalized_weight == 0.0);
+            if !total.is_finite() || (!entry.feeders.is_empty() && !all_zero && (total - 1.0).abs() > 1e-9) {
+                return Err("provider feeder snapshot weights are not normalized".into());
+            }
+        }
+        self.variable_registry = next;
+        Ok(())
+    }
+
     /// Record only provider-confirmed feeder values from the exact hierarchy
     /// snapshot that was aggregated into this completed Mechanics window.
     pub fn observe_provider_feeder_snapshot(
