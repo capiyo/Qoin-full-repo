@@ -690,7 +690,8 @@ impl AdaptiveRelationshipState {
             return Err("provider feeder snapshot identity is invalid".into());
         }
         let mut seen = BTreeSet::new();
-        for feeder in &snapshot.feeders {
+        for feeder in snapshot.feeders.iter()
+            .filter(|feeder| !feeder.source.starts_with("unavailable:")) {
             if !seen.insert(feeder.key.as_str())
                 || !feeder.quality.is_finite() || !(0.0..=1.0).contains(&feeder.quality)
                 || feeder.event_time_ms <= 0 || feeder.available_at_ms < feeder.event_time_ms
