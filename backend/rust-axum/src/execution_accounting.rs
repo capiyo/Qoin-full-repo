@@ -440,6 +440,10 @@ pub fn settle_position_close(
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PositionCloseIdentity {
     pub owner_uid: String,
+    pub broker_id: String,
+    pub account_id: String,
+    pub instrument_id: String,
+    pub position_id: String,
     pub opening_account_mechanics_decision_id: Option<String>,
     pub opening_account_risk_plan_id: Option<String>,
     pub opening_schema_fingerprint: Option<String>,
@@ -450,20 +454,16 @@ pub struct PositionCloseIdentity {
     pub association_fencing_generation: Option<i64>,
 }
 
-/// Persist every close execution and its aggregate settlement as immutable,
-/// idempotent MongoDB records. The summary is written only after all fill rows
-/// are durable, so retries can safely finish a partially completed append.
-pub async fn persist_position_close_settlement(
-    fill_collection: &mongodb::Collection<mongodb::bson::Document>,
-    settlement_collection: &mongodb::Collection<mongodb::bson::Document>,
+fn validate_position_close_identity(
     identity: &PositionCloseIdentity,
     idempotency_key: &str,
     settlement: &PositionCloseSettlement,
 ) -> Result<(), AccountingError> {
-    use mongodb::bson::{doc, to_document};
-    use mongodb::options::IndexOptions;
-    use mongodb::IndexModel;
     if identity.owner_uid.trim().is_empty() || idempotency_key.trim().is_empty()
+        || identity.broker_id != settlement.broker_id
+        || identity.account_id != settlement.account_id
+        || identity.instrument_id != settlement.instrument_id
+        || identity.position_id != settlement.position_id
         || settlement.account_id.trim().is_empty() || settlement.position_id.trim().is_empty()
         || settlement.instrument_id.trim().is_empty() || settlement.fills.is_empty()
         || identity.opening_account_mechanics_decision_id.as_deref().is_some_and(str::is_empty)
@@ -487,6 +487,23 @@ pub async fn persist_position_close_settlement(
             || identity.opening_session_generation.is_some()
             || identity.opening_worker_fencing_generation.is_some())
     { return Err(AccountingError::InvalidIdentity); }
+    Ok(())
+}
+
+/// Persist every close execution and its aggregate settlement as immutable,
+/// idempotent MongoDB records. The summary is written only after all fill rows
+/// are durable, so retries can safely finish a partially completed append.
+pub async fn persist_position_close_settlement(
+    fill_collection: &mongodb::Collection<mongodb::bson::Document>,
+    settlement_collection: &mongodb::Collection<mongodb::bson::Document>,
+    identity: &PositionCloseIdentity,
+    idempotency_key: &str,
+    settlement: &PositionCloseSettlement,
+) -> Result<(), AccountingError> {
+    use mongodb::bson::{doc, to_document};
+    use mongodb::options::IndexOptions;
+    use mongodb::IndexModel;
+    validate_position_close_identity(identity, idempotency_key, settlement)?;
 
     let fill_index = IndexModel::builder()
         .keys(doc! { "owner_uid": 1, "broker_id": 1, "account_id": 1, "execution_id": 1 })
