@@ -1212,6 +1212,8 @@ export type QoinNormalizedOrder = {
 export type QoinOrderSubmission = {
   /** Exact account Mechanics decision ID for opening orders; durable exit identity for reduce-only orders. */
   decision_id: string;
+  /** Backend-resolved account decision identity persisted with the order request. */
+  account_mechanics_decision_id?: string;
   broker_id: string;
   order: QoinNormalizedOrder;
   preflight: {
