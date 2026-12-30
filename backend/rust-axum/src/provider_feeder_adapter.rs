@@ -301,7 +301,7 @@ pub(crate) async fn queue_edge_outcome_for_observed_workflows(
             mongodb::bson::from_document(snapshot_doc)
                 .map_err(|e| format!("hierarchy snapshot decode failed while queueing outcome: {e}"))?;
         let feeder_values = snapshot.feeders.iter().filter_map(|feeder|
-            feeder.normalized_value.map(|value| (feeder.key.clone(), value))
+            (feeder.quality >= 0.25).then(|| feeder.normalized_value.map(|value| (feeder.key.clone(), value))).flatten()
         ).collect::<BTreeMap<_, _>>();
         if feeder_values.is_empty() { continue; }
         let existing = learner.pending_outcomes.iter().find(|sample|
