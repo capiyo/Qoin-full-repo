@@ -1834,6 +1834,7 @@ export type QoinDecisionExecutionAttempt = {
   adaptive_edge_id?: string | null;
   adaptive_edge_generation?: number | null;
   adaptive_edge_direction?: string | null;
+  account_risk_plan_id?: string | null;
   status: string | null;
   skip_reason: string | null;
   client_order_id: string | null;
