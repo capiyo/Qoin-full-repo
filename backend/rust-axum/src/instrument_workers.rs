@@ -2214,6 +2214,26 @@ mod tests {
             hierarchy_workflow_id: adaptive_mechanics_workflow_id(&worker),
         };
         assert!(checkpoint.validate_for_worker(&worker).is_ok());
+        let mut missing_tick = tick.clone();
+        for observation in &mut missing_tick.variables {
+            observation.value = None;
+            observation.quality = 0.0;
+        }
+        let empty_relationship_state =
+            crate::adaptive_mechanics::AdaptiveRelationshipState::new(&checkpoint.schema).unwrap();
+        let missing_decision = crate::adaptive_mechanics::evaluate_adaptive_tick_snapshot(
+            &checkpoint.schema,
+            &empty_relationship_state,
+            &missing_tick,
+            &crate::adaptive_mechanics::AdaptiveMechanicsConfig::default(),
+        ).unwrap();
+        let missing_checkpoint = AdaptiveMechanicsWorkerCheckpoint {
+            relationship_state: empty_relationship_state,
+            last_decision: Some(missing_decision),
+            last_decision_at_ms: Some(timestamp),
+            ..checkpoint.clone()
+        };
+        assert!(missing_checkpoint.validate_for_worker(&worker).is_ok());
         for mismatched in [
             InstrumentWorkerKey { owner: "other-owner".into(), ..worker.clone() },
             InstrumentWorkerKey { broker: "other-broker".into(), ..worker.clone() },
