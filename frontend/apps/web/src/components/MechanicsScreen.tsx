@@ -227,7 +227,7 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
     // Draw only outcome-validated directed mainstream links. Descriptive
     // same-bar correlations are not substitutes for learned influence weights.
     const mainstreamLinks = hierarchy?.mainstream_relationship_states ?? [];
-    const mainstreamLinkByKey = new Map(mainstreamLinks.map(link => [link.source_key + "->" + link.target_key, link]));
+    const mainstreamLinkByKey = new Map<string, HierarchyRelationshipView>(mainstreamLinks.map(link => [link.source_key + "->" + link.target_key, link] as const));
     for (let from = 0; from < domains.length; from++) {
       for (let to = from + 1; to < domains.length; to++) {
         const forward = mainstreamLinkByKey.get(domains[from].key + "->" + domains[to].key);
@@ -271,7 +271,7 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
     }),
   ];
   const feederLinks = hierarchy?.feeder_relationship_states ?? [];
-  const feederLinkByKey = new Map(feederLinks.map(link => [link.source_key + "->" + link.target_key, link]));
+  const feederLinkByKey = new Map<string, HierarchyRelationshipView>(feederLinks.map(link => [link.source_key + "->" + link.target_key, link] as const));
   const edges: SceneEdge[] = [];
   observedFeeders.forEach((feeder, i) => {
     edges.push({ from: i + 1, to: 0,
