@@ -8466,6 +8466,80 @@ pub(crate) async fn ingest(
                                                         "event_persisted":false,"decision_generated":false
                                                     })));
                                                 }
+                                                // Evaluate the same completed provider bar independently for each
+                                                // funded account, using only that account's hierarchy and worker learner.
+                                                for (workflow, worker_key) in &live_account_workflows {
+                                                    let Some(account_hierarchy) = account_hierarchy_snapshots.get(workflow) else {
+                                                        tracing::error!(workflow=%workflow,
+                                                            "completed account Mechanics bar has no account hierarchy");
+                                                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                            "error":"completed account hierarchy is unavailable",
+                                                            "event_persisted":false,"decision_generated":false
+                                                        })));
+                                                    };
+                                                    let account_snapshot = match adaptive_window_with_hierarchy(
+                                                        &schema, &adaptive_snapshot, account_hierarchy,
+                                                    ) {
+                                                        Ok(value) => value,
+                                                        Err(error) => {
+                                                            tracing::error!(workflow=%workflow, %error,
+                                                                "account Mechanics completed-window hierarchy rejected");
+                                                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                "error":"account Mechanics completed-window hierarchy invalid",
+                                                                "event_persisted":false,"decision_generated":false
+                                                            })));
+                                                        }
+                                                    };
+                                                    match persist_worker_adaptive_mechanics_decision(
+                                                        &s, worker_key, &schema, &hierarchy_schema,
+                                                        account_hierarchy, &account_snapshot,
+                                                    ).await {
+                                                        Ok(account_decision) => {
+                                                            let worker_snapshot = match s.instrument_workers.snapshot(worker_key).await {
+                                                                Ok(value) => value,
+                                                                Err(error) => {
+                                                                    tracing::error!(workflow=%workflow, %error,
+                                                                        "account Mechanics edge checkpoint could not be read after persistence");
+                                                                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                        "error":"account Mechanics edge checkpoint unavailable",
+                                                                        "event_persisted":false,"decision_generated":false
+                                                                    })));
+                                                                }
+                                                            };
+                                                            let Some(checkpoint) = worker_snapshot.state.adaptive_mechanics else {
+                                                                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                    "error":"account Mechanics worker checkpoint disappeared",
+                                                                    "event_persisted":false,"decision_generated":false
+                                                                })));
+                                                            };
+                                                            let mut payload = serde_json::to_value(account_decision)
+                                                                .unwrap_or(serde_json::Value::Null);
+                                                            payload["edge_lifecycle"] = serde_json::to_value(
+                                                                checkpoint.edge_lifecycle.clone(),
+                                                            ).unwrap_or(serde_json::Value::Null);
+                                                            payload["edge_execution_eligible"] = serde_json::json!(
+                                                                checkpoint.edge_lifecycle.as_ref().is_some_and(|edge|
+                                                                    edge.execution_eligible(adaptive_snapshot.event_time_cutoff_ms))
+                                                            );
+                                                            payload["hierarchy"] = serde_json::json!({
+                                                                "schema_fingerprint": hierarchy_schema.fingerprint,
+                                                                "normalized_snapshot": account_hierarchy,
+                                                                "source": "account_scoped_provider_hierarchy",
+                                                                "persisted": true,
+                                                                "persisted_in_same_account_checkpoint": true
+                                                            });
+                                                            account_adaptive_decisions.insert(workflow.clone(), payload);
+                                                        }
+                                                        Err(error) => {
+                                                            tracing::error!(workflow=%workflow, %error,
+                                                                "account completed-window Mechanics decision failed closed");
+                                                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                "error":"account completed-window Mechanics decision unavailable",
+                                                                "event_persisted":false,"decision_generated":false
+                                                            })));
+                                                        }
+                                                    }
+                                                }
                                                 if let Err(error) = learner.register_provider_feeders(&schema, &hierarchy_schema)
                                                     .and_then(|_| learner.sync_provider_feeder_snapshot_weights(
                                                         &schema, &hierarchy_schema, &hierarchy_snapshot,
