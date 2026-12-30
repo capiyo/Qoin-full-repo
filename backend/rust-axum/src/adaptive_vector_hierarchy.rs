@@ -825,12 +825,12 @@ impl HierarchicalVectorLearner {
             for target in &mainstream.feeders {
                 let total = self.feeder_relationships.values()
                     .filter(|relationship| relationship.target_key == target.key && relationship.status == "active")
-                    .map(|relationship| relationship.signed_influence.abs() * relationship.confidence)
+                    .map(|relationship| relationship.signed_influence.abs())
                     .sum::<f64>();
                 for relationship in self.feeder_relationships.values_mut()
                     .filter(|relationship| relationship.target_key == target.key) {
                     relationship.weight = if relationship.status == "active" && total > EPSILON {
-                        (relationship.signed_influence.abs() * relationship.confidence / total).clamp(0.0, 1.0)
+                        (relationship.signed_influence.abs() / total).clamp(0.0, 1.0)
                     } else { 0.0 };
                 }
             }
