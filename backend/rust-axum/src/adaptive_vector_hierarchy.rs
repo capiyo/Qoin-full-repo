@@ -53,6 +53,7 @@ impl HierarchicalVectorSchema {
         }
         let mut main_keys = BTreeSet::new();
         let mut feeder_keys = BTreeSet::new();
+        let mut feeder_sources = BTreeSet::new();
         let mut count = 0usize;
         for m in &self.mainstreams {
             if m.key.trim().is_empty() || m.label.trim().is_empty() || m.feeders.is_empty()
@@ -60,7 +61,8 @@ impl HierarchicalVectorSchema {
             for f in &m.feeders {
                 count += 1;
                 if f.key.trim().is_empty() || f.label.trim().is_empty() || f.source.trim().is_empty()
-                    || !feeder_keys.insert(f.key.as_str()) || !f.prior_influence.is_finite()
+                    || !feeder_keys.insert(f.key.as_str()) || !feeder_sources.insert(f.source.as_str())
+                    || !f.prior_influence.is_finite()
                     || f.prior_influence < 0.0 || f.normalization.scale <= 0.0
                     || !f.normalization.center.is_finite() || !f.normalization.scale.is_finite()
                     || !(f.normalization.polarity == 1.0 || f.normalization.polarity == -1.0) {
