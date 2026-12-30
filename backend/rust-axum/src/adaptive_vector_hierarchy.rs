@@ -256,6 +256,38 @@ impl FeederRelationshipState {
         if self.training.count < 16 || self.training.m2_left <= EPSILON { 0.0 }
         else { (self.training.co_moment / self.training.m2_left).clamp(-1.0, 1.0) }
     }
+    /// Score held-out labels prequentially. The coefficient used for the next
+    /// bar changes only on a held-out observation, never on a training sample.
+    fn observe_labeled_sample(&mut self, feature: f64, outcome: f64, held_out: bool) {
+        if !held_out {
+            self.training.observe(feature, outcome);
+            return;
+        }
+        if self.training.count < 16 { return; }
+        let baseline = self.training.mean_right;
+        let slope = self.training_slope();
+        let prediction = (baseline + slope * feature).clamp(-1.0, 1.0);
+        self.validation_samples = self.validation_samples.saturating_add(1);
+        self.validation_baseline_sse += (outcome - baseline).powi(2);
+        self.validation_model_sse += (outcome - prediction).powi(2);
+        if self.validation_samples < 8 { return; }
+        let baseline_sse = self.validation_baseline_sse;
+        let model_sse = self.validation_model_sse;
+        let improvement = if baseline_sse > EPSILON {
+            ((baseline_sse - model_sse) / baseline_sse).clamp(0.0, 1.0)
+        } else { 0.0 };
+        if model_sse + 1e-9 < baseline_sse && improvement >= 0.001 && slope.abs() >= 0.05 {
+            self.status = "active".to_owned();
+            self.signed_influence = slope;
+            self.confidence = (improvement * self.validation_samples as f64
+                / (self.validation_samples as f64 + 32.0)).clamp(0.0, 1.0);
+        } else {
+            self.status = "rejected".to_owned();
+            self.signed_influence = 0.0;
+            self.confidence = 0.0;
+            self.weight = 0.0;
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -783,41 +815,7 @@ impl HierarchicalVectorLearner {
                     let held_out = deterministic_relationship_holdout(edge_id, decision_ts_ms);
                     let relationship = self.feeder_relationships.get_mut(&key)
                         .ok_or_else(|| format!("missing feeder relationship state: {key}"))?;
-                    if held_out {
-                        if relationship.training.count >= 16 {
-                            let baseline = relationship.training.mean_right;
-                            let slope = relationship.training_slope();
-                            let prediction = (baseline + slope * (feature - relationship.training.mean_left))
-                                .clamp(-1.0, 1.0);
-                            relationship.validation_samples = relationship.validation_samples.saturating_add(1);
-                            relationship.validation_baseline_sse += (signed_outcome - baseline).powi(2);
-                            relationship.validation_model_sse += (signed_outcome - prediction).powi(2);
-                        }
-                    } else {
-                        relationship.training.observe(feature, signed_outcome);
-                        relationship.signed_influence = relationship.training.correlation();
-                    }
-                }
-            }
-        }
-        // Require both sufficient independent training and held-out evidence.
-        // A link is active only when its held-out squared error beats the
-        // training-mean no-link baseline by a strict, deterministic margin.
-        for relationship in self.feeder_relationships.values_mut() {
-            if relationship.training.count >= 16 && relationship.validation_samples >= 8 {
-                let baseline = relationship.validation_baseline_sse;
-                let model = relationship.validation_model_sse;
-                let improvement = if baseline > EPSILON { ((baseline - model) / baseline).clamp(0.0, 1.0) } else { 0.0 };
-                if model + 1e-9 < baseline && improvement >= 0.001
-                    && relationship.signed_influence.abs() >= 0.05 {
-                    relationship.status = "active".to_owned();
-                    relationship.confidence = (improvement
-                        * relationship.validation_samples as f64
-                        / (relationship.validation_samples as f64 + 32.0)).clamp(0.0, 1.0);
-                } else {
-                    relationship.status = "rejected".to_owned();
-                    relationship.confidence = 0.0;
-                    relationship.weight = 0.0;
+                    relationship.observe_labeled_sample(feature, signed_outcome, held_out);
                 }
             }
         }
@@ -857,38 +855,7 @@ impl HierarchicalVectorLearner {
                 let held_out = deterministic_relationship_holdout(edge_id, decision_ts_ms);
                 let relationship = self.mainstream_relationships.get_mut(&key)
                     .ok_or_else(|| format!("missing mainstream relationship state: {key}"))?;
-                if held_out {
-                    if relationship.training.count >= 16 {
-                        let baseline = relationship.training.mean_right;
-                        let slope = relationship.training_slope();
-                        let prediction = (baseline + slope * (feature - relationship.training.mean_left))
-                            .clamp(-1.0, 1.0);
-                        relationship.validation_samples = relationship.validation_samples.saturating_add(1);
-                        relationship.validation_baseline_sse += (signed_outcome - baseline).powi(2);
-                        relationship.validation_model_sse += (signed_outcome - prediction).powi(2);
-                    }
-                } else {
-                    relationship.training.observe(feature, signed_outcome);
-                    relationship.signed_influence = relationship.training.correlation();
-                }
-            }
-        }
-        for relationship in self.mainstream_relationships.values_mut() {
-            if relationship.training.count >= 16 && relationship.validation_samples >= 8 {
-                let baseline = relationship.validation_baseline_sse;
-                let model = relationship.validation_model_sse;
-                let improvement = if baseline > EPSILON { ((baseline - model) / baseline).clamp(0.0, 1.0) } else { 0.0 };
-                if model + 1e-9 < baseline && improvement >= 0.001
-                    && relationship.signed_influence.abs() >= 0.05 {
-                    relationship.status = "active".to_owned();
-                    relationship.confidence = (improvement
-                        * relationship.validation_samples as f64
-                        / (relationship.validation_samples as f64 + 32.0)).clamp(0.0, 1.0);
-                } else {
-                    relationship.status = "rejected".to_owned();
-                    relationship.confidence = 0.0;
-                    relationship.weight = 0.0;
-                }
+                relationship.observe_labeled_sample(feature, signed_outcome, held_out);
             }
         }
         for target in &schema.mainstreams {
