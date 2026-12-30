@@ -2994,10 +2994,19 @@ async fn register_confirmed_live_position_timing(
             "client_order_id": &submission.order.client_order_id,
             "broker_id": &receipt.broker_id,
             "account_id": &receipt.account_id,
+            "instrument_id": &submission.order.instrument_id,
+            "account_mechanics_decision_id": &submission.account_mechanics_decision_id,
         }, None).await.map_err(|error| format!("adaptive opening approval lookup failed: {error}"))? {
             Some(value) => value,
             None => return Ok(None), // non-Mechanics or legacy order; no inferred edge
         };
+    let account_decision_id = approval.get_str("account_mechanics_decision_id").unwrap_or_default().trim();
+    let account_risk_plan_id = approval.get_str("account_risk_plan_id").unwrap_or_default().trim();
+    let edge_generation = approval.get_i64("account_edge_generation").unwrap_or_default();
+    let schema_fingerprint = submission.account_edge_schema_fingerprint.as_deref().unwrap_or_default().trim();
+    let worker_lease_owner = submission.worker_lease_owner.as_deref().unwrap_or_default().trim();
+    let worker_fencing_generation = submission.worker_fencing_generation.unwrap_or_default();
+    let session_generation = submission.live_session_generation.unwrap_or_default();
     let pattern_key = approval.get_str("adaptive_pattern_key").unwrap_or_default().trim();
     let edge_id = approval.get_str("adaptive_edge_id").unwrap_or_default().trim();
     let model_version = approval.get_str("adaptive_model_version").unwrap_or_default().trim();
@@ -3006,11 +3015,22 @@ async fn register_confirmed_live_position_timing(
         broker_contract::OrderSide::Buy => "buy",
         broker_contract::OrderSide::Sell => "sell",
     };
-    if pattern_key.is_empty() || edge_id.is_empty()
+    if account_decision_id.is_empty()
+        || account_decision_id != submission.account_mechanics_decision_id
+        || account_risk_plan_id != account_decision_id
+        || edge_id.is_empty()
+        || submission.account_edge_id.as_deref() != Some(edge_id)
+        || edge_generation <= 0
+        || submission.account_edge_generation != Some(edge_generation)
+        || schema_fingerprint.is_empty()
+        || worker_lease_owner.is_empty()
+        || worker_fencing_generation <= 0
+        || session_generation <= 0
+        || pattern_key.is_empty()
         || model_version != crate::adaptive_mechanics::ADAPTIVE_MECHANICS_MODEL_VERSION
         || direction != expected_direction
     {
-        return Ok(None);
+        return Err("confirmed position is missing exact account decision, risk-plan, schema or session fencing identity".into());
     }
     // Every confirmed execution must name the same provider-native position.
     // An order/fill ID or instrument key is not a substitute for this evidence.
@@ -3063,6 +3083,10 @@ async fn register_confirmed_live_position_timing(
             || existing.get_str("opening_model_version").ok() != Some(model_version)
             || existing.get_str("instrument_id").ok() != Some(position.instrument_id.as_str())
             || existing.get_str("client_order_id").ok() != Some(submission.order.client_order_id.as_str())
+            || existing.get_str("account_mechanics_decision_id").ok() != Some(account_decision_id)
+            || existing.get_str("account_risk_plan_id").ok() != Some(account_risk_plan_id)
+            || existing.get_str("schema_fingerprint").ok() != Some(schema_fingerprint)
+            || existing.get_i64("edge_generation").ok() != Some(edge_generation)
         {
             return Err("provider position already has a different immutable opening-edge association".into());
         }
@@ -3089,6 +3113,13 @@ async fn register_confirmed_live_position_timing(
             "opening_pattern_key": pattern_key,
             "opening_edge_id": edge_id,
             "opening_model_version": model_version,
+            "account_mechanics_decision_id": account_decision_id,
+            "account_risk_plan_id": account_risk_plan_id,
+            "schema_fingerprint": schema_fingerprint,
+            "edge_generation": edge_generation,
+            "session_generation": session_generation,
+            "worker_lease_owner": worker_lease_owner,
+            "worker_fencing_generation": worker_fencing_generation,
             "client_order_id": &submission.order.client_order_id,
             "broker_order_id": &receipt.broker_order_id,
             "created_at_ms": now_ms,
