@@ -119,7 +119,8 @@ pub(crate) fn schema_for_adaptive_variables(
             "market_depth_liquidity" =>
                 vec![("liquidity_imbalance", "Book liquidity imbalance", 0.0, 1.0, 1.0)],
             "realized_volatility" =>
-                vec![("ewma_abs_return", "EWMA absolute return", 0.0, 0.01, 1.0)],
+                vec![("ewma_abs_return", "EWMA absolute return", 0.0, 0.01, 1.0),
+                     ("event_intensity", "Market event intensity", 0.0, 10.0, 1.0)],
             "session_momentum" =>
                 vec![("session_momentum", "Rolling 60-minute momentum", 0.0, 1.0, 1.0)],
             "open_interest_change" =>
