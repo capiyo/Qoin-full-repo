@@ -624,6 +624,18 @@ pub(crate) async fn record_state_paced_execution(
     let fill_time_bson = option_i64(fill_time_ms);
     let acknowledged_at_bson = option_i64(acknowledged_at_ms);
     let now_ms = chrono::Utc::now().timestamp_millis();
+    let account_decisions = state.database.collection::<Document>("account_live_mechanics_decisions");
+    let account_decision_record = account_decisions.find_one(doc! {
+        "_id": decision_id,
+        "owner_uid": owner_uid,
+        "broker_id": broker_id,
+        "account_id": account_id,
+    }, Some(FindOneOptions::builder().projection(doc! {"instrument_id":1}).build())).await
+        .ok().flatten();
+    let instrument_id = account_decision_record.as_ref()
+        .and_then(|record| record.get_str("instrument_id").ok())
+        .map(str::to_owned)
+        .or_else(|| None);
     let adaptive_edge = if let Some(client_order_id) = client_order_id {
         let approvals = state.database.collection::<Document>("portfolio_risk_approvals");
         match approvals.find_one(doc! {
@@ -658,6 +670,8 @@ pub(crate) async fn record_state_paced_execution(
         "owner_uid": owner_uid,
         "broker_id": broker_id,
         "account_id": account_id,
+        "instrument_id": instrument_id.clone().unwrap_or_default(),
+        "account_mechanics_decision_id": decision_id,
         "status": status,
         "skip_reason": skip_reason_bson.clone(),
         "client_order_id": client_order_id_bson.clone(),
@@ -679,6 +693,8 @@ pub(crate) async fn record_state_paced_execution(
     };
     let mut set_fields = doc! {
         "execution_status": status,
+        "execution_instrument_id": instrument_id.clone().unwrap_or_default(),
+        "execution_account_mechanics_decision_id": decision_id,
         "execution_skip_reason": skip_reason_bson,
         "execution_client_order_id": client_order_id_bson,
         "execution_broker_order_id": broker_order_id_bson,
