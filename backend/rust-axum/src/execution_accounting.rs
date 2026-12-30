@@ -478,6 +478,7 @@ fn validate_position_close_identity(
             || identity.opening_edge_generation.unwrap_or_default() <= 0
             || identity.opening_session_generation.unwrap_or_default() <= 0
             || identity.opening_worker_fencing_generation.unwrap_or_default() <= 0
+            || identity.association_fencing_generation.unwrap_or_default() <= 0
         { return Err(AccountingError::InvalidIdentity); }
     }
     if identity.opening_account_mechanics_decision_id.is_none()
