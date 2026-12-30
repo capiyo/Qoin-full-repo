@@ -20,45 +20,42 @@ fn source_value(source: &str, state: &SymbolState) -> Option<SourceValue> {
         "symbol_state.spread_bps" => (state.spread_bps, state.last_book_ts_ms, 30_000),
         "symbol_state.liquidity_imbalance" => (
             state.liquidity_available.then_some(state.liquidity_imbalance),
-            state.last_book_ts_ms,
+            state.last_book_ts_ms, 30_000,
         ),
         "symbol_state.order_flow_imbalance" => (
             (state.trade_count > 0).then_some(state.order_flow_imbalance),
-            state.last_signed_trade_ts_ms,
+            state.last_signed_trade_ts_ms, 60_000,
         ),
         "symbol_state.signed_quote_flow" => (
             (state.trade_count > 0).then_some(state.signed_quote_flow),
-            state.last_signed_trade_ts_ms,
+            state.last_signed_trade_ts_ms, 60_000,
         ),
         "symbol_state.event_intensity" => (
             (state.event_count > 0).then_some(state.event_intensity),
-            state.last_event_ts_ms,
+            state.last_event_ts_ms, 60_000,
         ),
         "symbol_state.funding_rate" => (state.funding_rate, state.last_funding_ts_ms, 900_000),
         "symbol_state.open_interest_change" => (
             state.last_open_interest_change_ts_ms.map(|_| state.open_interest_change),
-            state.last_open_interest_change_ts_ms,
+            state.last_open_interest_change_ts_ms, 300_000,
         ),
         "symbol_state.liquidation_pressure" => (
             state.last_liquidation_ts_ms.map(|_| state.liquidation_pressure),
-            state.last_liquidation_ts_ms,
+            state.last_liquidation_ts_ms, 60_000,
         ),
         "symbol_state.basis_bps" => (
-            state.mark_price.zip(state.last_price).and_then(|(mark, last)| {
-                (last.is_finite() && last > 0.0 && mark.is_finite())
-                    .then_some((mark / last - 1.0) * 10_000.0)
-            }),
-            state.last_price_ts_ms,
+            state.basis_bps,
+            state.last_price_ts_ms, 30_000,
         ),
         _ => return None,
     };
     Some(SourceValue {
         value: value.filter(|v| v.is_finite()),
         observed_at_ms: timestamp,
-        quality: if value.is_some() { state.state_quality.clamp(0.0, 1.0) } else { 0.0 },\n        max_age_ms,
+        quality: if value.is_some() { state.state_quality.clamp(0.0, 1.0) } else { 0.0 },
+        max_age_ms,
     })
 }
-
 
 /// Stable, provider-neutral hierarchy schema for the canonical fields emitted by
 /// the market-event reducer. Unsupported/unobserved fields remain unavailable.
