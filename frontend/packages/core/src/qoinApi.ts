@@ -218,6 +218,10 @@ export type QoinVectorDecision = {
   hierarchy?: QoinAdaptiveHierarchy | null;
   /** Exact owner/broker/account/instrument Adaptive Mechanics decisions; never shared across accounts. */
   account_adaptive_decisions?: Record<string, QoinAccountAdaptiveDecision>;
+  decision_authority?: string;
+  live_decision_authority?: boolean;
+  execution_authorized?: boolean;
+  orders_authorized?: boolean;
   /** Market-specific adaptive feature gate attached by the live ingestion engine. */
   market_mechanics?: QoinMarketMechanicsDecision | null;
   temporal?: QoinAdaptiveTemporalEstimate | null;
