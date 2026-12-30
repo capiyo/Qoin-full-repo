@@ -851,3 +851,75 @@ pub(super) async fn observe(
         "execution_authorized": false
     })))
 }
+
+#[derive(Debug, Deserialize)]
+pub(super) struct HierarchySnapshotQuery {
+    pub instrument_id: String,
+    pub venue_id: String,
+    pub broker_id: String,
+    pub account_id: String,
+    pub workflow_id: String,
+}
+
+/// Read the latest provider-fed hierarchy for an authorized market-data account.
+/// Workflow keys are owner-scoped except the shared live market learner, which
+/// still requires a currently selected linked account for this venue.
+pub(super) async fn hierarchy_snapshot(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<HierarchySnapshotQuery>,
+) -> Result<Json<Value>, StatusCode> {
+    let owner_uid = authenticated_owner_uid(&state, &headers).await?;
+    if query.instrument_id.trim().is_empty() || query.venue_id.trim().is_empty()
+        || query.broker_id.trim().is_empty() || query.account_id.trim().is_empty()
+        || query.workflow_id.trim().is_empty() || query.workflow_id.len() > 512
+    { return Err(StatusCode::BAD_REQUEST); }
+    let linked = state.broker_accounts.find_one(doc! {
+        "owner_uid": &owner_uid, "broker_id": &query.broker_id,
+        "account_id": &query.account_id, "status": "active"
+    }, None).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if linked.is_none() { return Err(StatusCode::FORBIDDEN); }
+    let selected = crate::routes::account_is_selected_for_market_data(
+        &state.database, &owner_uid, &query.broker_id, &query.account_id,
+    ).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    if !selected { return Err(StatusCode::FORBIDDEN); }
+    let definition = state.market_instrument_definitions.find_one(doc! {
+        "instrument_id": &query.instrument_id, "venue_id": &query.venue_id
+    }, None).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let definition: InstrumentDefinition = mongodb::bson::from_document(definition)
+        .map_err(|_| StatusCode::CONFLICT)?;
+    definition.validate().map_err(|_| StatusCode::CONFLICT)?;
+    let live_key = format!("live:{}:{}", query.venue_id, definition.native_symbol);
+    let owner_key = format!("appheader-poke:{owner_uid}:{}:{}", query.venue_id, definition.native_symbol);
+    let card_prefix = format!("card-poke:{owner_uid}|");
+    let scanner_prefix = format!("scanner-paper:{owner_uid}|");
+    let authorized_workflow = query.workflow_id == live_key
+        || query.workflow_id == owner_key
+        || query.workflow_id.starts_with(&card_prefix)
+        || query.workflow_id.starts_with(&scanner_prefix);
+    if !authorized_workflow { return Err(StatusCode::FORBIDDEN); }
+    let collection = state.database.collection::<Document>("adaptive_vector_hierarchy_checkpoints");
+    let document = collection.find_one(doc! {
+        "workflow_id": &query.workflow_id,
+        "instrument_id": &query.instrument_id,
+        "venue_id": &query.venue_id,
+    }, None).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let snapshot = document.get_document("latest_snapshot")
+        .map_err(|_| StatusCode::CONFLICT)?;
+    let schema = document.get_document("schema").map_err(|_| StatusCode::CONFLICT)?;
+    Ok(Json(json!({
+        "workflow_id": query.workflow_id,
+        "instrument_id": query.instrument_id,
+        "venue_id": query.venue_id,
+        "schema": mongodb::bson::from_document::<Value>(schema.clone())
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
+        "snapshot": mongodb::bson::from_document::<Value>(snapshot.clone())
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
+        "last_event_ts_ms": document.get_i64("last_event_ts_ms").ok(),
+        "last_event_id": document.get_str("last_event_id").ok(),
+        "execution_authorized": false
+    })))
+}
+
