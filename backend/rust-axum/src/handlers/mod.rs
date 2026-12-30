@@ -8701,6 +8701,10 @@ pub(crate) async fn ingest(
                                                             payload["broker_id"] = serde_json::json!(worker_key.broker);
                                                             payload["account_id"] = serde_json::json!(worker_key.account);
                                                             payload["instrument_id"] = serde_json::json!(worker_key.instrument);
+                                                            payload["decision_authority"] = serde_json::json!("account_adaptive_mechanics");
+                                                            payload["live_decision_authority"] = serde_json::json!(true);
+                                                            payload["execution_authorized"] = serde_json::json!(false);
+                                                            payload["orders_authorized"] = serde_json::json!(false);
                                                             payload["decision_record_id"] = serde_json::json!(format!(
                                                                 "{}:{}|{}:{}|{}:{}|{}:{}|{}|window",
                                                                 worker_key.owner.len(), worker_key.owner,
