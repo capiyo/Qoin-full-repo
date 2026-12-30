@@ -520,6 +520,10 @@ mod tests {
         assert_eq!(snap.feeders[1].normalized_value,Some((0.5-0.5f64.tanh()).clamp(0.0,1.0)));
         assert_eq!(snap.feeders[2].normalized_value,None);
         assert_eq!(snap.mainstreams[0].coverage,1.0); assert_eq!(snap.mainstreams[1].normalized_value,None);
+        assert_eq!(snap.feeders[2].status, FeederStatus::Missing);
+        assert!(snap.normalized_market_vector.iter().flatten().all(|value| (0.0..=1.0).contains(value)));
+        assert_eq!(snap.normalized_market_vector[0], snap.mainstreams[0].normalized_value);
+        assert_eq!(snap.market_normalized_value, snap.market_directional_value.map(|value| ((value+1.0)*0.5).clamp(0.0,1.0)));
         assert_eq!(snap.layer_keys.len(), 6);
         assert_eq!(snap.all_layer_relationships.len(), 6);
         assert!(snap.all_layer_relationships.iter().all(|row| row.len() == 6));
