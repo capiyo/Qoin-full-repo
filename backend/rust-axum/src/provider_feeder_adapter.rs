@@ -151,7 +151,8 @@ pub(crate) fn measurements_from_provider_state(
             let source = source_value(&feeder.source, state)
                 .ok_or_else(|| format!("unsupported provider feeder source contract: {}", feeder.source))?;
             let observed_at_ms = source.observed_at_ms.unwrap_or(0);
-            let age_ms = event.ts_ms.saturating_sub(observed_at_ms);\n            let causal = observed_at_ms > 0 && observed_at_ms <= event.ts_ms && age_ms <= source.max_age_ms;
+            let age_ms = event.ts_ms.saturating_sub(observed_at_ms);
+            let causal = observed_at_ms > 0 && observed_at_ms <= event.ts_ms && age_ms <= source.max_age_ms;
             result.push(FeederMeasurement {
                 key: feeder.key.clone(),
                 raw_value: if causal { source.value } else { None },
