@@ -258,10 +258,11 @@ function FeederCanvas({feeders,width,hierarchy,mainstreamKey}:{feeders:Hierarchy
       const u=1-t;return a.map((v,i)=>v*u*u+2*c[i]*u*t+b[i]*t*t);
     };
     const feederLinks=hierarchy?.feeder_relationship_states??[];
+    const feederLinkByKey=new Map(feederLinks.map(link=>[link.source_key+"->"+link.target_key,link]));
     const learnedStrength=(left:string,right:string)=>{
       const source=left.replace(/^feeder:/,""),target=right.replace(/^feeder:/,"");
-      const forward=feederLinks.find(link=>link.source_key===source&&link.target_key===target&&link.status==="active");
-      const reverse=feederLinks.find(link=>link.source_key===target&&link.target_key===source&&link.status==="active");
+      const forward=feederLinkByKey.get(source+"->"+target);
+      const reverse=feederLinkByKey.get(target+"->"+source);
       return Math.max(forward?forward.weight*forward.confidence:0,reverse?reverse.weight*reverse.confidence:0);
     };
     let edgeIndex=0;
