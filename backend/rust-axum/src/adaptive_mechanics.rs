@@ -3639,7 +3639,7 @@ mod adaptive_mechanics_registry_replay_tests {
         discover_adaptive_schema(&metadata, &capabilities).unwrap()
     }
 
-    fn replay_window(schema: &AdaptiveVariableSchema, index: usize) -> AdaptiveWindowSnapshot {
+    pub(super) fn replay_window(schema: &AdaptiveVariableSchema, index: usize) -> AdaptiveWindowSnapshot {
         let start = 1_800_000_000_000_i64 + index as i64 * ADAPTIVE_WINDOW_DURATION_MS;
         let cutoff = start + ADAPTIVE_WINDOW_DURATION_MS;
         let phase = index as f64 * 0.31;
