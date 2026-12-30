@@ -7258,7 +7258,7 @@ pub(crate) async fn ingest(
                                 quality: if mainstream.directional_value.is_some() {
                                     mainstream.coverage.clamp(0.0, 1.0)
                                 } else { 0.0 },
-                                source: format!("provider_feeder_hierarchy:{}", hierarchy.instrument_id),
+                                source: entry.schema.variables.iter().find(|definition| definition.key == mainstream.key).map(|definition| definition.source.clone()).unwrap_or_default(),
                                 event_time_ms: source_time,
                                 available_at_ms: hierarchy.event_time_ms,
                             }
@@ -7681,7 +7681,7 @@ pub(crate) async fn ingest(
                                                     quality: if mainstream.directional_value.is_some() {
                                                         mainstream.coverage.clamp(0.0, 1.0)
                                                     } else { 0.0 },
-                                                    source: format!("provider_feeder_hierarchy:{}", schema.schema_fingerprint),
+                                                    source: schema.variables.iter().find(|definition| definition.key == mainstream.key).map(|definition| definition.source.clone()).unwrap_or_default(),
                                                     event_time_ms: source_time,
                                                     available_at_ms: hierarchy_snapshot.event_time_ms,
                                                 }
