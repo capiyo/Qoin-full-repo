@@ -176,13 +176,15 @@ export type QoinAdaptiveHierarchySnapshot = {
   mainstream_relationship_states: QoinAdaptiveHierarchyRelationship[];
 };
 export type QoinAdaptiveHierarchy = {
-  schema_fingerprint: string;
-  observations: number;
-  feeder_count: number;
-  mainstream_count: number;
-  layer_keys: string[];
+  schema_fingerprint?: string;
+  observations?: number;
+  feeder_count?: number;
+  mainstream_count?: number;
+  layer_keys?: string[];
   normalized_snapshot: QoinAdaptiveHierarchySnapshot;
-  persisted_in_same_account_checkpoint: boolean;
+  source?: string;
+  persisted?: boolean;
+  persisted_in_same_account_checkpoint?: boolean;
 };
 
 export type QoinVectorDecision = {
