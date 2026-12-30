@@ -4300,6 +4300,55 @@ mod causal_dependency_promotion_tests {
     }
 
     #[test]
+    fn dependency_deactivates_after_three_consecutive_failed_held_out_validations() {
+        let schema = schema();
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        let base = 1_800_000_000_000_i64;
+        let samples = (0..MAX_CROSS_VARIABLE_SAMPLES).map(|index| {
+            let x = (index as f64 * 0.37).sin() * 0.8;
+            let previous = ((index as f64 - 1.0) * 0.37).sin() * 0.8;
+            CrossVariableDependencySample {
+                source_value: x,
+                previous_target_value: previous,
+                target_value: x,
+                event_time_ms: base + index as i64 * ADAPTIVE_WINDOW_DURATION_MS,
+            }
+        }).collect::<Vec<_>>();
+        let last_at = samples.last().unwrap().event_time_ms;
+        learner.cross_variable_dependencies.push(CrossVariableDependencyState {
+            source_key: "source".into(), target_key: "target".into(), samples,
+            active: true, signed_influence: 1.0, normalized_weight: 1.0,
+            improvement_score: 1.0, baseline_validation_mse: 0.1,
+            linked_validation_mse: 0.0, validation_samples: 12,
+            validation_passes: 1, failed_validation_passes: 0,
+            last_validation_at_ms: Some(last_at),
+        });
+        learner.variable_registry.iter_mut().find(|entry| entry.key == "target").unwrap()
+            .cross_variable_dependencies = vec!["source".into()];
+        learner.last_completed_values = vec![Some(0.4), Some(0.2)];
+        learner.last_completed_at_ms = Some(last_at);
+        for step in 1..=16 {
+            let event_time = last_at + step * ADAPTIVE_WINDOW_DURATION_MS;
+            let previous_target = learner.last_completed_values[1].unwrap();
+            let current = vec![
+                Some((step as f64 * 0.41).sin() * 0.8),
+                Some((previous_target + 0.005 * (step as f64 * 0.73).sin()).clamp(-1.0, 1.0)),
+            ];
+            update_cross_variable_dependencies(&mut learner, &schema, &current, event_time).unwrap();
+            learner.last_completed_values = current;
+            learner.last_completed_at_ms = Some(event_time);
+        }
+        let dependency = learner.cross_variable_dependencies.iter()
+            .find(|dependency| dependency.source_key == "source" && dependency.target_key == "target")
+            .unwrap();
+        assert!(!dependency.active);
+        assert_eq!(dependency.failed_validation_passes, CROSS_VARIABLE_DEACTIVATION_FAILURES);
+        assert_eq!(dependency.normalized_weight, 0.0);
+        assert!(learner.variable_registry.iter().find(|entry| entry.key == "target").unwrap()
+            .cross_variable_dependencies.is_empty());
+    }
+
+    #[test]
     fn previous_completed_bar_link_requires_strict_held_out_improvement_and_replays() {
         let schema = schema();
         let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
