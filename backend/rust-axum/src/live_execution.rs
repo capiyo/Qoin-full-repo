@@ -642,6 +642,15 @@ async fn release_owner_portfolio_risk_lock(
     }
 }
 
+fn account_local_risk_fraction(policy: &PortfolioRiskPolicy) -> Decimal {
+    let conservative_cap = Decimal::new(25, 4); // 0.25% of this exact account's equity per entry.
+    if policy.max_risk_fraction < conservative_cap {
+        policy.max_risk_fraction
+    } else {
+        conservative_cap
+    }
+}
+
 fn account_local_protective_stop_price(
     order: &crate::broker_contract::NormalizedOrder,
     quote: &BrokerQuote,
@@ -670,7 +679,7 @@ fn account_local_protective_stop_price(
     let expected_distance = midpoint.checked_mul(expected_move)
         .and_then(|value| value.checked_div(Decimal::from(10_000)))
         .ok_or("account timing stop distance arithmetic failed")?;
-    let risk_budget = account.equity.checked_mul(policy.max_risk_fraction)
+    let risk_budget = account.equity.checked_mul(account_local_risk_fraction(policy))
         .ok_or("account risk budget arithmetic failed")?;
     let account_value_per_price_unit = order.quantity
         .checked_mul(instrument.contract_multiplier)
@@ -2329,7 +2338,7 @@ pub(crate) async fn dispatch_state_paced_order(
             "direction": &edge.direction,
             "schema_fingerprint": &checkpoint.schema.schema_fingerprint,
             "account_equity": account_snapshot.equity,
-            "risk_fraction": portfolio_policy.max_risk_fraction,
+            "risk_fraction": account_local_risk_fraction(&portfolio_policy),
             "risk_budget_account_currency": risk_budget,
             "expected_move_bps": calibration.expected_move_bps,
             "expected_move_distance": expected_distance,
