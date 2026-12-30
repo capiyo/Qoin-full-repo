@@ -583,17 +583,19 @@ pub(super) async fn observe(
     }
 
     // Feed the same hierarchy snapshot into the existing adaptive decision learner.
-    // A missing feeder aggregate leaves the canonical mainstream observation untouched.
+    // An unavailable feeder aggregate remains missing; never fall back to a caller-
+    // supplied mainstream value when its provider feeder group has no evidence.
     let mut effective_snapshot = request.snapshot.clone();
     if let Some((_, _, hierarchy_snapshot)) = hierarchy_result.as_ref() {
         for mainstream in &hierarchy_snapshot.mainstreams {
             if let Some(observation) = effective_snapshot.variables.iter_mut()
                 .find(|observation| observation.key == mainstream.key)
             {
-                if let Some(direction) = mainstream.directional_value {
-                    observation.value = Some(direction.clamp(-1.0, 1.0));
-                    observation.quality = mainstream.coverage.clamp(0.0, 1.0);
-                }
+                observation.value = mainstream.directional_value
+                    .map(|direction| direction.clamp(-1.0, 1.0));
+                observation.quality = if observation.value.is_some() {
+                    mainstream.coverage.clamp(0.0, 1.0)
+                } else { 0.0 };
             }
         }
     }
