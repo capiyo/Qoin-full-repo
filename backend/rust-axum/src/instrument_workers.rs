@@ -51,6 +51,8 @@ pub struct AdaptiveMechanicsWorkerCheckpoint {
     pub last_decision: Option<crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
     #[serde(default)]
     pub last_decision_at_ms: Option<i64>,
+    #[serde(default)]
+    pub edge_lifecycle: Option<crate::edge_lifecycle::EdgeLifecycleState>,
     pub hierarchy_workflow_id: String,
 }
 
@@ -66,7 +68,13 @@ impl AdaptiveMechanicsWorkerCheckpoint {
             return Err("Adaptive Mechanics checkpoint worker identity mismatch".into());
         }
         self.relationship_state.validate_for_schema(&self.schema)
-            .map_err(|error| format!("Adaptive Mechanics worker checkpoint invalid: {error}"))
+            .map_err(|error| format!("Adaptive Mechanics worker checkpoint invalid: {error}"))?;
+        if let Some(edge) = self.edge_lifecycle.as_ref() {
+            edge.validate_checkpoint(
+                &self.schema.instrument_id, &self.schema.venue_id, &self.schema.schema_fingerprint,
+            ).map_err(|error| format!("Adaptive Mechanics worker edge lifecycle invalid: {error}"))?;
+        }
+        Ok(())
     }
 }
 
@@ -2211,6 +2219,7 @@ mod tests {
             relationship_state,
             last_decision: Some(decision),
             last_decision_at_ms: Some(timestamp),
+            edge_lifecycle: None,
             hierarchy_workflow_id: adaptive_mechanics_workflow_id(&worker),
         };
         assert!(checkpoint.validate_for_worker(&worker).is_ok());
@@ -2836,6 +2845,7 @@ mod adaptive_mechanics_worker_scope_tests {
             owner_uid: key.owner.clone(), broker_id: key.broker.clone(),
             account_id: key.account.clone(), worker_instrument_id: key.instrument.clone(),
             schema, relationship_state, last_decision: None, last_decision_at_ms: None,
+            edge_lifecycle: None,
             hierarchy_workflow_id: adaptive_mechanics_workflow_id(&key),
         };
         assert!(checkpoint.validate_for_worker(&key).is_ok());
