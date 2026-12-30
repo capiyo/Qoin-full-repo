@@ -225,12 +225,11 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
     // Draw only outcome-validated directed mainstream links. Descriptive
     // same-bar correlations are not substitutes for learned influence weights.
     const mainstreamLinks = hierarchy?.mainstream_relationship_states ?? [];
+    const mainstreamLinkByKey = new Map(mainstreamLinks.map(link => [link.source_key + "->" + link.target_key, link]));
     for (let from = 0; from < domains.length; from++) {
       for (let to = from + 1; to < domains.length; to++) {
-        const forward = mainstreamLinks.find(link =>
-          link.source_key === domains[from].key && link.target_key === domains[to].key);
-        const reverse = mainstreamLinks.find(link =>
-          link.source_key === domains[to].key && link.target_key === domains[from].key);
+        const forward = mainstreamLinkByKey.get(domains[from].key + "->" + domains[to].key);
+        const reverse = mainstreamLinkByKey.get(domains[to].key + "->" + domains[from].key);
         const strength = Math.max(
           forward?.status === "active" ? forward.weight * forward.confidence : 0,
           reverse?.status === "active" ? reverse.weight * reverse.confidence : 0,
@@ -270,14 +269,15 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
     }),
   ];
   const feederLinks = hierarchy?.feeder_relationship_states ?? [];
+  const feederLinkByKey = new Map(feederLinks.map(link => [link.source_key + "->" + link.target_key, link]));
   const edges: SceneEdge[] = [];
   observedFeeders.forEach((feeder, i) => {
     edges.push({ from: i + 1, to: 0,
       strength: Math.max(0, Math.min(1, feeder.learned_influence * feeder.quality)) });
     for (let j = i + 1; j < observedFeeders.length; j++) {
       const other = observedFeeders[j];
-      const forward = feederLinks.find(link => link.source_key === feeder.key && link.target_key === other.key);
-      const reverse = feederLinks.find(link => link.source_key === other.key && link.target_key === feeder.key);
+      const forward = feederLinkByKey.get(feeder.key + "->" + other.key);
+      const reverse = feederLinkByKey.get(other.key + "->" + feeder.key);
       const strength = Math.max(
         forward?.status === "active" ? forward.weight * forward.confidence : 0,
         reverse?.status === "active" ? reverse.weight * reverse.confidence : 0,
