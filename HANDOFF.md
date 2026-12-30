@@ -1468,3 +1468,17 @@ Finish account-scoped position settlement and reconciliation integration. Ensure
 ### Exact next implementation action
 
 Review the latest code and continue by binding all close-operation reads to the exact durable operation's owner/broker/account/instrument/provider-position and opening account identity. Confirm the broker_position_operations reconciliation path validates pre-close snapshot identity, provider receipt identity, provider report position IDs, report order/cumulative quantities, and fresh inventory before settlement; then ensure the settlement summary and every fill row are idempotent on retry and never overwrite another account's rows. Add regression cases for partial-fill retries, fee conversion requirements, realized P&L, same execution ID across accounts, same position ID across accounts, and stale/mismatched opening association. Do not run builds, tests, compilers, formatters, scripts or CI.
+
+
+## Close reconciliation now binds association and converted accounting identity — 2026-12-30 — UNTESTED
+
+- `6c008ffb33a97e489e28ecd0286163ae4e7a72cd` validates the durable provider close receipt's broker, account, client idempotency key and broker order ID before querying provider status.
+- `933cddbc587982f91acb7170ec62ce53770e4038` validates the pre-close provider position snapshot, broker instrument contract and receipt before accepting execution reports for settlement.
+- `9dbbce10ec4d5e732a92e6ed67ddb09fa545151f` requires a new account-scoped close operation to match its opening timing association, decision, risk plan, schema, edge, session, worker and association fencing identities before settlement recovery. `8c7fe8b410dfdc4cb9e28e8190592c818d805901` tests same-instrument cross-account association rejection. `ee2562fe9ff11f2503fa48c35ac43c9a23c680a8` and `173c40ea9901898a9e536079773e855c2e0c05b1` also bind opening pattern/model identity into close and timing-exit instruction recovery.
+- `2b9e665489a7dcbafc6f26269f5764384fc7c68d` requires a verified live account mapping during close reconciliation.
+- `46121dab3cff4de91cf2bd9a6e8c75197b33055f` converts opening and closing prices into account currency before realized P&L calculation. `ca6f9294c850da65ae069c52a6ec1778c495b9c0` adds quote-currency fee conversion coverage; `1521f813cf5aa2290554dbb66d1e29e2159308b0` passes the instrument's persisted quote-to-account conversion into reconciliation. `b8a5a245e81b4beff849a9f6606ece7dcf28eabd` tests invalid conversion-rate rejection. Third-currency fees without an explicit conversion remain unsettled rather than guessed.
+- All changes remain **UNTESTED**. No build, compiler, formatter, test, script or CI was run. No deployment or real broker order was performed.
+
+### Exact next implementation action
+
+Complete the final reconciliation pass. Confirm settlement replay after partial fill-ledger append and before summary append remains exact and idempotent; compare every existing fill row's account/position/opening identity before accepting replay. Ensure partial close quantity, remaining provider inventory and settlement remaining_quantity agree, and update only the matching association under its fencing generation. Verify automatic timing-exit instructions preserve the same association identity through accepted, uncertain, partially filled, settled and closed states. Add explicit test coverage for two accounts with the same instrument, provider position ID and execution ID, plus partial close and delayed fee/FX settlement. Do not run builds, tests, compilers, formatters, scripts or CI.
