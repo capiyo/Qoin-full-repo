@@ -948,10 +948,9 @@ impl AdaptiveRelationshipState {
         }) {
             return Err(AdaptiveMechanicsError::OutOfOrderWindow);
         }
+        // A completed bar with no available coordinates still advances causal
+        // chronology. Its missing values remain None and cannot train any pair.
         let values = ordered_values(schema, snapshot);
-        if values.iter().all(Option::is_none) {
-            return Err(AdaptiveMechanicsError::InvalidSnapshot);
-        }
         let n = values.len();
         // Pair-specific bivariate Welford updates. This remains statistically
         // correct when each provider feature has a different missing-data pattern.
