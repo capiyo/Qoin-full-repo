@@ -437,22 +437,56 @@ pub fn settle_position_close(
 }
 
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PositionCloseIdentity {
+    pub owner_uid: String,
+    pub opening_account_mechanics_decision_id: Option<String>,
+    pub opening_account_risk_plan_id: Option<String>,
+    pub opening_schema_fingerprint: Option<String>,
+    pub opening_edge_id: Option<String>,
+    pub opening_edge_generation: Option<i64>,
+    pub opening_session_generation: Option<i64>,
+    pub opening_worker_fencing_generation: Option<i64>,
+    pub association_fencing_generation: Option<i64>,
+}
+
 /// Persist every close execution and its aggregate settlement as immutable,
 /// idempotent MongoDB records. The summary is written only after all fill rows
 /// are durable, so retries can safely finish a partially completed append.
 pub async fn persist_position_close_settlement(
     fill_collection: &mongodb::Collection<mongodb::bson::Document>,
     settlement_collection: &mongodb::Collection<mongodb::bson::Document>,
-    owner_uid: &str,
+    identity: &PositionCloseIdentity,
     idempotency_key: &str,
     settlement: &PositionCloseSettlement,
 ) -> Result<(), AccountingError> {
     use mongodb::bson::{doc, to_document};
     use mongodb::options::IndexOptions;
     use mongodb::IndexModel;
-    if owner_uid.trim().is_empty() || idempotency_key.trim().is_empty()
+    if identity.owner_uid.trim().is_empty() || idempotency_key.trim().is_empty()
         || settlement.account_id.trim().is_empty() || settlement.position_id.trim().is_empty()
-        || settlement.fills.is_empty()
+        || settlement.instrument_id.trim().is_empty() || settlement.fills.is_empty()
+        || identity.opening_account_mechanics_decision_id.as_deref().is_some_and(str::is_empty)
+        || identity.opening_account_risk_plan_id.as_deref().is_some_and(str::is_empty)
+        || identity.opening_schema_fingerprint.as_deref().is_some_and(str::is_empty)
+        || identity.opening_edge_id.as_deref().is_some_and(str::is_empty)
+    { return Err(AccountingError::InvalidIdentity); }
+    if let Some(decision_id) = identity.opening_account_mechanics_decision_id.as_deref() {
+        if identity.opening_account_risk_plan_id.as_deref() != Some(decision_id)
+            || identity.opening_schema_fingerprint.as_deref().unwrap_or_default().is_empty()
+            || identity.opening_edge_id.as_deref().unwrap_or_default().is_empty()
+            || identity.opening_edge_generation.unwrap_or_default() <= 0
+            || identity.opening_session_generation.unwrap_or_default() <= 0
+            || identity.opening_worker_fencing_generation.unwrap_or_default() <= 0
+        { return Err(AccountingError::InvalidIdentity); }
+    }
+    if identity.opening_account_mechanics_decision_id.is_none()
+        && (identity.opening_account_risk_plan_id.is_some()
+            || identity.opening_schema_fingerprint.is_some()
+            || identity.opening_edge_id.is_some()
+            || identity.opening_edge_generation.is_some()
+            || identity.opening_session_generation.is_some()
+            || identity.opening_worker_fencing_generation.is_some())
     { return Err(AccountingError::InvalidIdentity); }
 
     let fill_index = IndexModel::builder()
@@ -471,10 +505,18 @@ pub async fn persist_position_close_settlement(
     for fill in &settlement.fills {
         let mut row = to_document(fill).map_err(|error| AccountingError::Persistence(error.to_string()))?;
         row.insert("_id", format!("{}|{}|{}|{}", owner_uid, settlement.broker_id, settlement.account_id, fill.execution_id));
-        row.insert("owner_uid", owner_uid);
+        row.insert("owner_uid", &identity.owner_uid);
         row.insert("broker_id", &settlement.broker_id);
         row.insert("position_id", &settlement.position_id);
         row.insert("idempotency_key", idempotency_key);
+        row.insert("opening_account_mechanics_decision_id", identity.opening_account_mechanics_decision_id.clone());
+        row.insert("opening_account_risk_plan_id", identity.opening_account_risk_plan_id.clone());
+        row.insert("opening_schema_fingerprint", identity.opening_schema_fingerprint.clone());
+        row.insert("opening_edge_id", identity.opening_edge_id.clone());
+        row.insert("opening_edge_generation", identity.opening_edge_generation);
+        row.insert("opening_session_generation", identity.opening_session_generation);
+        row.insert("opening_worker_fencing_generation", identity.opening_worker_fencing_generation);
+        row.insert("association_fencing_generation", identity.association_fencing_generation);
         row.insert("record_type", "position_close_execution");
         match fill_collection.insert_one(row.clone(), None).await {
             Ok(_) => {}
@@ -501,8 +543,16 @@ pub async fn persist_position_close_settlement(
 
     let mut summary = to_document(settlement).map_err(|error| AccountingError::Persistence(error.to_string()))?;
     summary.insert("_id", format!("{}|{}", owner_uid, idempotency_key));
-    summary.insert("owner_uid", owner_uid);
+    summary.insert("owner_uid", &identity.owner_uid);
     summary.insert("idempotency_key", idempotency_key);
+    summary.insert("opening_account_mechanics_decision_id", identity.opening_account_mechanics_decision_id.clone());
+    summary.insert("opening_account_risk_plan_id", identity.opening_account_risk_plan_id.clone());
+    summary.insert("opening_schema_fingerprint", identity.opening_schema_fingerprint.clone());
+    summary.insert("opening_edge_id", identity.opening_edge_id.clone());
+    summary.insert("opening_edge_generation", identity.opening_edge_generation);
+    summary.insert("opening_session_generation", identity.opening_session_generation);
+    summary.insert("opening_worker_fencing_generation", identity.opening_worker_fencing_generation);
+    summary.insert("association_fencing_generation", identity.association_fencing_generation);
     summary.insert("record_type", "position_close_settlement");
     match settlement_collection.insert_one(summary.clone(), None).await {
         Ok(_) => Ok(()),
