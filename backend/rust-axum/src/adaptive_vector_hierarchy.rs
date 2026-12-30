@@ -531,7 +531,7 @@ impl HierarchicalVectorLearner {
                 }
             }
         }
-        let mut layer_values = normalized.iter().map(|f| f.directional_value)
+        let mut layer_values = normalized.iter().map(|f| f.interconnected_directional_value)
             .chain(values.iter().copied()).collect::<Vec<_>>();
         let mut layer_qualities = normalized.iter().map(|f| f.quality)
             .chain(mainstreams.iter().map(|m|m.coverage)).collect::<Vec<_>>();
