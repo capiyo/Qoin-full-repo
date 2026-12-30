@@ -300,8 +300,8 @@ pub(crate) async fn queue_edge_outcome_for_observed_workflows(
         let snapshot: crate::adaptive_vector_hierarchy::HierarchicalVectorSnapshot =
             mongodb::bson::from_document(snapshot_doc)
                 .map_err(|e| format!("hierarchy snapshot decode failed while queueing outcome: {e}"))?;
-        let feeder_values = snapshot.feeders.iter().filter_map(|feeder|
-            (feeder.quality >= 0.25).then(|| feeder.normalized_value.map(|value| (feeder.key.clone(), value))).flatten()
+        let feeder_values = snapshot.feeders.iter().filter(|feeder| feeder.quality >= 0.25).filter_map(|feeder|
+            feeder.normalized_value.map(|value| (feeder.key.clone(), value))
         ).collect::<BTreeMap<_, _>>();
         if feeder_values.is_empty() { continue; }
         let existing = learner.pending_outcomes.iter().find(|sample|
