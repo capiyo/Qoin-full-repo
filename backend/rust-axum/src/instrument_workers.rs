@@ -39,6 +39,44 @@ impl InstrumentWorkerKey {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AdaptiveMechanicsWorkerCheckpoint {
+    pub owner_uid: String,
+    pub broker_id: String,
+    pub account_id: String,
+    pub worker_instrument_id: String,
+    pub schema: crate::adaptive_mechanics::AdaptiveVariableSchema,
+    pub relationship_state: crate::adaptive_mechanics::AdaptiveRelationshipState,
+    #[serde(default)]
+    pub last_decision: Option<crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
+    #[serde(default)]
+    pub last_decision_at_ms: Option<i64>,
+    pub hierarchy_workflow_id: String,
+}
+
+impl AdaptiveMechanicsWorkerCheckpoint {
+    pub fn validate_for_worker(&self, key: &InstrumentWorkerKey) -> Result<(), String> {
+        if self.owner_uid != key.owner || self.broker_id != key.broker
+            || self.account_id != key.account || self.worker_instrument_id != key.instrument
+            || self.schema.venue_id != key.broker
+            || self.hierarchy_workflow_id != adaptive_mechanics_workflow_id(key)
+            || self.last_decision_at_ms.is_some_and(|timestamp| timestamp <= 0)
+        {
+            return Err("Adaptive Mechanics checkpoint worker identity mismatch".into());
+        }
+        self.relationship_state.validate_for_schema(&self.schema)
+            .map_err(|error| format!("Adaptive Mechanics worker checkpoint invalid: {error}"))
+    }
+}
+
+pub fn adaptive_mechanics_workflow_id(key: &InstrumentWorkerKey) -> String {
+    format!(
+        "live-account:{}:{}|{}:{}|{}:{}|{}:{}",
+        key.owner.len(), key.owner, key.broker.len(), key.broker,
+        key.account.len(), key.account, key.instrument.len(), key.instrument,
+    )
+}
+
 /// All mutable learning and scanner data is nested in this worker-local value.
 /// No instance is cloned from another instrument or stored in a global learner.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -53,6 +91,8 @@ pub struct InstrumentWorkerState {
     pub learning_state: serde_json::Value,
     /// Per-worker activity-bar timing state; absent only for legacy checkpoints
     /// until the canonical provider instrument specification is first observed.
+    #[serde(default)]
+    pub adaptive_mechanics: Option<AdaptiveMechanicsWorkerCheckpoint>,
     #[serde(default)]
     pub adaptive_timing: Option<AdaptiveTimingState>,
     /// Compact provider-event watermark and bounded duplicate IDs; never raw ticks.
@@ -83,7 +123,7 @@ pub struct InstrumentWorkerState {
 impl Default for InstrumentWorkerState {
     fn default() -> Self {
         Self {
-            schema_version: 5,
+            schema_version: 6,
             engine: serde_json::json!({}),
             scanner: serde_json::json!({}),
             learned_weights: HashMap::new(),
@@ -91,6 +131,7 @@ impl Default for InstrumentWorkerState {
             patterns: HashMap::new(),
             thresholds: HashMap::new(),
             learning_state: serde_json::json!({"status":"warming_up"}),
+            adaptive_mechanics: None,
             adaptive_timing: None,
             provider_activity_cursor: None,
             provider_activity_threshold: None,
@@ -170,6 +211,10 @@ enum WorkerCommand {
     SetOpenTradeTiming { trade: OpenTradeTiming, reply: oneshot::Sender<Result<(), String>> },
     ClearOpenTradeTiming { reply: oneshot::Sender<Result<(), String>> },
     TightenOpenTradeStop { proposed_stop: f64, reply: oneshot::Sender<bool> },
+    SetAdaptiveMechanics {
+        checkpoint: AdaptiveMechanicsWorkerCheckpoint,
+        reply: oneshot::Sender<Result<(), String>>,
+    },
     Snapshot(oneshot::Sender<WorkerSnapshot>),
     Stop(oneshot::Sender<()>),
 }
@@ -765,6 +810,27 @@ impl InstrumentWorkerSupervisor {
         rx.await.map_err(|_| "instrument worker stop update reply was lost".to_owned())
     }
 
+    /// Persist a validated Adaptive Mechanics checkpoint inside this exact
+    /// owner/broker/account/instrument worker. No shared learner fallback exists.
+    pub async fn set_adaptive_mechanics_checkpoint(
+        &self,
+        key: &InstrumentWorkerKey,
+        checkpoint: AdaptiveMechanicsWorkerCheckpoint,
+    ) -> Result<(), String> {
+        checkpoint.validate_for_worker(key)?;
+        if !self.owns_worker_lease(key).await {
+            return Err("Adaptive Mechanics worker lease is not owned".into());
+        }
+        let tx = {
+            let workers = self.workers.lock().await;
+            workers.get(key).ok_or_else(|| "instrument worker is not running".to_owned())?.tx.clone()
+        };
+        let (reply, rx) = oneshot::channel();
+        tx.send(WorkerCommand::SetAdaptiveMechanics { checkpoint, reply }).await
+            .map_err(|_| "instrument worker channel is closed".to_owned())?;
+        rx.await.map_err(|_| "Adaptive Mechanics checkpoint reply was lost".to_owned())?
+    }
+
     pub async fn snapshot(&self, key: &InstrumentWorkerKey) -> Result<WorkerSnapshot, &'static str> {
         let workers = self.workers.lock().await;
         let worker = workers.get(key).ok_or("instrument worker is not running")?;
@@ -998,7 +1064,13 @@ fn migrate_worker_state_schema(mut state: InstrumentWorkerState) -> Result<Instr
             state.provider_activity_accumulator = 0.0;
             state.schema_version = 5;
         }
-        5 => {}
+        5 => {
+            // The worker-local Adaptive Mechanics slot is new in v6. It starts
+            // empty and is never seeded from another worker's shared learner.
+            state.adaptive_mechanics = None;
+            state.schema_version = 6;
+        }
+        6 => {}
         _ => return Err("worker checkpoint schema version is unsupported"),
     }
     Ok(state)
@@ -1942,6 +2014,24 @@ async fn run_worker(
                     }
                 }
                 let _ = reply.send(tightened);
+            }
+            WorkerCommand::SetAdaptiveMechanics { checkpoint, reply } => {
+                let result = checkpoint.validate_for_worker(&key);
+                if let Err(error) = result {
+                    let _ = reply.send(Err(error));
+                    continue;
+                }
+                state.adaptive_mechanics = Some(checkpoint);
+                state.revision = state.revision.saturating_add(1);
+                if let Some(database) = database.as_ref() {
+                    if let Err(error) = persist_worker_state(
+                        database, &key, &state, &lease_owner, fencing_generation, lease_duration_ms,
+                    ).await {
+                        let _ = reply.send(Err(error.to_owned()));
+                        break;
+                    }
+                }
+                let _ = reply.send(Ok(()));
             }
             WorkerCommand::Snapshot(reply) => {
                 let _ = reply.send(WorkerSnapshot { key: key.clone(), state: state.clone() });
