@@ -4381,3 +4381,124 @@ mod causal_dependency_promotion_tests {
         assert_ne!(decision.cross_variable_contributions[1], 0.0);
     }
 }
+
+
+#[cfg(test)]
+mod provider_feeder_full_replay_tests {
+    use super::*;
+    use crate::adaptive_vector_hierarchy::{FeederMeasurement, FeederStatus, HierarchicalVectorLearner, HierarchicalVectorSnapshot};
+
+    fn replay_schema() -> AdaptiveVariableSchema {
+        let metadata = InstrumentFeatureMetadata {
+            instrument_id: "provider-replay-instrument".into(),
+            venue_id: "binance_usdm".into(),
+            market_type: "derivatives".into(),
+            supported_variable_keys: vec![
+                "order_flow_imbalance".into(), "realized_volatility".into(), "session_momentum".into(),
+            ],
+        };
+        let capabilities = vec![
+            ProviderVariableCapability { key: "order_flow_imbalance".into(), label: "Order flow".into(),
+                source: "provider:order-flow".into(), prior_directional_weight: 0.5, enabled: true },
+            ProviderVariableCapability { key: "realized_volatility".into(), label: "Volatility".into(),
+                source: "provider:volatility".into(), prior_directional_weight: -0.3, enabled: true },
+            ProviderVariableCapability { key: "session_momentum".into(), label: "Session momentum".into(),
+                source: "provider:session".into(), prior_directional_weight: 0.2, enabled: true },
+        ];
+        discover_adaptive_schema(&metadata, &capabilities).unwrap()
+    }
+
+    fn measurements(schema: &crate::adaptive_vector_hierarchy::HierarchicalVectorSchema,
+        index: usize, cutoff: i64) -> Vec<FeederMeasurement> {
+        schema.mainstreams.iter().flat_map(|mainstream| mainstream.feeders.iter()).map(|feeder| {
+            let phase = index as f64 * 0.29;
+            let missing = index == 4 && feeder.source == "symbol_state.signed_quote_flow";
+            let stale = index == 7 && feeder.source == "symbol_state.event_intensity";
+            let invalid = index == 9 && feeder.source == "symbol_state.ewma_abs_return";
+            let raw_value = match feeder.source.as_str() {
+                "symbol_state.order_flow_imbalance" => Some(phase.sin()),
+                "symbol_state.signed_quote_flow" => Some(phase.cos() * 10_000.0),
+                "symbol_state.ewma_abs_return" => Some(0.004 + phase.sin().abs() * 0.002),
+                "symbol_state.event_intensity" => Some(2.0 + phase.cos().abs() * 2.0),
+                "symbol_state.session_momentum" => Some(phase.sin() * 0.02),
+                _ => None,
+            };
+            FeederMeasurement {
+                key: feeder.key.clone(),
+                raw_value: if missing || stale || invalid { None } else { raw_value },
+                quality: if missing || stale || invalid { 0.0 } else { 1.0 },
+                source: feeder.source.clone(),
+                event_time_ms: if stale { cutoff - 120_000 } else { cutoff - 1_000 },
+                available_at_ms: cutoff - 500,
+                status: if stale { FeederStatus::Stale }
+                    else if missing { FeederStatus::Missing }
+                    else if invalid { FeederStatus::Invalid }
+                    else { FeederStatus::Available },
+            }
+        }).collect()
+    }
+
+    fn adaptive_window(schema: &AdaptiveVariableSchema, hierarchy: &HierarchicalVectorSnapshot,
+        cutoff: i64) -> AdaptiveWindowSnapshot {
+        AdaptiveWindowSnapshot {
+            instrument_id: schema.instrument_id.clone(), venue_id: schema.venue_id.clone(),
+            window_start_ms: cutoff - ADAPTIVE_WINDOW_DURATION_MS, event_time_cutoff_ms: cutoff,
+            variables: schema.variables.iter().map(|definition| {
+                let mainstream = hierarchy.mainstreams.iter().find(|item| item.key == definition.key).unwrap();
+                AdaptiveVariableObservation {
+                    key: definition.key.clone(),
+                    value: mainstream.directional_value,
+                    quality: if mainstream.directional_value.is_some() { mainstream.coverage } else { 0.0 },
+                    source: definition.source.clone(),
+                    event_time_ms: cutoff - 1_000,
+                    available_at_ms: cutoff - 500,
+                }
+            }).collect(),
+            spread_bps: Some(1.0), spread_age_ms: Some(100),
+        }
+    }
+
+    fn run(restart_after: Option<usize>) -> (Vec<(AdaptiveWindowSnapshot, HierarchicalVectorSnapshot, AdaptiveMechanicsDecision)>, Vec<u8>, Vec<u8>) {
+        let schema = replay_schema();
+        let hierarchy_schema = crate::provider_feeder_adapter::schema_for_adaptive_variables(&schema);
+        let mut hierarchy_learner = HierarchicalVectorLearner::new(&hierarchy_schema).unwrap();
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        learner.register_provider_feeders(&schema, &hierarchy_schema).unwrap();
+        let mut trace = Vec::new();
+        for index in 0..64 {
+            let cutoff = 1_800_000_000_000_i64 + (index as i64 + 1) * ADAPTIVE_WINDOW_DURATION_MS;
+            let provider_measurements = measurements(&hierarchy_schema, index, cutoff);
+            let hierarchy = hierarchy_learner.observe(&hierarchy_schema, cutoff, &provider_measurements).unwrap();
+            learner.register_provider_feeders(&schema, &hierarchy_schema).unwrap();
+            learner.observe_provider_feeder_snapshot(&schema, &hierarchy_schema, &hierarchy).unwrap();
+            learner.sync_provider_feeder_learning_state(&schema, &hierarchy_schema, &hierarchy_learner).unwrap();
+            let window = adaptive_window(&schema, &hierarchy, cutoff);
+            let decision = evaluate_adaptive_snapshot(&schema, &learner, &window,
+                &AdaptiveMechanicsConfig::default()).unwrap();
+            trace.push((window.clone(), hierarchy, decision));
+            learner.observe_window(&schema, &window).unwrap();
+            if restart_after == Some(index + 1) {
+                let relationship_checkpoint = learner.serialize_checkpoint().unwrap();
+                let hierarchy_checkpoint = hierarchy_learner.checkpoint().unwrap();
+                learner = AdaptiveRelationshipState::restore_checkpoint(&schema, &relationship_checkpoint).unwrap();
+                hierarchy_learner = HierarchicalVectorLearner::restore(&hierarchy_schema, &hierarchy_checkpoint).unwrap();
+            }
+        }
+        (trace, learner.serialize_checkpoint().unwrap(), hierarchy_learner.checkpoint().unwrap())
+    }
+
+    #[test]
+    fn provider_feeder_replay_matches_normal_identical_and_midpoint_restart_runs() {
+        let normal = run(None);
+        let identical = run(None);
+        let restarted = run(Some(32));
+        assert_eq!(normal, identical);
+        assert_eq!(normal, restarted);
+        assert!(normal.0.iter().any(|(_, hierarchy, _)| hierarchy.feeders.iter()
+            .any(|feeder| feeder.status == FeederStatus::Missing)));
+        assert!(normal.0.iter().any(|(_, hierarchy, _)| hierarchy.feeders.iter()
+            .any(|feeder| feeder.status == FeederStatus::Stale)));
+        assert!(normal.0.iter().any(|(_, hierarchy, _)| hierarchy.feeders.iter()
+            .any(|feeder| feeder.status == FeederStatus::Invalid)));
+    }
+}
