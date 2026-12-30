@@ -640,15 +640,22 @@ impl HierarchicalVectorLearner {
                 migrated.mainstream_relationships.insert(key.clone(), relationship.clone());
             }
         }
-        for (new_index, key) in migrated.feeder_keys.iter().enumerate() {
-            if let Some(old_index) = old.feeder_keys.iter().position(|candidate| candidate == key) {
-                if let Some(weight) = old.feeder_influence.get(key) {
-                    migrated.feeder_influence.insert(key.clone(), *weight);
-                }
-                if let Some(count) = old.feeder_outcome_counts.get(key) {
-                    migrated.feeder_outcome_counts.insert(key.clone(), *count);
-                }
-                let _ = (new_index, old_index);
+        let compatible_feeder_keys = schema.mainstreams.iter().flat_map(|mainstream| {
+            mainstream.feeders.iter().filter_map(|next_feeder| {
+                let previous = old_schema.mainstreams.iter()
+                    .flat_map(|previous_mainstream| previous_mainstream.feeders.iter())
+                    .find(|candidate| candidate.key == next_feeder.key)?;
+                (previous.source == next_feeder.source
+                    && previous.normalization == next_feeder.normalization)
+                    .then_some(next_feeder.key.clone())
+            })
+        }).collect::<BTreeSet<_>>();
+        for key in &compatible_feeder_keys {
+            if let Some(weight) = old.feeder_influence.get(key) {
+                migrated.feeder_influence.insert(key.clone(), *weight);
+            }
+            if let Some(count) = old.feeder_outcome_counts.get(key) {
+                migrated.feeder_outcome_counts.insert(key.clone(), *count);
             }
         }
         let old_main_n = old.mainstream_keys.len();
@@ -678,7 +685,7 @@ impl HierarchicalVectorLearner {
             }
         }
         migrated.pending_outcomes = old.pending_outcomes.into_iter().filter_map(|mut sample| {
-            sample.feeder_values.retain(|key, _| migrated.feeder_keys.contains(key));
+            sample.feeder_values.retain(|key, _| compatible_feeder_keys.contains(key));
             sample.mainstream_values.retain(|key, _| migrated.mainstream_keys.contains(key));
             if sample.feeder_values.is_empty() && sample.mainstream_values.is_empty() { None } else { Some(sample) }
         }).take(512).collect();
