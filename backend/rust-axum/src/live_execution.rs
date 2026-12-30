@@ -1908,7 +1908,10 @@ pub(crate) async fn get_position_operation(
                                                 && inventory_checked_at_ms.saturating_sub(position.observed_at_ms) <= 5_000
                                         );
                                         let current_by_id = positions.iter().find(|position|position.position_id==position_id);
-                                        let operation_instrument = operation.get_str("instrument_id").unwrap_or_default();
+                                        let operation_instrument = operation.get_str("instrument_id").ok()
+                                            .or_else(|| operation.get_document("pre_close_position")
+                                                .and_then(|position| position.get_str("instrument_id").ok()))
+                                            .unwrap_or_default();
                                         let current = current_by_id.filter(|position|
                                             operation_instrument.is_empty()
                                                 || position.instrument_id == operation_instrument
