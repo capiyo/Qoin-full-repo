@@ -457,7 +457,7 @@ impl HierarchicalVectorLearner {
                 let interaction_delta = self.feeder_relationships.values()
                     .filter(|relationship| relationship.target_key == f.key && relationship.status == "active")
                     .filter_map(|relationship| base_feeder_values.get(&relationship.source_key)
-                        .map(|source| source.1 * directional.unwrap_or(0.0)
+                        .map(|source| source.1 * (0.5 + 0.5 * directional.unwrap_or(0.0).abs())
                             * relationship.signed_influence * relationship.weight))
                     .sum::<f64>();
                 let interconnected_directional = directional.map(|raw| (raw + interaction_delta).clamp(-1.0, 1.0));
@@ -507,7 +507,7 @@ impl HierarchicalVectorLearner {
                 .filter(|relationship| relationship.target_key == target.key && relationship.status == "active")
                 .filter_map(|relationship| base_mainstream.get(&relationship.source_key)
                     .copied().flatten().zip(target.directional_value)
-                    .map(|(source, target_value)| source * target_value
+                    .map(|(source, target_value)| source * (0.5 + 0.5 * target_value.abs())
                         * relationship.signed_influence * relationship.weight))
                 .sum::<f64>();
             if let Some(base) = target.directional_value {
@@ -770,7 +770,9 @@ impl HierarchicalVectorLearner {
                     // Pair interaction is a distinct conditioning feature. It
                     // captures whether source/target co-activation relates to
                     // the realized outcome, not merely their same-bar correlation.
-                    let feature = (2.0 * source_value - 1.0) * (2.0 * target_value - 1.0);
+                    let source_direction = 2.0 * source_value - 1.0;
+                    let target_direction = 2.0 * target_value - 1.0;
+                    let feature = source_direction * (0.5 + 0.5 * target_direction.abs());
                     let held_out = deterministic_relationship_holdout(edge_id, decision_ts_ms);
                     let relationship = self.feeder_relationships.get_mut(&key)
                         .ok_or_else(|| format!("missing feeder relationship state: {key}"))?;
@@ -844,7 +846,7 @@ impl HierarchicalVectorLearner {
                 if source.key == target.key { continue; }
                 let Some(target_value) = mainstream_values.get(&target.key) else { continue; };
                 let key = format!("{}->{}", source.key, target.key);
-                let feature = source_value * target_value;
+                let feature = source_value * (0.5 + 0.5 * target_value.abs());
                 let held_out = deterministic_relationship_holdout(edge_id, decision_ts_ms);
                 let relationship = self.mainstream_relationships.get_mut(&key)
                     .ok_or_else(|| format!("missing mainstream relationship state: {key}"))?;
