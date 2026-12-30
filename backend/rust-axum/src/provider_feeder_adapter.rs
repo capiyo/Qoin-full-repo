@@ -308,6 +308,9 @@ pub(crate) async fn mature_edge_outcome_for_workflows(
         let result = collection.update_one(doc! {
             "workflow_id": workflow_id, "instrument_id": instrument_id,
             "venue_id": venue_id, "schema_fingerprint": fingerprint,
+            "learner.pending_outcomes": { "$elemMatch": {
+                "edge_id": edge_id, "decision_ts_ms": decision_ts_ms,
+            }},
         }, doc! { "$set": {
             "learner": learner_doc,
             "last_matured_edge_id": edge_id,
@@ -316,10 +319,12 @@ pub(crate) async fn mature_edge_outcome_for_workflows(
             "last_matured_signed_net_outcome": signed_net_outcome,
             "updated_at_ms": chrono::Utc::now().timestamp_millis(),
         } }, None).await.map_err(|e| format!("hierarchy matured outcome persistence failed: {e}"))?;
-        if result.matched_count != 1 {
-            return Err("hierarchy checkpoint disappeared while maturing edge outcome".into());
+        // The pending edge predicate is consumed atomically with the checkpoint
+        // replacement. A concurrent replay that loses this compare-and-set is
+        // already matured and must not train the same sample again.
+        if result.matched_count == 1 {
+            matured += 1;
         }
-        matured += 1;
     }
     Ok(matured)
 }
