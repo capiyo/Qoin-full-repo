@@ -226,7 +226,12 @@ impl HierarchicalVectorLearner {
         for o in measurements {
             if !seen.insert(o.key.as_str()) { return Err(format!("duplicate feeder observation: {}", o.key)); }
             if !expected_feeders.iter().any(|k| k == &o.key) { return Err(format!("unknown feeder: {}", o.key)); }
-            if o.source.trim().is_empty() || !o.quality.is_finite() || !(0.0..=1.0).contains(&o.quality)
+            let expected_source = schema.mainstreams.iter().flat_map(|mainstream| mainstream.feeders.iter())
+                .find(|feeder| feeder.key == o.key).map(|feeder| feeder.source.as_str());
+            if expected_source != Some(o.source.as_str())
+                || (o.status == FeederStatus::Unsupported && !o.source.starts_with("unavailable:"))
+                || (o.status == FeederStatus::Stale && o.event_time_ms >= event_time_ms)
+                || o.source.trim().is_empty() || !o.quality.is_finite() || !(0.0..=1.0).contains(&o.quality)
                 || o.event_time_ms <= 0 || o.event_time_ms > event_time_ms
                 || o.available_at_ms < o.event_time_ms || o.available_at_ms > event_time_ms
                 || o.raw_value.is_some_and(|v| !v.is_finite())
