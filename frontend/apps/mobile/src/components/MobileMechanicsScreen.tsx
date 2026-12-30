@@ -258,7 +258,7 @@ function FeederCanvas({feeders,width,hierarchy,mainstreamKey}:{feeders:Hierarchy
       const u=1-t;return a.map((v,i)=>v*u*u+2*c[i]*u*t+b[i]*t*t);
     };
     const feederLinks=hierarchy?.feeder_relationship_states??[];
-    const feederLinkByKey=new Map(feederLinks.map(link=>[link.source_key+"->"+link.target_key,link]));
+    const feederLinkByKey=new Map<string,HierarchyRelationshipView>(feederLinks.map(link=>[link.source_key+"->"+link.target_key,link] as const));
     const learnedStrength=(left:string,right:string)=>{
       const source=left.replace(/^feeder:/,""),target=right.replace(/^feeder:/,"");
       const forward=feederLinkByKey.get(source+"->"+target);
