@@ -233,7 +233,7 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
           setLiveDecision(null);
           setQuoteStatus(reason instanceof Error
             ? reason.message
-            : "Live quote or state-paced decision is unavailable.");
+            : "Live quote or selected account Mechanics decision is unavailable.");
         }
       } finally {
         inFlight = false;
