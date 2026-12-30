@@ -1271,6 +1271,14 @@ fn decision_from_boundary(
                     }
                 }
             }
+            if let (Some(hierarchy_schema), Some(hierarchy_learner)) = (
+                adaptive_hierarchy_schema,
+                adaptive_hierarchy_learner.as_deref_mut(),
+            ) {
+                relationships.sync_provider_feeder_learning_state(
+                    schema, hierarchy_schema, hierarchy_learner,
+                )?;
+            }
             if relationships.first_window_start_ms.is_none() {
                 relationships.first_window_start_ms = Some(started_at_ms);
             }
