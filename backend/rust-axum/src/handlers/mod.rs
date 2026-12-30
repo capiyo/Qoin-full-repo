@@ -7510,7 +7510,54 @@ pub(crate) async fn ingest(
                                     } else {
                                         Err("live adaptive Mechanics requires exact five-minute windows".to_owned())
                                     } {
-                                        Ok((schema, adaptive_snapshot)) => {
+                                        Ok((schema, mut adaptive_snapshot)) => {
+                                            // The provider-fed hierarchy is the authoritative mainstream
+                                            // measurement layer for live decisions. Replace the direct
+                                            // rolling-state projections with its causal feeder aggregates;
+                                            // unavailable mainstreams remain explicit missing coordinates.
+                                            let hierarchy_value = hierarchy_snapshot_for_decision.as_ref()
+                                                .ok_or_else(|| "live hierarchy snapshot missing".to_owned())
+                                                .and_then(|value| serde_json::from_value::<
+                                                    crate::adaptive_vector_hierarchy::HierarchicalVectorSnapshot
+                                                >(value.clone()).map_err(|error| error.to_string()));
+                                            let hierarchy_snapshot = match hierarchy_value {
+                                                Ok(value) if value.instrument_id == definition.instrument_id
+                                                    && value.venue_id == definition.venue_id
+                                                    && value.event_time_ms == event.ts_ms => value,
+                                                Ok(_) => {
+                                                    tracing::error!(instrument_id=%definition.instrument_id,
+                                                        "provider hierarchy snapshot identity mismatch");
+                                                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                        "error":"provider hierarchy snapshot identity mismatch",
+                                                        "event_persisted":false,"decision_generated":false
+                                                    })));
+                                                }
+                                                Err(error) => {
+                                                    tracing::error!(error=%error, instrument_id=%definition.instrument_id,
+                                                        "provider hierarchy snapshot unavailable for adaptive decision");
+                                                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                        "error":"provider hierarchy snapshot unavailable for adaptive decision",
+                                                        "event_persisted":false,"decision_generated":false
+                                                    })));
+                                                }
+                                            };
+                                            adaptive_snapshot.variables = hierarchy_snapshot.mainstreams.iter().map(|mainstream| {
+                                                let source_time = hierarchy_snapshot.feeders.iter()
+                                                    .filter(|feeder| feeder.mainstream_key == mainstream.key
+                                                        && feeder.normalized_value.is_some())
+                                                    .map(|feeder| feeder.event_time_ms)
+                                                    .max().unwrap_or(hierarchy_snapshot.event_time_ms);
+                                                crate::adaptive_mechanics::AdaptiveVariableObservation {
+                                                    key: mainstream.key.clone(),
+                                                    value: mainstream.directional_value,
+                                                    quality: if mainstream.directional_value.is_some() {
+                                                        mainstream.coverage.clamp(0.0, 1.0)
+                                                    } else { 0.0 },
+                                                    source: format!("provider_feeder_hierarchy:{}", schema.schema_fingerprint),
+                                                    event_time_ms: source_time,
+                                                    available_at_ms: hierarchy_snapshot.event_time_ms,
+                                                }
+                                            }).collect();
                                             // Keep adaptive window history in a runtime-dimensional,
                                             // schema-fingerprinted ring. The legacy V1 ring remains
                                             // only for old persisted position/diagnostic records.
