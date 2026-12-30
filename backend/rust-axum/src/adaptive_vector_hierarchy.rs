@@ -103,6 +103,8 @@ pub struct NormalizedFeeder {
     pub directional_value: Option<f64>,
     pub quality: f64,
     pub learned_influence: f64,
+    #[serde(default)]
+    pub matured_outcomes: u64,
     pub contribution: Option<f64>,
     pub source: String,
     pub event_time_ms: i64,
@@ -273,6 +275,7 @@ impl HierarchicalVectorLearner {
                     normalized.push(NormalizedFeeder { key:f.key.clone(), mainstream_key:m.key.clone(),
                         status:FeederStatus::Available, normalized_value:Some(v),
                         directional_value:directional, quality, learned_influence:influence,
+                        matured_outcomes:self.feeder_outcome_counts.get(&f.key).copied().unwrap_or(0),
                         contribution, source:o.source.clone(), event_time_ms:o.event_time_ms,
                         available_at_ms:o.available_at_ms });
                 } else {
@@ -280,7 +283,9 @@ impl HierarchicalVectorLearner {
                     normalized.push(NormalizedFeeder { key:f.key.clone(), mainstream_key:m.key.clone(),
                         status:unavailable.map(|o|o.status).unwrap_or(FeederStatus::Missing),
                         normalized_value:None, directional_value:None, quality:0.0,
-                        learned_influence:influence, contribution:None,
+                        learned_influence:influence,
+                        matured_outcomes:self.feeder_outcome_counts.get(&f.key).copied().unwrap_or(0),
+                        contribution:None,
                         source:unavailable.map(|o|o.source.clone()).unwrap_or_else(|| f.source.clone()),
                         event_time_ms:unavailable.map(|o|o.event_time_ms).unwrap_or(event_time_ms),
                         available_at_ms:unavailable.map(|o|o.available_at_ms).unwrap_or(event_time_ms) });
