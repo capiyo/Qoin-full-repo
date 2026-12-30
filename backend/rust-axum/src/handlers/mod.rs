@@ -2280,6 +2280,10 @@ fn account_mechanics_record_payload(
             serde_json::json!(record.get_bool("edge_execution_eligible").unwrap_or(false)));
         object.insert("hierarchy_workflow_id".into(),
             serde_json::json!(record.get_str("hierarchy_workflow_id").unwrap_or_default()));
+        object.insert("decision_authority".into(), serde_json::json!("account_adaptive_mechanics"));
+        object.insert("live_decision_authority".into(), serde_json::json!(true));
+        object.insert("execution_authorized".into(), serde_json::json!(false));
+        object.insert("orders_authorized".into(), serde_json::json!(false));
     }
     Ok(payload)
 }
@@ -2413,7 +2417,7 @@ pub(crate) async fn get_algorithm_decision(
                             if let Some(object) = value.as_object_mut() {
                                 object.insert("decision_authority".into(), serde_json::json!("account_adaptive_mechanics"));
                                 object.insert("live_decision_authority".into(), serde_json::json!(true));
-                                object.insert("execution_authorized".into(), serde_json::json!(record.get_bool("edge_execution_eligible").unwrap_or(false)));
+                                object.insert("execution_authorized".into(), serde_json::json!(false));
                                 object.insert("orders_authorized".into(), serde_json::json!(false));
                             }
                             (StatusCode::OK, Json(value))
