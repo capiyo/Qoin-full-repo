@@ -713,9 +713,6 @@ impl AdaptiveRelationshipState {
                 }
                 feeder.normalized_weight = weight;
                 feeder.matured_outcomes = learner.feeder_outcome_counts.get(&feeder.key).copied().unwrap_or(0);
-                if feeder.matured_outcomes > feeder.learning_observations {
-                    return Err("matured feeder outcomes exceed observed feeder samples".into());
-                }
                 total += weight;
             }
             let all_zero = entry.feeders.iter().all(|feeder| feeder.normalized_weight == 0.0);
@@ -1780,7 +1777,6 @@ fn registry_matches_schema(
                             && !feeder.update_path.trim().is_empty()
                             && feeder.last_observed_at_ms.is_none_or(|timestamp| timestamp > 0)
                             && feeder.stale_after_ms.is_none_or(|age| age > 0)
-                            && feeder.matured_outcomes <= feeder.learning_observations
                     })
             }
             && entry.feeders.iter().map(|feeder| feeder.key.as_str()).collect::<BTreeSet<_>>().len() == entry.feeders.len()
