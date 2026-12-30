@@ -2116,6 +2116,76 @@ mod tests {
     }
 
     #[test]
+    fn adaptive_mechanics_tick_checkpoint_is_bound_to_exact_account_worker() {
+        let worker = key("EURUSD");
+        let metadata = crate::adaptive_mechanics::InstrumentFeatureMetadata {
+            instrument_id: worker.instrument.clone(),
+            venue_id: "venue".into(),
+            market_type: "fx".into(),
+            supported_variable_keys: vec!["a".into(), "b".into()],
+        };
+        let capabilities = vec!["a", "b"].into_iter().map(|key| {
+            crate::adaptive_mechanics::ProviderVariableCapability {
+                key: key.into(),
+                label: key.to_ascii_uppercase(),
+                source: "provider".into(),
+                prior_directional_weight: 0.1,
+                enabled: true,
+            }
+        }).collect::<Vec<_>>();
+        let schema = crate::adaptive_mechanics::discover_adaptive_schema(
+            &metadata, &capabilities,
+        ).unwrap();
+        let timestamp = 1_800_000_000_000_i64;
+        let tick = crate::adaptive_mechanics::AdaptiveTickSnapshot {
+            instrument_id: worker.instrument.clone(),
+            venue_id: schema.venue_id.clone(),
+            event_time_ms: timestamp,
+            variables: schema.variables.iter().map(|definition| {
+                crate::adaptive_mechanics::AdaptiveVariableObservation {
+                    key: definition.key.clone(),
+                    value: Some(0.25),
+                    quality: 1.0,
+                    source: definition.source.clone(),
+                    event_time_ms: timestamp,
+                    available_at_ms: timestamp,
+                }
+            }).collect(),
+            spread_bps: Some(1.0),
+            spread_age_ms: Some(0),
+        };
+        let mut relationship_state =
+            crate::adaptive_mechanics::AdaptiveRelationshipState::new(&schema).unwrap();
+        let decision = crate::adaptive_mechanics::evaluate_adaptive_tick_snapshot(
+            &schema,
+            &relationship_state,
+            &tick,
+            &crate::adaptive_mechanics::AdaptiveMechanicsConfig::default(),
+        ).unwrap();
+        relationship_state.observe_tick(&schema, &tick).unwrap();
+        let checkpoint = AdaptiveMechanicsWorkerCheckpoint {
+            owner_uid: worker.owner.clone(),
+            broker_id: worker.broker.clone(),
+            account_id: worker.account.clone(),
+            worker_instrument_id: worker.instrument.clone(),
+            schema,
+            relationship_state,
+            last_decision: Some(decision),
+            last_decision_at_ms: Some(timestamp),
+            hierarchy_workflow_id: adaptive_mechanics_workflow_id(&worker),
+        };
+        assert!(checkpoint.validate_for_worker(&worker).is_ok());
+        for mismatched in [
+            InstrumentWorkerKey { owner: "other-owner".into(), ..worker.clone() },
+            InstrumentWorkerKey { broker: "other-broker".into(), ..worker.clone() },
+            InstrumentWorkerKey { account: "other-account".into(), ..worker.clone() },
+            InstrumentWorkerKey { instrument: "other-instrument".into(), ..worker.clone() },
+        ] {
+            assert!(checkpoint.validate_for_worker(&mismatched).is_err());
+        }
+    }
+
+    #[test]
     fn legacy_worker_checkpoint_schemas_migrate_with_empty_activity_accumulator() {
         for legacy_version in [1, 2, 3, 4] {
             let mut legacy = InstrumentWorkerState {
