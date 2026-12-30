@@ -2257,20 +2257,50 @@ fn owner_execution_recency_sort(owner_uid: &str) -> Document {
     sort
 }
 
+fn account_mechanics_record_payload(
+    record: &Document,
+    owner_uid: &str,
+) -> Result<serde_json::Value, String> {
+    let document = record.get_document("decision")
+        .map_err(|_| "account Mechanics decision payload is missing".to_owned())?;
+    let mut payload = mongodb::bson::from_document::<serde_json::Value>(document.clone())
+        .map_err(|error| format!("account Mechanics decision decode failed: {error}"))?;
+    if let Some(object) = payload.as_object_mut() {
+        object.insert("owner_uid".into(), serde_json::json!(owner_uid));
+        object.insert("broker_id".into(), serde_json::json!(record.get_str("broker_id").unwrap_or_default()));
+        object.insert("account_id".into(), serde_json::json!(record.get_str("account_id").unwrap_or_default()));
+        object.insert("instrument_id".into(), serde_json::json!(record.get_str("instrument_id").unwrap_or_default()));
+        object.insert("decision_record_id".into(), serde_json::json!(record.get_str("_id").unwrap_or_default()));
+        object.insert("event_time_ms".into(), serde_json::json!(record.get_i64("event_time_ms").unwrap_or_default()));
+        object.insert("schema_fingerprint".into(), serde_json::json!(record.get_str("schema_fingerprint").unwrap_or_default()));
+        object.insert("edge_lifecycle".into(), mongodb::bson::from_bson::<serde_json::Value>(
+            record.get("edge_lifecycle").cloned().unwrap_or(mongodb::bson::Bson::Null),
+        ).unwrap_or(serde_json::Value::Null));
+        object.insert("edge_execution_eligible".into(),
+            serde_json::json!(record.get_bool("edge_execution_eligible").unwrap_or(false)));
+        object.insert("hierarchy_workflow_id".into(),
+            serde_json::json!(record.get_str("hierarchy_workflow_id").unwrap_or_default()));
+    }
+    Ok(payload)
+}
+
 async fn owner_account_mechanics_decisions(
     state: &AppState,
     owner_uid: &str,
     instrument_id: &str,
-    venue_id: &str,
+    venue_id: Option<&str>,
 ) -> Result<serde_json::Value, String> {
     let collection = state.database.collection::<Document>("account_live_mechanics_decisions");
+    let mut filter = doc! {
+        "owner_uid": owner_uid,
+        "instrument_id": instrument_id,
+        "decision_source": "completed_window",
+    };
+    if let Some(venue) = venue_id.filter(|value| !value.trim().is_empty()) {
+        filter.insert("venue_id", venue);
+    }
     let mut cursor = collection.find(
-        doc! {
-            "owner_uid": owner_uid,
-            "instrument_id": instrument_id,
-            "venue_id": venue_id,
-            "decision_source": "completed_window",
-        },
+        filter,
         Some(FindOptions::builder().sort(doc! { "event_time_ms": -1_i32 }).limit(100).build()),
     ).await.map_err(|error| format!("account Mechanics decision query failed: {error}"))?;
     let mut decisions = BTreeMap::<String, serde_json::Value>::new();
@@ -2280,25 +2310,7 @@ async fn owner_account_mechanics_decisions(
         if workflow_id.is_empty() || decisions.contains_key(workflow_id) {
             continue;
         }
-        let decision = match record.get_document("decision") {
-            Ok(document) => mongodb::bson::from_document::<serde_json::Value>(document.clone())
-                .map_err(|error| format!("account Mechanics decision decode failed: {error}"))?,
-            Err(_) => continue,
-        };
-        let mut payload = decision;
-        if let Some(object) = payload.as_object_mut() {
-            object.insert("owner_uid".into(), serde_json::json!(owner_uid));
-            object.insert("broker_id".into(), serde_json::json!(record.get_str("broker_id").unwrap_or_default()));
-            object.insert("account_id".into(), serde_json::json!(record.get_str("account_id").unwrap_or_default()));
-            object.insert("instrument_id".into(), serde_json::json!(record.get_str("instrument_id").unwrap_or_default()));
-            object.insert("decision_record_id".into(), serde_json::json!(record.get_str("_id").unwrap_or_default()));
-            object.insert("edge_lifecycle".into(), mongodb::bson::from_bson::<serde_json::Value>(
-                record.get("edge_lifecycle").cloned().unwrap_or(mongodb::bson::Bson::Null),
-            ).unwrap_or(serde_json::Value::Null));
-            object.insert("edge_execution_eligible".into(),
-                serde_json::json!(record.get_bool("edge_execution_eligible").unwrap_or(false)));
-            object.insert("hierarchy_workflow_id".into(), serde_json::json!(workflow_id));
-        }
+        let payload = account_mechanics_record_payload(&record, owner_uid)?;
         decisions.insert(workflow_id.to_owned(), payload);
     }
     serde_json::to_value(decisions).map_err(|error| format!("account Mechanics decision map serialization failed: {error}"))
@@ -2353,28 +2365,11 @@ pub(crate) async fn get_algorithm_decision(
             query.venue.as_deref(),
             query.decision_id.as_deref(),
         );
-        // When no ID is supplied, prefer the exact decision that produced
-        // this owner's most recent execution attempt for this instrument. This
-        // keeps the Mechanics vector aligned with the vector the worker traded.
-        let decision_lookup = if query.decision_id.is_none() {
-            let executed_filter = owner_executed_state_paced_decision_filter(filter.clone(), &owner_uid);
-            match s.state_paced_decisions.find_one(
-                executed_filter,
-                FindOneOptions::builder().sort(owner_execution_recency_sort(&owner_uid)).build()
-            ).await {
-                Ok(Some(document)) => Ok(Some(document)),
-                Ok(None) => s.state_paced_decisions.find_one(
-                    filter,
-                    FindOneOptions::builder().sort(doc! {"window_end_ms": -1, "created_at_ms": -1}).build()
-                ).await,
-                Err(error) => Err(error),
-            }
-        } else {
-            s.state_paced_decisions.find_one(
-                filter,
-                FindOneOptions::builder().sort(doc! {"window_end_ms": -1, "created_at_ms": -1}).build()
-            ).await
-        };
+        // The shared state-paced record is a market diagnostic only.
+        let decision_lookup = s.state_paced_decisions.find_one(
+            filter,
+            FindOneOptions::builder().sort(doc! {"window_end_ms": -1, "created_at_ms": -1}).build()
+        ).await;
         return match decision_lookup {
             Ok(Some(document)) => {
                 let authoritative_id = document.get_str("decision_id").unwrap_or_default().to_owned();
@@ -2386,7 +2381,7 @@ pub(crate) async fn get_algorithm_decision(
                         }
                         let venue_id = authoritative_venue.as_str();
                         match owner_account_mechanics_decisions(
-                            &s, &owner_uid, &crate::live_execution::canonical_symbol(&symbol), venue_id,
+                            &s, &owner_uid, &crate::live_execution::canonical_symbol(&symbol), Some(venue_id),
                         ).await {
                             Ok(account_decisions) => {
                                 if let Some(object) = value.as_object_mut() {
@@ -2405,20 +2400,62 @@ pub(crate) async fn get_algorithm_decision(
                     }
                 }
             }
-            Ok(None) if query.decision_id.is_some() => (StatusCode::NOT_FOUND, Json(serde_json::json!({
-                "error":"the requested authoritative state-paced decision was not found for this instrument",
-                "decision_id":query.decision_id
-            }))),
-            Ok(None) => (StatusCode::OK, Json(serde_json::json!({
-                "symbol":symbol, "venue":query.venue, "decision_id":serde_json::Value::Null,
-                "strategy_key":"qoin-vector-baseline", "model_version":"qoin-state-paced-v1",
-                "selected_algorithm_id":selection.algorithm_id,
-                "selected_algorithm_version":selection.version, "decision":"WAIT", "action":"wait",
-                "reason":"No state-paced window decision is available yet.",
-                "state_paced_authoritative":false, "decision_authority":"shared_market_diagnostic",
-                "research_only":false, "live_decision_authority":false,
-                "execution_authorized":false, "orders_authorized":false
-            }))),
+            Ok(None) if query.decision_id.is_some() => {
+                let account_decisions = s.database.collection::<Document>("account_live_mechanics_decisions");
+                match account_decisions.find_one(doc! {
+                    "_id": query.decision_id.as_deref().unwrap_or_default(),
+                    "owner_uid": &owner_uid,
+                    "instrument_id": crate::live_execution::canonical_symbol(&symbol),
+                    "decision_source": "completed_window",
+                }, None).await {
+                    Ok(Some(record)) => match account_mechanics_record_payload(&record, &owner_uid) {
+                        Ok(mut value) => {
+                            if let Some(object) = value.as_object_mut() {
+                                object.insert("decision_authority".into(), serde_json::json!("account_adaptive_mechanics"));
+                                object.insert("live_decision_authority".into(), serde_json::json!(true));
+                                object.insert("execution_authorized".into(), serde_json::json!(record.get_bool("edge_execution_eligible").unwrap_or(false)));
+                                object.insert("orders_authorized".into(), serde_json::json!(false));
+                            }
+                            (StatusCode::OK, Json(value))
+                        }
+                        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":error}))),
+                    },
+                    Ok(None) => (StatusCode::NOT_FOUND, Json(serde_json::json!({
+                        "error":"the requested account or market decision was not found for this owner",
+                        "decision_id":query.decision_id
+                    }))),
+                    Err(error) => {
+                        tracing::error!(error=%error, owner_uid=%owner_uid,
+                            decision_id=?query.decision_id, "account decision lookup failed");
+                        (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                            "error":"account decision storage unavailable"
+                        })))
+                    }
+                }
+            }
+            Ok(None) => {
+                let account_decisions = match owner_account_mechanics_decisions(
+                    &s, &owner_uid, &crate::live_execution::canonical_symbol(&symbol), query.venue.as_deref(),
+                ).await {
+                    Ok(value) => value,
+                    Err(error) => {
+                        tracing::warn!(error=%error, owner_uid=%owner_uid, symbol=%symbol,
+                            "account Mechanics decision map unavailable in empty market response");
+                        serde_json::json!({})
+                    }
+                };
+                (StatusCode::OK, Json(serde_json::json!({
+                    "symbol":symbol, "venue":query.venue, "decision_id":serde_json::Value::Null,
+                    "strategy_key":"qoin-vector-baseline", "model_version":"qoin-state-paced-v1",
+                    "selected_algorithm_id":selection.algorithm_id,
+                    "selected_algorithm_version":selection.version, "decision":"WAIT", "action":"wait",
+                    "reason":"No shared market diagnostic window is available; account decisions are shown independently.",
+                    "state_paced_authoritative":false, "decision_authority":"shared_market_diagnostic",
+                    "account_adaptive_decisions":account_decisions,
+                    "research_only":false, "live_decision_authority":false,
+                    "execution_authorized":false, "orders_authorized":false
+                })))
+            },
             Err(error) => {
                 tracing::error!(error=%error, owner_uid=%owner_uid, symbol=%symbol, "authoritative state-paced decision lookup failed");
                 (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"state-paced decision storage unavailable"})))
