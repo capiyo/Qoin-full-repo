@@ -1412,6 +1412,8 @@ impl AdaptiveRelationshipState {
             || state.directional_weights.len() != n
             || state.directional_weight_observations.len() != n
             || state.directional_weights.iter().any(|weight| !weight.is_finite() || weight.abs() > 1.0)
+            || state.variable_registry.iter().zip(&state.directional_weights)
+                .any(|(entry, coefficient)| (entry.signed_influence - coefficient).abs() > 1e-12)
             || state.directional_weight_observations.iter().any(|count| *count > state.directional_outcomes_matured)
             || state.pending_directional_outcomes.len() > 512
             || state.pending_directional_outcomes.iter().any(|sample| {
