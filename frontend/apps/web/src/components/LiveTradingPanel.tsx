@@ -161,8 +161,8 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
   );
 
   // While the live panel is open, poll the selected provider's fresh quote.
-  // The quote endpoint admits each observation into the same state-paced
-  // engine, then this panel reads that venue's persisted vector decision.
+  // Provider observations remain shared market inputs; execution authority is
+  // resolved only from this owner's exact account Mechanics decision record.
   useEffect(() => {
     if (!open || !selectedAccount) {
       setQuoteReady(false);
@@ -192,11 +192,35 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
           + quote.quote.bid + " / " + quote.quote.ask
           + " · state-paced feed connected",
         );
-        const decision = await getQoinAlgorithmDecision(
+        // The endpoint may also return a shared market diagnostic, but the
+        // only decision used by this panel is selected from the authenticated
+        // owner's exact broker/account/instrument Mechanics map.
+        const response = await getQoinAlgorithmDecision(
           statePacedSymbolFor(symbol),
-          selectedAccount.broker_id,
         );
-        if (active) setLiveDecision(decision);
+        const accountDecision = Object.values(response.account_adaptive_decisions ?? {}).find((item) =>
+          item.broker_id?.toLowerCase() === selectedAccount.broker_id.toLowerCase()
+          && item.account_id === selectedAccount.account_id
+          && item.instrument_id?.toUpperCase() === orderInstrumentId.toUpperCase()
+        );
+        const action = accountDecision?.action?.toUpperCase();
+        if (active) {
+          setLiveDecision(
+            accountDecision && accountDecision.decision_id && (action === "BUY" || action === "SELL")
+              ? {
+                  ...response,
+                  decision_id: accountDecision.decision_record_id ?? accountDecision.decision_id,
+                  decision: action,
+                  decision_authority: "account_adaptive_mechanics",
+                  live_decision_authority: true,
+                  state_paced_authoritative: false,
+                  edge_lifecycle: accountDecision.edge_lifecycle ?? null,
+                  edge_execution_eligible: accountDecision.edge_execution_eligible === true,
+                  hierarchy: accountDecision.hierarchy ?? null,
+                }
+              : null,
+          );
+        }
       } catch (reason) {
         if (active) {
           setQuoteReady(false);
@@ -474,8 +498,10 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
     && quoteReady
     && !decisionLoading
     && !!liveDecision?.decision_id
-    && liveDecision.state_paced_authoritative === true
-    && liveDecision.decision_authority === "state_paced_live"
+    && liveDecision.state_paced_authoritative === false
+    && liveDecision.decision_authority === "account_adaptive_mechanics"
+    && liveDecision.live_decision_authority === true
+    && liveDecision.edge_execution_eligible === true
     && (liveDecision.decision === "BUY" || liveDecision.decision === "SELL")
     && (!fxPair || (!routeLoading && !!routePreview?.routes.some(route => route.broker_id === selectedAccount.broker_id && route.account_id === selectedAccount.account_id)))
     && (!lastClientOrderId || (
