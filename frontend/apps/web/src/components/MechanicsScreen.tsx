@@ -72,8 +72,11 @@ type HierarchyFeederView = {
   quality: number;
   learned_influence: number;
   source: string;
+  event_time_ms?: number;
+  available_at_ms?: number;
 };
 type HierarchySnapshotView = {
+  event_time_ms?: number;
   feeders: HierarchyFeederView[];
   layer_keys: string[];
   all_layer_relationships: number[][];
@@ -749,6 +752,17 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
       <section className="qoin-vector-modal" role="dialog" aria-modal="true" aria-label={activeDomain.name + " feeder field"}>
         <header className="qoin-vector-modal-header"><div><span>FEEDER GEOMETRY · SPACING 3</span><h2>{activeDomain.name}</h2><p>{activeDomain.feeders.length ? `Center vector plus ${activeDomain.feeders.length} defined feeders · each feeder connects to the center and other feeders.` : "No feeder definitions are currently published for this discovered variable."}</p></div><button type="button" onClick={() => setSelectedDomain(null)} aria-label="Close feeder modal">×</button></header>
         <FieldCanvas mode="feeder" domainIndex={selectedDomain ?? 0} decision={visibleDecision} domains={domains} marketProfile={mechanicsMarket} />
+        <div style={{display:"grid",gap:8,padding:"12px 16px",maxHeight:220,overflowY:"auto"}}>
+          {(isAdaptiveReplayDecision(visibleDecision) ? visibleDecision.hierarchy?.normalized_snapshot?.feeders.filter(feeder => feeder.mainstream_key === activeDomain.key) ?? [] : []).map(feeder => {
+            const hierarchy = isAdaptiveReplayDecision(visibleDecision) ? visibleDecision.hierarchy?.normalized_snapshot : undefined;
+            const age = hierarchy?.event_time_ms != null && feeder.event_time_ms != null ? Math.max(0, hierarchy.event_time_ms - feeder.event_time_ms) : null;
+            return <div key={feeder.key} style={{display:"grid",gap:3,padding:"7px 0",borderBottom:"1px solid #2B3139"}}>
+              <strong style={{fontSize:11,color:"#EAECEF"}}>{feeder.key.replaceAll("_"," ")} · {feeder.normalized_value == null ? "UNAVAILABLE" : feeder.normalized_value.toFixed(4)}</strong>
+              <span style={{fontSize:10,color:"#848E9C"}}>Direction {feeder.directional_value == null ? "—" : feeder.directional_value.toFixed(4)} · Quality {feeder.quality.toFixed(3)} · Age {age == null ? "—" : Math.round(age/1000)+"s"}</span>
+              <span style={{fontSize:10,color:"#848E9C"}}>Source: {feeder.source}</span>
+            </div>;
+          })}
+        </div>
         <footer className="qoin-vector-modal-foot"><span><i className="qoin-vector-key center" /> Mainstream center</span><span><i className="qoin-vector-key feeder" /> Feeder variables</span><strong>{activeDomain.feeders.length} feeders · {activeDomain.feeders.length * (activeDomain.feeders.length + 1) / 2} edges · no self-loops</strong></footer>
       </section>
     </div>, document.body) : null}
