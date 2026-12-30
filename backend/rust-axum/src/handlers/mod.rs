@@ -2385,8 +2385,11 @@ pub(crate) async fn get_algorithm_decision(
                             object.insert("decision_id".into(), serde_json::json!(authoritative_id));
                         }
                         let venue_id = authoritative_venue.as_str();
+                        // The shared market diagnostic may come from another
+                        // venue; it must never filter the owner's independent
+                        // account decisions or hide the selected account's edge.
                         match owner_account_mechanics_decisions(
-                            &s, &owner_uid, &crate::live_execution::canonical_symbol(&symbol), Some(venue_id),
+                            &s, &owner_uid, &crate::live_execution::canonical_symbol(&symbol), None,
                         ).await {
                             Ok(account_decisions) => {
                                 if let Some(object) = value.as_object_mut() {
