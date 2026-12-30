@@ -646,6 +646,8 @@ impl AdaptiveRelationshipState {
                 if !all_feeder_keys.insert(feeder.key.clone()) || !all_sources.insert(feeder.source.clone()) {
                     return Err(format!("provider feeder key or source is duplicated: {}", feeder.key));
                 }
+                let stale_after_ms = crate::provider_feeder_adapter::feeder_max_age_ms(&feeder.source)
+                    .ok_or_else(|| format!("provider feeder has no declared stale-age contract: {}", feeder.source))?;
                 let previous_observations = entry.feeders.iter()
                     .find(|previous| previous.key == feeder.key && previous.source == feeder.source)
                     .map(|previous| previous.learning_observations)
@@ -664,7 +666,7 @@ impl AdaptiveRelationshipState {
                     last_observed_at_ms: entry.feeders.iter()
                         .find(|previous| previous.key == feeder.key && previous.source == feeder.source)
                         .and_then(|previous| previous.last_observed_at_ms),
-                    stale_after_ms: crate::provider_feeder_adapter::feeder_max_age_ms(&feeder.source),
+                    stale_after_ms: Some(stale_after_ms),
                 });
             }
             entry.feeders = next_feeders;
@@ -709,11 +711,16 @@ impl AdaptiveRelationshipState {
                     .find(|registered| registered.key == feeder.key)
                     .map(|registered| (key, registered))
             }).ok_or_else(|| format!("unregistered provider feeder snapshot: {}", feeder.key))?;
+            let age_ms = snapshot.event_time_ms.saturating_sub(feeder.event_time_ms);
             if mainstream_key != feeder.mainstream_key
                 || entry.source != feeder.source
                 || entry.last_observed_at_ms.is_some_and(|last| snapshot.event_time_ms <= last)
+                || entry.stale_after_ms.is_none_or(|maximum_age| maximum_age <= 0)
                 || (feeder.status == crate::adaptive_vector_hierarchy::FeederStatus::Available
-                    && feeder.normalized_value.is_none())
+                    && (feeder.normalized_value.is_none()
+                        || age_ms > entry.stale_after_ms.unwrap_or_default()))
+                || (feeder.status == crate::adaptive_vector_hierarchy::FeederStatus::Stale
+                    && age_ms <= entry.stale_after_ms.unwrap_or_default())
                 || (feeder.status != crate::adaptive_vector_hierarchy::FeederStatus::Available
                     && feeder.normalized_value.is_some())
             {
