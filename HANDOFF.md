@@ -1925,3 +1925,26 @@ Continue on `master` only. Do not run builds, tests, compilers, formatters, scri
 ### Exact next implementation action
 
 Continue the live account worker's full decision-to-fill-to-net-outcome path and reconcile the directional learner checkpoint with the hierarchy checkpoint. Confirm the same immutable decision identity and maturity boundary feed both; ensure partial fills/closes, cancellation and delayed settlement do not mature from provisional or un-attributable evidence. Then independently trace AppHeader Poke, instrument-card Poke, scanner-paper and backtest checkpoint persistence/replay, verifying that each uses its own workflow key and never shares live learner state. Keep provider capability claims tied to actual publishers. Do not run builds, tests, compilers, formatters, scripts or CI.
+
+
+## Authenticated broker FX contract and Alpaca exact-pair source — 2026-12-30 — PARTIAL / UNTESTED
+
+- `3828716eb1ce4ad9e325bfabcd7000e91019aa8b` adds the broker-neutral `BrokerFxQuote` data contract and `BrokerAdapter::authenticated_fx_quote`. The trait default is fail-closed; adapters cannot silently reuse instrument quotes or claim FX capability without an explicit implementation.
+- `12f6c0da38c20cf983b4e0617e349abcba423bd7` implements the exact-pair path for Alpaca using its authenticated market-data request path and the documented `GET /v1beta1/forex/latest/quotes` endpoint with `currency_pairs=BASE/QUOTE`. It loads the linked owner's encrypted Alpaca credentials for the requested account, verifies the active connection/environment and provider account ID, requires the exact requested pair in the response, validates positive non-crossed bid/ask, derives the midpoint, and preserves the provider observation timestamp. The source identifier names the actual Alpaca endpoint.
+- `5f3efff17f8535a79dee1ff9c4736712af1bf9ed` adds `resolve_broker_fee_fx_quote`, adapting the broker contract result into the existing strict account-scoped accounting resolver without dropping owner, broker, account, pair, source, rate or timestamp.
+- Exness and Binance USD-M intentionally inherit the fail-closed default. Their currently inspected quote surfaces are instrument-oriented or derivatives market endpoints and have not been proven to supply an arbitrary exact fee-currency/account-currency pair. No source ID or FX rate was fabricated for them.
+- This stage establishes a real authenticated exact-pair quote source and the shared resolver bridge, but it does **not yet connect FX retrieval into the live close settlement flow**. Foreign Alpaca fees can still remain pending until the close flow calls this method, validates the returned quote, and appends source-backed conversion evidence after the exact immutable fee record exists.
+- Durable pending-fee restart worker, immutable summary reconstruction/CAS, independent recovery of append/advance interruptions, and full position association/late-fill/cancellation lifecycle remain outstanding.
+- No build, test, compiler, formatter, script or CI was run. The code and any source-level fixtures remain **UNTESTED**. No deployment or real broker order was performed.
+
+### Next implementation actions
+
+1. Connect `BrokerAdapter::authenticated_fx_quote` to the existing `live_execution.rs` close reconciliation. For every foreign fee currency, request the exact account-scoped pair, call `resolve_broker_fee_fx_quote`, and preserve the returned rate and observation timestamp.
+2. After `persist_position_close_settlement` appends the immutable fee evidence, append the corresponding `ExecutionFeeConversionEvidence` with the real source ID and exact quote timestamp. Keep fee evidence pending when the adapter returns Unsupported or any validation fails. Never promote a settlement summary before its FX evidence is durable.
+3. Add isolated adapter fixtures for Alpaca exact-pair response parsing, owner/account mismatch, missing pair, crossed/invalid prices, stale/future timestamps and source identity.
+4. Implement provider-native exact-pair support for Exness or Binance USD-M only after confirming official authenticated endpoint semantics; otherwise retain fail-closed behavior.
+5. Reconstruct fee totals/net realized P&L from immutable fill/fee/FX journals, with monotonic CAS summary advancement and independent restart recovery.
+6. Integrate pending FX/fee records into an existing durable worker with bounded backoff and owner/account/broker/lease/fencing checks before every mutation.
+7. Complete repeated partial-close association, inventory convergence, late-fill/cancellation recovery, close-dispatch idempotency and remaining isolated fixtures.
+
+Continue on `master` only. Do not run builds, tests, compilers, formatters, scripts or CI.
