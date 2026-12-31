@@ -7348,7 +7348,7 @@ async fn persist_worker_adaptive_mechanics_tick_decision(
                 checkpoint.relationship_state.migrate_to_schema(&checkpoint.schema, schema)?
             }
         }
-        None => AdaptiveRelationshipState::new(schema)?,
+        None => AdaptiveRelationshipState::new(schema).map_err(|error| error.to_string())?,
     };
     relationship_state.register_provider_feeders(schema, hierarchy_schema)?;
     relationship_state.sync_provider_feeder_snapshot_weights(schema, hierarchy_schema, hierarchy_snapshot)?;
