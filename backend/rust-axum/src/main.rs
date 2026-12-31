@@ -58,6 +58,7 @@ pub(crate) mod execution_accounting;
 #[allow(dead_code)] // Unsupported provider financial lifecycle methods remain fail-closed until a real settlement adapter is certified.
 mod broker_contract;
 pub mod providers;
+mod cost_schedule_api;
 #[allow(dead_code)] // Fail-closed, non-registered provider placeholders keep unsupported catalogue entries explicitly non-ready.
 mod broker_adapter_skeleton;
 #[allow(dead_code, unused_imports)] // Native futures wallet/REST support remains available for the provider adapter conformance rollout.
