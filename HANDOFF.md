@@ -1829,3 +1829,16 @@ Continue on `master` only. Do not run builds, tests, compilers, formatters, scri
 5. Complete repeated partial-close association/inventory convergence, late-fill and cancellation-confirmation recovery, dispatch idempotency, and the requested isolated fixtures.
 
 Continue on `master` only. Do not run builds, tests, compilers, formatters, scripts or CI.
+
+
+## Adaptive Mechanics matured-outcome atomicity — 2026-12-30 — PARTIAL / UNTESTED
+
+- `8972cc7c87087202666ff20ce5b0c85111a632cf` changes `HierarchicalVectorLearner::mature_edge_outcome` to apply a matured label against a cloned candidate learner and publish the candidate only after feeder influence, feeder-target relationships and mainstream/market-target relationships all update successfully.
+- This prevents a corrupt/missing relationship state or another learner invariant error from removing the only pending causal sample or partially incrementing feeder counters/relationship evidence. The pending sample remains available for repair and retry; a successfully applied sample is removed exactly once, so replay returns `false` and cannot train twice.
+- `29b0098deab7c128e48c570a53c4e69ccc1a9fde` adds source-level regression coverage for a missing feeder relationship: the failed maturity leaves pending evidence and all existing weights/counters unchanged; restoring the schema-derived relationship permits the same pending label to mature once.
+- This is an in-memory learner transaction boundary. The owning workflow still must persist the resulting checkpoint and outcome-consumption state atomically/durably at its MongoDB boundary; this commit does not establish cross-document MongoDB transaction semantics.
+- No build, compiler, formatter, test, script or CI was run. The implementation and regression fixture remain **UNTESTED**. No deployment or real broker order was performed.
+
+### Exact next implementation action
+
+Trace every production call to `mature_edge_outcome` and the MongoDB checkpoint/outcome queue writer. Make matured-label consumption and the updated account/workflow hierarchy checkpoint durable as one idempotent operation (transaction where supported, otherwise a fenced single-document aggregate/CAS outbox protocol). Verify restart/replay cannot lose a pending outcome or apply it twice. Then add outcome-trained per-mainstream variable influence only if the current authoritative decision aggregation lacks it; preserve the existing directed relationship graph and do not create a second learner. Keep live, paper, Poke and backtest workflow identities isolated. Do not run builds, tests, compilers, formatters, scripts or CI.
