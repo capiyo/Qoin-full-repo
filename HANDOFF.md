@@ -1851,3 +1851,12 @@ Trace every production call to `mature_edge_outcome` and the MongoDB checkpoint/
 - Scores are normalized across the complete variable universe, remain in `[0,1]`, and sum to one when the existing registry has nonzero total weight. Signed direction remains exclusively in `directional_weights` / `signed_influence`; normalized importance is a separate non-negative coordinate consumed by the existing Mechanics score.
 - The directional training regression now checks that a matured outcome changes normalized mainstream-variable importance while preserving range and sum invariants. This fixture is **UNTESTED**.
 - No build, compiler, formatter, test, script or CI was run. No deployment or real broker order was performed.
+
+
+## Adaptive Mechanics MongoDB observation checkpoint fencing — 2026-12-30 — PARTIAL / UNTESTED
+
+- `8965d7be010e30f1a93bdecb22147ddaf90f41aa` adds an optimistic compare-and-set fence to `provider_feeder_adapter::observe_and_persist`.
+- Existing checkpoint updates now match the exact prior schema fingerprint, completed-event timestamp and event ID. A concurrent worker that advanced the checkpoint causes the stale writer to fail and retry rather than overwrite a newer hierarchy learner, queued outcome or matured relationship state.
+- Initial checkpoint creation is accepted only when MongoDB reports an upserted record. Existing-checkpoint writes require exactly one matched document.
+- This complements the existing single-document matured-outcome update, whose filter requires the exact pending edge/decision sample and whose replacement atomically stores the updated learner plus maturity metadata.
+- No build, compiler, formatter, test, script or CI was run. Source remains **UNTESTED**; no deployment or real broker order was performed.
