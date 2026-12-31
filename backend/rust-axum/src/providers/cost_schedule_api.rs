@@ -1,0 +1,139 @@
+use axum::{
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode},
+    response::IntoResponse,
+    Json,
+};
+use mongodb::bson::{doc, Bson};
+use serde_json::json;
+
+use crate::{
+    handlers::{ensure_user_record, qoin_uid_from_headers},
+    models::AppState,
+    providers::{cost_schedule::{resolve_schedule, ProviderCostOverrides, ProviderCostSchedule}, descriptor},
+};
+
+fn valid_identity(broker_id: &str, account_id: &str) -> bool {
+    !broker_id.trim().is_empty()
+        && broker_id.len() <= 64
+        && broker_id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-'))
+        && !account_id.trim().is_empty()
+        && account_id.len() <= 160
+        && !account_id.chars().any(char::is_control)
+}
+
+async fn authenticated_owner(state: &AppState, headers: &HeaderMap) -> Result<String, StatusCode> {
+    let owner = qoin_uid_from_headers(state.identity_verifier.as_ref(), headers).await?;
+    ensure_user_record(&state.users, &owner).await?;
+    Ok(owner)
+}
+
+async fn linked_account(
+    state: &AppState,
+    owner: &str,
+    broker_id: &str,
+    account_id: &str,
+) -> Result<bool, StatusCode> {
+    state.broker_accounts.find_one(doc! {
+        "owner_uid": owner,
+        "broker_id": broker_id,
+        "account_id": account_id,
+        "status": { "$in": ["active", "pending_verification"] }
+    }, None).await.map(|value| value.is_some()).map_err(|error| {
+        tracing::error!(%error, broker_id, account_id, "cost schedule account lookup failed");
+        StatusCode::SERVICE_UNAVAILABLE
+    })
+}
+
+pub(crate) async fn get_account_cost_overrides(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((broker_id, account_id)): Path<(String, String)>,
+) -> impl IntoResponse {
+    if !valid_identity(&broker_id, &account_id)
+        || !descriptor(&broker_id).is_some_and(|provider| provider.historical)
+    {
+        return (StatusCode::BAD_REQUEST, Json(json!({"error":"invalid historical provider or account identifier"})));
+    }
+    let owner = match authenticated_owner(&state, &headers).await {
+        Ok(owner) => owner,
+        Err(status) => return (status, Json(json!({"error":"authenticated account access is required"}))),
+    };
+    match linked_account(&state, &owner, &broker_id, &account_id).await {
+        Ok(true) => {},
+        Ok(false) => return (StatusCode::NOT_FOUND, Json(json!({"error":"linked broker account not found"}))),
+        Err(status) => return (status, Json(json!({"error":"broker account lookup unavailable"}))),
+    }
+    let account = match state.broker_accounts.find_one(doc! {
+        "owner_uid": &owner, "broker_id": &broker_id, "account_id": &account_id
+    }, None).await {
+        Ok(Some(account)) => account,
+        Ok(None) => return (StatusCode::NOT_FOUND, Json(json!({"error":"linked broker account not found"}))),
+        Err(error) => {
+            tracing::error!(%error, broker_id, account_id, "account cost override read failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error":"account cost overrides unavailable"})));
+        }
+    };
+    let overrides = account.get_document("cost_overrides").ok()
+        .and_then(|document| mongodb::bson::from_document::<ProviderCostOverrides>(document.clone()).ok())
+        .unwrap_or_default();
+    (StatusCode::OK, Json(json!({
+        "broker_id":broker_id,
+        "account_id":account_id,
+        "cost_overrides":overrides
+    })))
+}
+
+pub(crate) async fn put_account_cost_overrides(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((broker_id, account_id)): Path<(String, String)>,
+    Json(overrides): Json<ProviderCostOverrides>,
+) -> impl IntoResponse {
+    if !valid_identity(&broker_id, &account_id)
+        || !descriptor(&broker_id).is_some_and(|provider| provider.historical)
+    {
+        return (StatusCode::BAD_REQUEST, Json(json!({"error":"invalid historical provider or account identifier"})));
+    }
+    let owner = match authenticated_owner(&state, &headers).await {
+        Ok(owner) => owner,
+        Err(status) => return (status, Json(json!({"error":"authenticated account access is required"}))),
+    };
+    match linked_account(&state, &owner, &broker_id, &account_id).await {
+        Ok(true) => {},
+        Ok(false) => return (StatusCode::NOT_FOUND, Json(json!({"error":"linked broker account not found"}))),
+        Err(status) => return (status, Json(json!({"error":"broker account lookup unavailable"}))),
+    }
+    // Validate the complete account override against the same shared rules used by replay.
+    let baseline = ProviderCostSchedule::conservative_assumed(&broker_id, "ACCOUNT_DEFAULT", Some(&account_id), true);
+    if let Err(error) = resolve_schedule(baseline, Some(&overrides), None) {
+        return (StatusCode::BAD_REQUEST, Json(json!({"error":error})));
+    }
+    let bson = match mongodb::bson::to_bson(&overrides) {
+        Ok(Bson::Document(document)) => document,
+        Ok(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":"cost override serialization failed"}))),
+        Err(error) => {
+            tracing::error!(%error, "account cost override serialization failed");
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":"cost override serialization failed"})));
+        }
+    };
+    match state.broker_accounts.update_one(
+        doc! {
+            "owner_uid": &owner,
+            "broker_id": &broker_id,
+            "account_id": &account_id,
+            "status": { "$in": ["active", "pending_verification"] }
+        },
+        doc! { "$set": { "cost_overrides": bson, "cost_overrides_updated_at": mongodb::bson::DateTime::now() } },
+        None,
+    ).await {
+        Ok(result) if result.matched_count == 1 => (StatusCode::OK, Json(json!({
+            "saved":true,"broker_id":broker_id,"account_id":account_id,"cost_overrides":overrides
+        }))),
+        Ok(_) => (StatusCode::NOT_FOUND, Json(json!({"error":"linked broker account not found"}))),
+        Err(error) => {
+            tracing::error!(%error, broker_id, account_id, "account cost override persistence failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error":"account cost overrides could not be saved"})))
+        }
+    }
+}
