@@ -1811,3 +1811,21 @@ Continue the full Adaptive Mechanics completion scope. Add regression coverage p
 5. Add remaining regression fixtures for stale/source-mismatched FX, restart and interrupted-summary recovery, repeated partial closes, late fills, stale fencing and cross-account isolation.
 
 Continue on `master` only. Do not run builds, tests, compilers, formatters, scripts or CI.
+
+
+## Fee FX identity conversion guard — 2026-12-30 — PARTIAL / UNTESTED
+
+- `42f5b5696cf9e030e076366f3f921379eebd03e3` corrects the settlement journal path so it attempts to append `same_currency_identity` evidence only when the immutable provider fee currency exactly matches the settlement account currency. The identity rate must be exactly one. Foreign-currency fees are no longer routed through an identity-source append attempt; they remain unresolved until a real exact-pair FX source is integrated.
+- This corrects a source-level inverted currency condition in the fee-evidence append path. It does not implement a foreign-currency resolver, source freshness policy, autonomous restart worker, summary reconstruction/CAS, or the remaining provider/position lifecycle work.
+- Repository interfaces inspected include `InstrumentSpec.price_currency_to_account_rate` and its observation timestamp, account snapshots, provider execution reports, and commission-schedule capability. The instrument conversion is scoped to instrument quote currency and is not a valid general fee-currency source. No authenticated exact fee-currency/account-currency FX quote interface was established in the inspected paths; no provider/source ID was fabricated.
+- No build, test, compiler, formatter, script or CI was run. This change is **UNTESTED**. No deployment or real broker order was performed.
+
+### Remaining work — overall fee recovery task remains incomplete
+
+1. Locate or implement a genuinely authenticated provider/account-scoped exact currency-pair quote source, with trustworthy source identity, observation timestamp and freshness/future-time checks.
+2. Connect delayed Alpaca, Exness and Binance USD-M fee reports to that resolver without assuming Alpaca fee currency is USD.
+3. Append FX evidence only for exact fee identity/pair; reconstruct settlement fees and net realized P&L from immutable journals; advance summaries through guarded monotonic CAS.
+4. Add restart discovery and bounded retry/backoff in an existing durable worker, with owner/account/broker/lease/fencing validation before each mutation.
+5. Complete repeated partial-close association/inventory convergence, late-fill and cancellation-confirmation recovery, dispatch idempotency, and the requested isolated fixtures.
+
+Continue on `master` only. Do not run builds, tests, compilers, formatters, scripts or CI.
