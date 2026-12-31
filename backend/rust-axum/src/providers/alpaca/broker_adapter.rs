@@ -250,7 +250,8 @@ impl AlpacaBrokerAdapter {
         Ok(BrokerOrderReceipt {
             broker_id:"alpaca".into(), account_id:account_id.into(), client_order_id:client_order_id.into(),
             broker_order_id:order_id, status:Self::text(value, &["status"]).unwrap_or_else(||"unknown".into()),
-            accepted_at_ms:Self::time_ms(value, &["submitted_at","created_at"]).unwrap_or_else(||chrono::Utc::now().timestamp_millis()),
+            accepted_at_ms:Self::time_ms(value, &["submitted_at","created_at"]).filter(|value| *value > 0)
+                .ok_or_else(||ContractError::Broker("Alpaca order response omitted its native submission timestamp".into()))?,
             raw_status:Self::text(value, &["status"]),
         })
     }
