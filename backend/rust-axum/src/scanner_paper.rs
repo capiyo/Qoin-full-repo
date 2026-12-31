@@ -192,6 +192,7 @@ pub(crate) async fn process_market_event(
     event: &MarketEvent,
     signal: &Signal,
     owned_worker_keys: &[crate::instrument_workers::InstrumentWorkerKey],
+    completed_worker_keys: &[(crate::instrument_workers::InstrumentWorkerKey, crate::instrument_workers::ProviderActivityResult)],
     adaptive_decisions: &BTreeMap<String, crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
 ) -> Result<(), String> {
     let matching = {
@@ -207,8 +208,24 @@ pub(crate) async fn process_market_event(
         }).collect::<Vec<_>>()
     };
     for (key, owner, mut paper) in matching {
+        let worker_keys = paper.instrument_worker_keys(&owner);
         let adaptive = adaptive_decisions.get(&key).cloned()
             .or_else(|| paper.adaptive_decision_for_event(event));
+        // Generate timing evidence only from the scanner session's own
+        // validated decision and the exact provider activity bar closed now.
+        // The virtual worker scores it only after a later completed bar.
+        let timing_draft = adaptive.as_ref().and_then(|decision| {
+            worker_keys.iter().find_map(|worker_key| {
+                let completed = completed_worker_keys.iter().find(|(completed_key, result)|
+                    completed_key == worker_key
+                        && result.bar_completed
+                        && result.closed_at_ms == event.ts_ms
+                )?;
+                paper.poke_timing_prediction_draft(
+                    event, decision, completed.1.bar_sequence,
+                ).map(|draft| (worker_key.clone(), draft))
+            })
+        });
         let Some((decision, trade)) = paper.process_event_with_adaptive_decision(
             event, signal, &s.signal_strategy_version, adaptive.as_ref(),
         ) else { continue; };
@@ -231,6 +248,24 @@ pub(crate) async fn process_market_event(
         ).await.map_err(|e| format!("scanner paper event checkpoint failed: {e}"))?;
         if result.matched_count != 1 {
             return Err("scanner paper event was fenced by pause, stop, or replacement".to_owned());
+        }
+        // The scanner-owned paper ledger is durable before the prediction is
+        // attached to its exact virtual worker, preventing a prediction from
+        // surviving without its corresponding simulated decision checkpoint.
+        if let Some((worker_key, draft)) = timing_draft {
+            match s.instrument_workers.record_mechanics_timing_draft(&worker_key, draft).await {
+                Ok(true) => {}
+                Ok(false) => tracing::debug!(
+                    owner=%worker_key.owner, broker=%worker_key.broker,
+                    account=%worker_key.account, instrument=%worker_key.instrument,
+                    "scanner Poke timing prediction was not attached to its exact completed activity bar"
+                ),
+                Err(error) => tracing::warn!(
+                    owner=%worker_key.owner, broker=%worker_key.broker,
+                    account=%worker_key.account, instrument=%worker_key.instrument,
+                    %error, "scanner Poke timing prediction checkpoint failed"
+                ),
+            }
         }
         let mut sessions = s.scanner_paper_sessions.lock().await;
         if let Some(current) = sessions.get(&key) {
