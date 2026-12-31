@@ -559,6 +559,12 @@ pub struct AdaptiveRelationshipState {
     pub directional_outcomes_matured: u64,
     #[serde(default)]
     pub pending_directional_outcomes: Vec<PendingDirectionalOutcome>,
+    /// Durable idempotency markers for execution-linked outcomes. A caller may
+    /// replay its pending outbox after learner persistence but before its own
+    /// checkpoint/acknowledgement; these IDs distinguish applied labels from
+    /// genuinely missing decision samples.
+    #[serde(default)]
+    pub matured_live_position_outcome_ids: Vec<String>,
     /// Bounded matured, edge-linked outcomes used to calibrate timing forecasts.
     #[serde(default)]
     pub directional_outcome_evidence: Vec<DirectionalOutcomeEvidence>,
@@ -639,6 +645,7 @@ impl AdaptiveRelationshipState {
             directional_weight_observations: vec![0; n],
             directional_outcomes_matured: 0,
             pending_directional_outcomes: Vec::new(),
+            matured_live_position_outcome_ids: Vec::new(),
             directional_outcome_evidence: Vec::new(),
             last_directional_label_at_ms: None,
             pair_means_left: vec![0.0; n * n],
@@ -1164,10 +1171,18 @@ impl AdaptiveRelationshipState {
         {
             return Err("live position outcome identity or normalized result is invalid");
         }
+        if self.matured_live_position_outcome_ids.iter().any(|id| id == decision_id) {
+            // The learner may have committed before the paper/outbox owner
+            // persisted its acknowledgement. Exact replay is already applied.
+            return Ok(true);
+        }
         let Some(index) = self.pending_directional_outcomes.iter()
             .position(|sample| sample.decision_id == decision_id) else {
             return Ok(false);
         };
+        if self.matured_live_position_outcome_ids.len() >= 4_096 {
+            return Err("live outcome idempotency history reached its safety limit");
+        }
         let sample = &self.pending_directional_outcomes[index];
         if sample.edge_id.as_deref().is_none_or(str::is_empty)
             || sample.decision_ts_ms <= 0
@@ -1214,6 +1229,7 @@ impl AdaptiveRelationshipState {
             entry.signed_influence = *coefficient;
         }
         self.pending_directional_outcomes.remove(index);
+        self.matured_live_position_outcome_ids.push(decision_id.to_owned());
         self.directional_outcomes_matured = self.directional_outcomes_matured.saturating_add(1);
         self.last_directional_label_at_ms = Some(
             self.last_directional_label_at_ms.map_or(available_at_ms, |last| last.max(available_at_ms)),
