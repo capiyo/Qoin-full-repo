@@ -219,11 +219,15 @@ pub(crate) async fn observe_and_persist(
             .map_err(|e| format!("hierarchy stored event cursor missing: {e}"))?;
         let previous_event_id = document.get_str("last_event_id")
             .map_err(|e| format!("hierarchy stored event identity missing: {e}"))?;
-        // Optimistic compare-and-set prevents concurrent observations from
-        // overwriting a newer learner checkpoint or dropping queued outcomes.
+        let previous_learner = document.get_document("learner")
+            .map_err(|e| format!("hierarchy stored learner missing: {e}"))?.clone();
+        // Fence both provider chronology and learner-only outcome mutations.
+        // Queue/maturity writes do not advance the provider event cursor, so
+        // matching the exact old learner prevents an observation from erasing them.
         doc! { "workflow_id": workflow_id, "instrument_id": &schema.instrument_id,
             "venue_id": &schema.venue_id, "schema_fingerprint": previous_fingerprint,
-            "last_event_ts_ms": previous_event_ts_ms, "last_event_id": previous_event_id }
+            "last_event_ts_ms": previous_event_ts_ms, "last_event_id": previous_event_id,
+            "learner": previous_learner }
     } else {
         identity_filter
     };
@@ -311,9 +315,9 @@ pub(crate) async fn queue_edge_outcome_for_observed_workflows(
             .map_err(|e| format!("hierarchy schema missing while queueing outcome: {e}"))?.clone();
         let schema: HierarchicalVectorSchema = mongodb::bson::from_document(schema_doc)
             .map_err(|e| format!("hierarchy schema decode failed while queueing outcome: {e}"))?;
-        let learner_doc = document.get_document("learner")
+        let original_learner_doc = document.get_document("learner")
             .map_err(|e| format!("hierarchy learner missing while queueing outcome: {e}"))?.clone();
-        let learner_bytes = mongodb::bson::to_vec(&learner_doc)
+        let learner_bytes = mongodb::bson::to_vec(&original_learner_doc)
             .map_err(|e| format!("hierarchy learner encode failed while queueing outcome: {e}"))?;
         let mut learner = HierarchicalVectorLearner::restore(&schema, &learner_bytes)?;
         let snapshot_doc = document.get_document("latest_snapshot")
@@ -369,6 +373,7 @@ pub(crate) async fn queue_edge_outcome_for_observed_workflows(
             "workflow_id": workflow_id, "instrument_id": instrument_id,
             "venue_id": venue_id, "schema_fingerprint": fingerprint,
             "last_event_ts_ms": decision_ts_ms, "last_event_id": last_event_id,
+            "learner": original_learner_doc,
         }, doc! { "$set": { "learner": learner_doc, "updated_at_ms": chrono::Utc::now().timestamp_millis() } }, None)
             .await.map_err(|e| format!("hierarchy pending outcome persistence failed: {e}"))?;
         if result.matched_count != 1 {
@@ -403,9 +408,9 @@ pub(crate) async fn mature_edge_outcome_for_workflows(
             .map_err(|e| format!("hierarchy schema missing during maturity: {e}"))?.clone();
         let schema: HierarchicalVectorSchema = mongodb::bson::from_document(schema_doc)
             .map_err(|e| format!("hierarchy schema decode failed during maturity: {e}"))?;
-        let learner_doc = document.get_document("learner")
+        let original_learner_doc = document.get_document("learner")
             .map_err(|e| format!("hierarchy learner missing during maturity: {e}"))?.clone();
-        let learner_bytes = mongodb::bson::to_vec(&learner_doc)
+        let learner_bytes = mongodb::bson::to_vec(&original_learner_doc)
             .map_err(|e| format!("hierarchy learner encode failed during maturity: {e}"))?;
         let mut learner = HierarchicalVectorLearner::restore(&schema, &learner_bytes)?;
         if !learner.pending_outcomes.iter().any(|sample|
@@ -429,6 +434,7 @@ pub(crate) async fn mature_edge_outcome_for_workflows(
             "workflow_id": workflow_id, "instrument_id": instrument_id,
             "venue_id": venue_id, "schema_fingerprint": fingerprint,
             "last_event_ts_ms": last_event_ts_ms, "last_event_id": last_event_id,
+            "learner": original_learner_doc,
             "learner.pending_outcomes": { "$elemMatch": {
                 "edge_id": edge_id, "decision_ts_ms": decision_ts_ms,
             }},
