@@ -517,7 +517,10 @@ pub(crate) fn replay_with_decimal_provider_execution_with_funding_assumption(
                 latest_mark = Some((event.ts_ms, mark));
             }
         }
-        if event.event_type == "funding" {
+        // Binance historical funding observations may carry both a mark price
+        // and a funding rate on a mark_price event. Treat the rate as a settlement
+        // observation regardless of the event's primary market-data classification.
+        if event.event_type == "funding" || event.funding_rate.is_some() {
             let rate = event.funding_rate.filter(|value| value.is_finite())
                 .ok_or("funding event is missing a finite provider funding rate")?;
             let funding_rate = rate.to_string().parse::<Decimal>()
