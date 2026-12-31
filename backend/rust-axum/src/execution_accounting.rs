@@ -542,6 +542,33 @@ pub struct AuthenticatedAccountFxQuote {
     pub observed_at_ms: i64,
 }
 
+/// Adapt the broker contract's authenticated quote into the accounting
+/// validator without dropping its owner, broker, account, exact pair or source.
+pub fn resolve_broker_fee_fx_quote(
+    owner_uid: &str,
+    broker_id: &str,
+    account_id: &str,
+    fee_currency: &str,
+    account_currency: &str,
+    quote: Option<&crate::broker_contract::BrokerFxQuote>,
+    now_ms: i64,
+) -> Result<(Decimal, String, i64), AccountingError> {
+    let scoped = quote.map(|quote| AuthenticatedAccountFxQuote {
+        owner_uid: quote.owner_uid.clone(),
+        broker_id: quote.broker_id.clone(),
+        account_id: quote.account_id.clone(),
+        base_currency: quote.base_currency.clone(),
+        quote_currency: quote.quote_currency.clone(),
+        source_id: quote.source_id.clone(),
+        rate: quote.rate,
+        observed_at_ms: quote.observed_at_ms,
+    });
+    resolve_account_scoped_fee_fx_rate(
+        owner_uid, broker_id, account_id, fee_currency, account_currency,
+        scoped.as_ref(), now_ms,
+    )
+}
+
 pub const MAX_ACCOUNT_FEE_FX_AGE_MS: i64 = 30_000;
 
 /// Validate a provider-authenticated quote for the exact fee/account currency
