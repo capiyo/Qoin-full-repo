@@ -8,7 +8,7 @@ import { StatusBadge } from "../components/StatusBadge";
 import { CandleChart } from "../components/CandleChart";
 import { FeedBanner } from "../components/FeedBanner";
 import { MarketCoveragePanel } from "../components/MarketCoveragePanel";
-import { getQoinPokeSession, getQoinPokeSessionHistory, getQoinPokeConfig, saveQoinPokeConfig, startQoinPoke, pauseQoinPoke, resumeQoinPoke, stopQoinPoke, type QoinPokeSessionSnapshot } from "@qoin/core";
+import { getQoinPokeSession, getQoinPokeSessionHistory, getQoinPokeConfig, saveQoinPokeConfig, startQoinPoke, pauseQoinPoke, resumeQoinPoke, stopQoinPoke, startQoinScanner, stopQoinScanner, type QoinPokeSessionSnapshot } from "@qoin/core";
 
 function fmt(n: number) {
   return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -105,13 +105,38 @@ export function DashboardScreen() {
     setPokeBusy(true);
     setPokeMessage("");
     try {
-      if (action === "start") await startQoinPoke();
-      else if (action === "pause") await pauseQoinPoke();
-      else if (action === "resume") await resumeQoinPoke();
-      else await stopQoinPoke();
+      if (action === "start") {
+        await startQoinPoke();
+        try {
+          await startQoinScanner();
+        } catch (scannerError) {
+          try { await stopQoinPoke(); }
+          catch (rollbackError) {
+            throw new Error(`Scanner could not start (${scannerError instanceof Error ? scannerError.message : "unknown error"}); Poke rollback could not be confirmed (${rollbackError instanceof Error ? rollbackError.message : "unknown error"}).`);
+          }
+          throw scannerError;
+        }
+      } else if (action === "pause") {
+        await pauseQoinPoke();
+      } else if (action === "resume") {
+        await resumeQoinPoke();
+        try {
+          await startQoinScanner();
+        } catch (scannerError) {
+          try { await pauseQoinPoke(); }
+          catch (rollbackError) {
+            throw new Error(`Scanner could not resume (${scannerError instanceof Error ? scannerError.message : "unknown error"}); Poke pause rollback could not be confirmed (${rollbackError instanceof Error ? rollbackError.message : "unknown error"}).`);
+          }
+          throw scannerError;
+        }
+      } else {
+        await stopQoinPoke();
+        await stopQoinScanner();
+      }
       await refreshPoke();
     } catch (error) {
       setPokeMessage(error instanceof Error ? error.message : "Poke action could not be completed.");
+      await refreshPoke();
     } finally {
       setPokeBusy(false);
     }
