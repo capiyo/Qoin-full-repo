@@ -1,4 +1,5 @@
 //! Binance COIN-M historical provider.
+pub mod cost_schedule;
 pub mod config;
 pub mod historical_stream;
 pub mod broker_adapter;
