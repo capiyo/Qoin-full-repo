@@ -1419,7 +1419,7 @@ fn decision_from_boundary(
                         .map_err(|error| {
                             format!("adaptive backtest decision sample failed: {error}")
                         })?;
-                    if let (Some(hierarchy_schema), Some(hierarchy_learner), Some(hierarchy)) = (
+                    if let (Some(_hierarchy_schema), Some(hierarchy_learner), Some(hierarchy)) = (
                         adaptive_hierarchy_schema,
                         adaptive_hierarchy_learner.as_deref_mut(),
                         hierarchy_snapshot.as_ref(),
