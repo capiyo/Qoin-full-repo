@@ -277,3 +277,62 @@ mod account_cost_override_persistence_tests {
         database.drop(None).await.expect("drop isolated MongoDB test database");
     }
 }
+ 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mongodb::{bson::doc, Client};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[tokio::test]
+    #[ignore = "requires QOIN_TEST_MONGODB_URI and a disposable integration database"]
+    async fn mongo_account_cost_overrides_round_trip_without_cross_owner_or_account_leaks() {
+        let uri = std::env::var("QOIN_TEST_MONGODB_URI")
+            .expect("QOIN_TEST_MONGODB_URI must point to the disposable MongoDB integration database");
+        let client = Client::with_uri_str(&uri).await.expect("connect to integration MongoDB");
+        let database = client.default_database().unwrap_or_else(|| client.database("qoin_test"));
+        let accounts = database.collection::<mongodb::bson::Document>("broker_accounts");
+        let suffix = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos().to_string();
+        let owner_a = format!("qoin_cost_owner_a_{suffix}");
+        let owner_b = format!("qoin_cost_owner_b_{suffix}");
+        let account_a = format!("acct_cost_a_{suffix}");
+        let account_b = format!("acct_cost_b_{suffix}");
+
+        accounts.insert_many(vec![
+            doc! { "owner_uid": &owner_a, "broker_id": "binance_usdm", "account_id": &account_a, "status": "active" },
+            doc! { "owner_uid": &owner_b, "broker_id": "binance_usdm", "account_id": &account_a, "status": "active" },
+            doc! { "owner_uid": &owner_a, "broker_id": "binance_usdm", "account_id": &account_b, "status": "active" },
+        ], None).await.expect("insert isolated test broker accounts");
+
+        let override_a = ProviderCostOverrides { commission_bps: Some(3.5), ..Default::default() };
+        let override_b = ProviderCostOverrides { commission_bps: Some(9.5), ..Default::default() };
+        assert!(persist_account_cost_overrides_to_collection(
+            &accounts, &owner_a, "binance_usdm", &account_a, &override_a,
+        ).await.unwrap());
+        assert!(persist_account_cost_overrides_to_collection(
+            &accounts, &owner_b, "binance_usdm", &account_a, &override_b,
+        ).await.unwrap());
+
+        let loaded_a = load_account_cost_overrides_from_collection(
+            &accounts, &owner_a, "binance_usdm", &account_a,
+        ).await.unwrap().expect("owner A override");
+        let loaded_b = load_account_cost_overrides_from_collection(
+            &accounts, &owner_b, "binance_usdm", &account_a,
+        ).await.unwrap().expect("owner B override");
+        assert_eq!(loaded_a.commission_bps, Some(3.5));
+        assert_eq!(loaded_b.commission_bps, Some(9.5));
+        assert_eq!(
+            load_account_cost_overrides_from_collection(&accounts, &owner_a, "binance_usdm", &account_b)
+                .await.unwrap(),
+            None,
+        );
+        assert_eq!(
+            load_account_cost_overrides_from_collection(&accounts, &owner_a, "binance_usdm", "missing-account")
+                .await.unwrap_err(),
+            StatusCode::NOT_FOUND,
+        );
+
+        accounts.delete_many(doc! { "owner_uid": { "$in": [&owner_a, &owner_b] } }, None)
+            .await.expect("clean up test broker accounts");
+    }
+}
