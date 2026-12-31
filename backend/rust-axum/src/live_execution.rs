@@ -2125,13 +2125,16 @@ pub(crate) async fn get_position_operation(
                                                                         }
                                                                         match crate::execution_accounting::settle_position_close(
                                                                             &pre_close_position,&account_currency,&reports,
-                                                                            &fee_conversion_rates,&instrument_spec.quote_currency,
+                                                                            &fee_conversion_rates,instrument_spec.conversion_rate_observed_at_ms,
+                                                                            &instrument_spec.quote_currency,
                                                                             instrument_spec.price_currency_to_account_rate,
                                                                             instrument_spec.contract_multiplier,to_ms
                                                                         ) {
                                                                             Ok(settlement)=>{
                                                                                 let fill_ledger=state.database.collection::<Document>("broker_execution_ledger");
                                                                                 let settlement_ledger=state.database.collection::<Document>("broker_position_settlements");
+                                                                                let fee_evidence_ledger=state.database.collection::<Document>("broker_execution_fee_evidence");
+                                                                                let fee_conversion_ledger=state.database.collection::<Document>("broker_execution_fee_conversion_evidence");
                                                                                 let close_identity = crate::execution_accounting::PositionCloseIdentity {
                                                                                     owner_uid: owner_uid.clone(),
                                                                                     broker_id: settlement.broker_id.clone(),
@@ -2157,7 +2160,8 @@ pub(crate) async fn get_position_operation(
                                                                                     reconciliation_status = Some("accounting_pending".into());
                                                                                 } else {
                                                                                 match crate::execution_accounting::persist_position_close_settlement(
-                                                                                    &fill_ledger,&settlement_ledger,&close_identity,&idempotency_key,&settlement
+                                                                                    &fill_ledger,&settlement_ledger,&fee_evidence_ledger,&fee_conversion_ledger,
+                                                                                    &close_identity,&idempotency_key,&settlement
                                                                                 ).await {
                                                                                     Ok(())=>{
                                                                                         match mongodb::bson::to_document(&settlement) {
