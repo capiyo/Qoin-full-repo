@@ -270,9 +270,17 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
         run_config.insert("requested_end_ms".into(), serde_json::json!(request.to_ms));
         run_config.insert("live_orders_submitted".into(), serde_json::json!(false));
     }
+    let cost_schedule = match crate::providers::cost_schedule::resolve_for_run(
+        crate::providers::alpaca::cost_schedule::default_schedule(&canonical.instrument_id, None),
+        request.cost_overrides.as_ref(), request.fee_bps, request.slippage_bps,
+    ) {
+        Ok(schedule) => schedule,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
     let initial_capital = request.initial_capital.unwrap_or(10_000.0);
-    let fee_bps = request.fee_bps.unwrap_or(10.0);
-    let slippage_bps = request.slippage_bps.unwrap_or(5.0);
+    let fee_bps = cost_schedule.commission.value.unwrap_or(10.0);
+    let slippage_bps = cost_schedule.slippage.value.unwrap_or(5.0);
+    let spread_bps = cost_schedule.spread.value.unwrap_or(5.0);
     let latency_ms = request.latency_ms.unwrap_or(0);
     let max_participation_rate = request.max_participation_rate.unwrap_or(0.10);
     let market_impact_bps = request.market_impact_bps.unwrap_or(5.0);
@@ -317,12 +325,12 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
     let assumptions = crate::backtest_execution::ExecutionAssumptions {
         maker_fee_bps: taker_fee,
         taker_fee_bps: taker_fee,
-        spread_bps: rust_decimal::Decimal::ZERO,
+        spread_bps: match decimal(spread_bps) { Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))) },
         slippage_bps: combined_slippage,
         latency_ms,
         max_participation: participation,
-        leverage: rust_decimal::Decimal::ONE,
-        maintenance_margin_rate: rust_decimal::Decimal::new(25, 2),
+        leverage: match decimal(cost_schedule.leverage.value.unwrap_or(1.0)) { Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))) },
+        maintenance_margin_rate: match decimal(cost_schedule.maintenance_margin.value.unwrap_or(0.25)) { Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))) },
         stop_out_equity_to_margin: rust_decimal::Decimal::ONE,
         contract_model: crate::backtest_execution::ExecutionContractModel::Equity,
         remainder_policy: crate::backtest_execution::RemainderPolicy::Cancel,
@@ -405,7 +413,8 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
         if persisted_decision_count != result.decisions.len() {
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest decision persistence verification failed"})));
         }
-        if let Err(error) = crate::state_paced_backtest::persist_backtest_run_once(&state.backtest_runs, &result.run).await {
+        if let Some(config) = result.run.config.as_object_mut() { config.insert("provider_cost_schedule".into(), serde_json::json!(cost_schedule.clone())); }
+    if let Err(error) = crate::state_paced_backtest::persist_backtest_run_once(&state.backtest_runs, &result.run).await {
             tracing::error!(error=%error,run_id=%result.run.run_id,"Alpaca stream backtest metadata persistence failed");
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest run metadata persistence failed"})));
         }
