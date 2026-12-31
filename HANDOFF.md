@@ -2128,3 +2128,6 @@ Implement a restart-discoverable consumer for `adaptive_live_position_outcomes` 
 
 - `c72bb50d3acdbd02977c721a6ae933deb5ce28ef` strengthens the learner idempotency marker to retain the exact normalized execution result; identical replays are acknowledged, while a conflicting result for the same decision is rejected.
 - `5a6645fa1c86631db7c54c02a0f4adbd7d756e4a` updates Poke retry acknowledgement to use the persisted exact-decision marker.
+
+- `7cdc405e7f72fce2e39baccbd86e2c0af82f914d` requires the retry's normalized realized result to match the learner's persisted outcome marker before clearing a missing-sample pending record; conflicting economics remain pending.
+- `cfd307d0fa7b6d4943a9a0cc2520970ac4a1c41c` adds a regression case proving a conflicting stale paper outcome is retained and does not retrain the learner.
