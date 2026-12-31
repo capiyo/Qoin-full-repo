@@ -16395,6 +16395,7 @@ mod account_hierarchy_window_isolation_tests {
             instrument_id: "EURUSD".into(),
             venue_id: "exness".into(),
             event_time_ms: 600_000,
+            source_layer_values: BTreeMap::new(),
             feeders: Vec::new(),
             mainstreams: vec![MainstreamVectorValue {
                 key: "volatility".into(),
