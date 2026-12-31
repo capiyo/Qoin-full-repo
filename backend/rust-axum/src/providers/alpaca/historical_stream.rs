@@ -330,7 +330,7 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
         latency_ms,
         max_participation: participation,
         leverage: match decimal(cost_schedule.execution_leverage()) { Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))) },
-        maintenance_margin_rate: match decimal(cost_schedule.maintenance_margin.value.unwrap_or(0.25)) { Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))) },
+        maintenance_margin_rate: match decimal(cost_schedule.maintenance_margin.value.unwrap_or(0.0)) { Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))) },
         stop_out_equity_to_margin: rust_decimal::Decimal::ONE,
         contract_model: crate::backtest_execution::ExecutionContractModel::Equity,
         remainder_policy: crate::backtest_execution::RemainderPolicy::Cancel,
