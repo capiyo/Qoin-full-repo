@@ -635,7 +635,6 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
     };
     let assumptions_for_run = assumptions.clone();
     let published_funding_rates = replay_events.iter()
-        .filter(|event| event.event_type == "funding")
         .filter_map(|event| event.funding_rate)
         .collect::<Vec<_>>();
     if !published_funding_rates.is_empty() {
