@@ -1744,6 +1744,61 @@ pub(crate) async fn cancel_live_order(
 }
 
 
+fn close_order_allows_partial_settlement(
+    state: Option<crate::broker_contract::BrokerOrderState>,
+    filled_quantity: Decimal,
+) -> bool {
+    filled_quantity > Decimal::ZERO && matches!(
+        state,
+        Some(crate::broker_contract::BrokerOrderState::Cancelled)
+        | Some(crate::broker_contract::BrokerOrderState::Expired)
+        | Some(crate::broker_contract::BrokerOrderState::Rejected)
+    )
+}
+
+fn close_inventory_quantity_converged(
+    pre_close_quantity: Decimal,
+    filled_quantity: Decimal,
+    current_quantity: Option<Decimal>,
+) -> bool {
+    let Some(expected_remaining) = pre_close_quantity.checked_sub(filled_quantity) else {
+        return false;
+    };
+    if expected_remaining.is_zero() {
+        current_quantity.is_none()
+    } else {
+        current_quantity == Some(expected_remaining)
+    }
+}
+
+#[cfg(test)]
+mod partial_close_terminal_tests {
+    use super::*;
+    use crate::broker_contract::BrokerOrderState;
+
+    #[test]
+    fn partial_fill_requires_explicit_terminal_provider_state() {
+        assert!(!close_order_allows_partial_settlement(Some(BrokerOrderState::Accepted), Decimal::ONE));
+        assert!(!close_order_allows_partial_settlement(Some(BrokerOrderState::Pending), Decimal::ONE));
+        assert!(!close_order_allows_partial_settlement(Some(BrokerOrderState::PartiallyFilled), Decimal::ONE));
+        assert!(!close_order_allows_partial_settlement(Some(BrokerOrderState::Unknown), Decimal::ONE));
+        assert!(!close_order_allows_partial_settlement(None, Decimal::ONE));
+        assert!(close_order_allows_partial_settlement(Some(BrokerOrderState::Cancelled), Decimal::ONE));
+        assert!(close_order_allows_partial_settlement(Some(BrokerOrderState::Expired), Decimal::ONE));
+        assert!(close_order_allows_partial_settlement(Some(BrokerOrderState::Rejected), Decimal::ONE));
+        assert!(!close_order_allows_partial_settlement(Some(BrokerOrderState::Cancelled), Decimal::ZERO));
+    }
+
+    #[test]
+    fn partial_close_inventory_must_equal_exact_remaining_quantity() {
+        assert!(close_inventory_quantity_converged(Decimal::from(3), Decimal::ONE, Some(Decimal::from(2))));
+        assert!(!close_inventory_quantity_converged(Decimal::from(3), Decimal::ONE, Some(Decimal::ONE)));
+        assert!(!close_inventory_quantity_converged(Decimal::from(3), Decimal::ONE, None));
+        assert!(close_inventory_quantity_converged(Decimal::from(3), Decimal::from(3), None));
+        assert!(!close_inventory_quantity_converged(Decimal::from(3), Decimal::from(3), Some(Decimal::ONE)));
+    }
+}
+
 fn summarize_close_execution_reports(
     reports: &[crate::broker_contract::BrokerExecutionReport],
     broker_id: &str,
@@ -2031,18 +2086,13 @@ pub(crate) async fn get_position_operation(
                                                                 };
                                                                 if let Some(requested)=requested {
                                                                     let expected_remaining=pre_close_position.quantity.checked_sub(filled);
-                                                                    let position_converged=match expected_remaining {
-                                                                        Some(remaining) if remaining.is_zero() => current.is_none(),
-                                                                        Some(remaining) => current.is_some_and(|position| position.quantity == remaining),
-                                                                        None => false,
-                                                                    };
-                                                                    let fill_complete=filled==requested;
-                                                                    let terminal_partial=filled>Decimal::ZERO && matches!(
-                                                                        provider_status,
-                                                                        Some(crate::broker_contract::BrokerOrderState::Cancelled)
-                                                                        | Some(crate::broker_contract::BrokerOrderState::Expired)
-                                                                        | Some(crate::broker_contract::BrokerOrderState::Rejected)
+                                                                    let position_converged=close_inventory_quantity_converged(
+                                                                        pre_close_position.quantity,
+                                                                        filled,
+                                                                        current.map(|position| position.quantity),
                                                                     );
+                                                                    let fill_complete=filled==requested;
+                                                                    let terminal_partial=close_order_allows_partial_settlement(provider_status,filled);
                                                                     execution_reconciliation=Some(doc!{
                                                                         "broker_order_id":&receipt.broker_order_id,
                                                                         "fill_count":reports.len() as i64,
