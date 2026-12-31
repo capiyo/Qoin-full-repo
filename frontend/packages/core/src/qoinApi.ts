@@ -1737,6 +1737,7 @@ export type QoinBacktestRunSummary = {
   range_start_ms?: number;
   range_end_ms?: number;
   aggregate_metrics?: Record<string, unknown>;
+  config?: { provider?: string; broker_id?: string; account_id?: string };
   provider_cost_schedule?: QoinProviderCostSchedule | null;
   [key: string]: unknown;
 };
