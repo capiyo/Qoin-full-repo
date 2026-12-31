@@ -2342,6 +2342,18 @@ pub(crate) async fn run(){
     crate::autonomous_backtest_supervisor::spawn_recovery_worker(state.clone());
     crate::scanner_worker::spawn_scanner_worker(state.clone());
     handlers::spawn_broker_execution_recovery_worker(state.clone());
+    // Consume fully reconciled Live position outcomes even when no client is connected.
+    // The shared Mongo lease fences replicas; learner checkpoints and outbox ack are
+    // independently idempotent across process restarts.
+    let live_learning_state = state.clone();
+    tokio::spawn(run_leased_market_provider_worker(
+        live_learning_state.clone(),
+        "live-position-learning-outbox",
+        move || {
+            let worker_state = live_learning_state.clone();
+            async move { run_live_learning_outbox_worker(worker_state).await; }
+        },
+    ));
     payments::initialize(&state).await.expect("Qoin payment indexes must be ready");
     broker_funding::initialize(&state).await.expect("broker funding indexes must be ready");
     broker_withdrawals::initialize(&state).await.expect("broker withdrawal indexes must be ready");
