@@ -239,10 +239,6 @@ export type QoinVectorDecision = {
   size?: number;
   trigger_angle?: number | null;
   state_paced_authoritative?: boolean;
-  decision_authority?: string;
-  live_decision_authority?: boolean;
-  execution_authorized?: boolean;
-  orders_authorized?: boolean;
   input_event?: QoinDecisionInputEvent | null;
   liquidation_side?: string | null;
   strategy_key?: string;
