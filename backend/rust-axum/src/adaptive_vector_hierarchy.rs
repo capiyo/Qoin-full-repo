@@ -15,6 +15,59 @@ fn deterministic_relationship_holdout(edge_id: &str, decision_ts_ms: i64) -> boo
     hash % 5 == 0
 }
 
+fn relationship_state_key(source_node: &str, target_node: &str) -> String {
+    if let (Some(source), Some(target)) = (source_node.strip_prefix("feeder:"), target_node.strip_prefix("feeder:")) {
+        return format!("{source}->{target}");
+    }
+    if let (Some(source), Some(target)) = (source_node.strip_prefix("mainstream:"), target_node.strip_prefix("mainstream:")) {
+        return format!("{source}->{target}");
+    }
+    format!("{source_node}->{target_node}")
+}
+
+fn stored_relationship_source(source_node: &str, target_node: &str) -> String {
+    if source_node.starts_with("feeder:") && target_node.starts_with("feeder:") {
+        source_node.trim_start_matches("feeder:").to_owned()
+    } else if source_node.starts_with("mainstream:") && target_node.starts_with("mainstream:") {
+        source_node.trim_start_matches("mainstream:").to_owned()
+    } else {
+        source_node.to_owned()
+    }
+}
+
+fn previous_relationship_source_key(source_key: &str, feeder_keys: &[String], mainstream_keys: &[String]) -> Option<String> {
+    if let Some(key) = source_key.strip_prefix("feeder:") {
+        feeder_keys.iter().any(|candidate| candidate == key).then(|| source_key.to_owned())
+    } else if let Some(key) = source_key.strip_prefix("mainstream:") {
+        mainstream_keys.iter().any(|candidate| candidate == key).then(|| source_key.to_owned())
+    } else if source_key == "market:aggregate" {
+        Some(source_key.to_owned())
+    } else if feeder_keys.iter().any(|candidate| candidate == source_key) {
+        Some(format!("feeder:{source_key}"))
+    } else if mainstream_keys.iter().any(|candidate| candidate == source_key) {
+        Some(format!("mainstream:{source_key}"))
+    } else {
+        None
+    }
+}
+
+fn relationship_training_values(
+    feeder_values: &BTreeMap<String, f64>,
+    mainstream_values: &BTreeMap<String, f64>,
+) -> BTreeMap<String, f64> {
+    let mut values = feeder_values.iter().map(|(key, value)|
+        (format!("feeder:{key}"), 2.0 * *value - 1.0)).collect::<BTreeMap<_, _>>();
+    values.extend(mainstream_values.iter().map(|(key, value)|
+        (format!("mainstream:{key}"), *value)));
+    if !mainstream_values.is_empty() {
+        let market = mainstream_values.values().sum::<f64>() / mainstream_values.len() as f64;
+        if market.is_finite() {
+            values.insert("market:aggregate".to_owned(), market.clamp(-1.0, 1.0));
+        }
+    }
+    values
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Normalization {
     pub center: f64,
@@ -81,8 +134,11 @@ impl HierarchicalVectorSchema {
         }
         if count > MAX_HIERARCHY_DIMENSIONS { return Err("hierarchical vector exceeds dimension limit".into()); }
         let mainstream_count = self.mainstreams.len();
-        relationship_count = count.saturating_mul(count.saturating_sub(1))
-            .saturating_add(mainstream_count.saturating_mul(mainstream_count.saturating_sub(1)));
+        let layer_count = count.saturating_add(mainstream_count).saturating_add(1);
+        relationship_count = layer_count.saturating_mul(layer_count.saturating_sub(1));
+        if main_keys.iter().any(|key| feeder_keys.contains(key)) {
+            return Err("feeder and mainstream keys must be globally unique".into());
+        }
         if relationship_count > MAX_HIERARCHY_RELATIONSHIPS {
             return Err("hierarchical relationship network exceeds safety limit".into());
         }
@@ -352,32 +408,56 @@ impl HierarchicalVectorLearner {
         layer_keys.push("market:aggregate".to_owned());
         let n = mainstream_keys.len();
         let layer_n = layer_keys.len();
+        let mut source_nodes = Vec::<(String, String, String)>::new();
+        for mainstream in &schema.mainstreams {
+            for feeder in &mainstream.feeders {
+                source_nodes.push((format!("feeder:{}", feeder.key), feeder.source.clone(),
+                    serde_json::to_string(&feeder.normalization).unwrap_or_default()));
+            }
+        }
+        for mainstream in &schema.mainstreams {
+            source_nodes.push((format!("mainstream:{}", mainstream.key),
+                format!("adaptive_mainstream:{}", mainstream.key),
+                "signed-mainstream-coordinate-v1".to_owned()));
+        }
+        source_nodes.push(("market:aggregate".to_owned(),
+            "derived:quality_weighted_market_aggregate".to_owned(),
+            "signed-market-coordinate-v1".to_owned()));
+
+        // The existing two relationship collections are partitioned by target
+        // layer, but together cover the one canonical directed layer network.
         let mut feeder_relationships = BTreeMap::new();
-        let all_feeders = schema.mainstreams.iter().flat_map(|mainstream| mainstream.feeders.iter()).collect::<Vec<_>>();
-        for source in &all_feeders {
-            for target in &all_feeders {
-                if source.key != target.key {
-                    let key = format!("{}->{}", source.key, target.key);
-                    let normalization_fingerprint = format!("{}|{}",
-                        serde_json::to_string(&source.normalization).unwrap_or_default(),
-                        serde_json::to_string(&target.normalization).unwrap_or_default());
-                    feeder_relationships.insert(key, FeederRelationshipState::new(
-                        source.key.clone(), target.key.clone(), source.source.clone(),
-                        target.source.clone(), normalization_fingerprint));
-                }
+        for (source_node, source_provenance, source_normalization) in &source_nodes {
+            for target in schema.mainstreams.iter().flat_map(|mainstream| mainstream.feeders.iter()) {
+                let target_node = format!("feeder:{}", target.key);
+                if source_node == &target_node { continue; }
+                let key = relationship_state_key(source_node, &target_node);
+                let target_normalization = serde_json::to_string(&target.normalization).unwrap_or_default();
+                let fingerprint = format!("{source_node}|{target_node}|{source_normalization}|{target_normalization}");
+                feeder_relationships.insert(key, FeederRelationshipState::new(
+                    stored_relationship_source(source_node, &target_node), target.key.clone(),
+                    source_provenance.clone(), target.source.clone(), fingerprint));
             }
         }
         let mut mainstream_relationships = BTreeMap::new();
-        for source in &schema.mainstreams {
-            for target in &schema.mainstreams {
-                if source.key != target.key {
-                    let key = format!("{}->{}", source.key, target.key);
-                    mainstream_relationships.insert(key, FeederRelationshipState::new(
-                        source.key.clone(), target.key.clone(),
-                        format!("adaptive_mainstream:{}", source.key),
-                        format!("adaptive_mainstream:{}", target.key),
-                        "signed-mainstream-coordinate-v1".to_owned()));
-                }
+        let mut target_nodes = schema.mainstreams.iter()
+            .map(|mainstream| (format!("mainstream:{}", mainstream.key),
+                format!("adaptive_mainstream:{}", mainstream.key),
+                "signed-mainstream-coordinate-v1".to_owned()))
+            .collect::<Vec<_>>();
+        target_nodes.push(("market:aggregate".to_owned(),
+            "derived:quality_weighted_market_aggregate".to_owned(),
+            "signed-market-coordinate-v1".to_owned()));
+        for (source_node, source_provenance, source_normalization) in &source_nodes {
+            for (target_node, target_provenance, target_normalization) in &target_nodes {
+                if source_node == target_node { continue; }
+                let key = relationship_state_key(source_node, target_node);
+                let fingerprint = format!("{source_node}|{target_node}|{source_normalization}|{target_normalization}");
+                let target_key = target_node.strip_prefix("mainstream:")
+                    .unwrap_or(target_node.as_str()).to_owned();
+                mainstream_relationships.insert(key, FeederRelationshipState::new(
+                    stored_relationship_source(source_node, target_node), target_key,
+                    source_provenance.clone(), target_provenance.clone(), fingerprint));
             }
         }
         Ok(Self { schema_fingerprint: schema.fingerprint.clone(), feeder_keys,
@@ -495,8 +575,10 @@ impl HierarchicalVectorLearner {
                 let directional = base.map(|item| item.1);
                 let interaction_delta = self.feeder_relationships.values()
                     .filter(|relationship| relationship.target_key == f.key && relationship.status == "active")
-                    .filter_map(|relationship| self.previous_layer_values.get(&format!("feeder:{}", relationship.source_key))
-                        .copied().zip(directional)
+                    .filter_map(|relationship| previous_relationship_source_key(
+                        &relationship.source_key, &self.feeder_keys, &self.mainstream_keys)
+                        .and_then(|source_key| self.previous_layer_values.get(&source_key).copied())
+                        .zip(directional)
                         .map(|(source, target_value)| source * (0.5 + 0.5 * target_value.abs())
                             * relationship.signed_influence * relationship.weight * relationship.confidence))
                     .sum::<f64>();
@@ -548,8 +630,10 @@ impl HierarchicalVectorLearner {
         for target in mainstreams.iter_mut() {
             let delta = self.mainstream_relationships.values()
                 .filter(|relationship| relationship.target_key == target.key && relationship.status == "active")
-                .filter_map(|relationship| self.previous_layer_values.get(&format!("mainstream:{}", relationship.source_key))
-                    .copied().zip(target.directional_value)
+                .filter_map(|relationship| previous_relationship_source_key(
+                    &relationship.source_key, &self.feeder_keys, &self.mainstream_keys)
+                    .and_then(|source_key| self.previous_layer_values.get(&source_key).copied())
+                    .zip(target.directional_value)
                     .map(|(source, target_value)| source * (0.5 + 0.5 * target_value.abs())
                         * relationship.signed_influence * relationship.weight * relationship.confidence))
                 .sum::<f64>();
@@ -564,10 +648,20 @@ impl HierarchicalVectorLearner {
         // mainstream directional values. It remains unavailable when none exist.
         let market_weight = mainstreams.iter().filter(|mainstream| mainstream.directional_value.is_some())
             .map(|mainstream| mainstream.coverage).sum::<f64>();
-        let market_value = if market_weight <= EPSILON { None } else {
+        let base_market_value = if market_weight <= EPSILON { None } else {
             Some(mainstreams.iter().filter_map(|mainstream| mainstream.directional_value
                 .map(|value| value * mainstream.coverage)).sum::<f64>() / market_weight)
         };
+        let market_delta = self.mainstream_relationships.values()
+            .filter(|relationship| relationship.target_key == "market:aggregate" && relationship.status == "active")
+            .filter_map(|relationship| previous_relationship_source_key(
+                &relationship.source_key, &self.feeder_keys, &self.mainstream_keys)
+                .and_then(|source_key| self.previous_layer_values.get(&source_key).copied())
+                .zip(base_market_value)
+                .map(|(source, target_value)| source * (0.5 + 0.5 * target_value.abs())
+                    * relationship.signed_influence * relationship.weight * relationship.confidence))
+            .sum::<f64>();
+        let market_value = base_market_value.map(|value| (value + market_delta).clamp(-1.0, 1.0));
         let available_mainstream_count = mainstreams.iter()
             .filter(|mainstream| mainstream.directional_value.is_some()).count();
         let market_quality = if available_mainstream_count == 0 { 0.0 }
@@ -813,8 +907,10 @@ impl HierarchicalVectorLearner {
         };
         let sample = self.pending_outcomes.remove(index);
         self.learn_outcome(schema, &sample.feeder_values, signed_outcome, 0.01)?;
-        self.learn_feeder_relationships(schema, &sample.feeder_values, edge_id, decision_ts_ms, signed_outcome)?;
-        self.learn_mainstream_relationships(schema, &sample.mainstream_values, edge_id, decision_ts_ms, signed_outcome)?;
+        self.learn_feeder_relationships(schema, &sample.feeder_values, &sample.mainstream_values,
+            edge_id, decision_ts_ms, signed_outcome)?;
+        self.learn_mainstream_relationships(schema, &sample.feeder_values, &sample.mainstream_values,
+            edge_id, decision_ts_ms, signed_outcome)?;
         Ok(true)
     }
 
@@ -822,78 +918,76 @@ impl HierarchicalVectorLearner {
     /// edge outcome matures. A deterministic edge-key/time partition keeps held-out
     /// samples out of coefficient fitting. Active links are applied on later bars.
     fn learn_feeder_relationships(&mut self, schema: &HierarchicalVectorSchema,
-        feeder_values: &BTreeMap<String, f64>, edge_id: &str, decision_ts_ms: i64,
-        signed_outcome: f64) -> Result<(), String> {
+        feeder_values: &BTreeMap<String, f64>, mainstream_values: &BTreeMap<String, f64>,
+        edge_id: &str, decision_ts_ms: i64, signed_outcome: f64) -> Result<(), String> {
         if decision_ts_ms <= 0 || !signed_outcome.is_finite()
             || !(-1.0..=1.0).contains(&signed_outcome) {
             return Err("invalid causal feeder relationship label".into());
         }
-        let all_feeders = schema.mainstreams.iter().flat_map(|mainstream| mainstream.feeders.iter()).collect::<Vec<_>>();
-        for source in &all_feeders {
-            let Some(source_value) = feeder_values.get(&source.key) else { continue; };
-            for target in &all_feeders {
-                if source.key == target.key { continue; }
-                let Some(target_value) = feeder_values.get(&target.key) else { continue; };
-                let key = format!("{}->{}", source.key, target.key);
-                // Feeder links are global across mainstream families. Only the
-                // exact paired observations captured for this matured edge train them.
-                let source_direction = 2.0 * *source_value - 1.0;
-                let target_direction = 2.0 * *target_value - 1.0;
-                let feature = source_direction * (0.5 + 0.5 * target_direction.abs());
+        let values = relationship_training_values(feeder_values, mainstream_values);
+        let sources = values.iter().collect::<Vec<_>>();
+        for target in schema.mainstreams.iter().flat_map(|mainstream| mainstream.feeders.iter()) {
+            let target_node = format!("feeder:{}", target.key);
+            let Some(target_value) = values.get(&target_node) else { continue; };
+            for (source_node, source_value) in &sources {
+                if **source_node == target_node { continue; }
+                let key = relationship_state_key(source_node, &target_node);
+                let feature = **source_value * (0.5 + 0.5 * target_value.abs());
                 let held_out = deterministic_relationship_holdout(edge_id, decision_ts_ms);
                 let relationship = self.feeder_relationships.get_mut(&key)
-                    .ok_or_else(|| format!("missing feeder relationship state: {key}"))?;
+                    .ok_or_else(|| format!("missing cross-layer feeder relationship state: {key}"))?;
                 relationship.observe_labeled_sample(feature, signed_outcome, held_out);
             }
         }
-        // Normalize only validated active incoming links, independently for
-        // each target feeder. Unvalidated candidates carry exactly zero weight.
-        for mainstream in &schema.mainstreams {
-            for target in &mainstream.feeders {
-                let total = self.feeder_relationships.values()
-                    .filter(|relationship| relationship.target_key == target.key && relationship.status == "active")
-                    .map(|relationship| relationship.signed_influence.abs())
-                    .sum::<f64>();
-                for relationship in self.feeder_relationships.values_mut()
-                    .filter(|relationship| relationship.target_key == target.key) {
-                    relationship.weight = if relationship.status == "active" && total > EPSILON {
-                        (relationship.signed_influence.abs() / total).clamp(0.0, 1.0)
-                    } else { 0.0 };
-                }
+        for target in schema.mainstreams.iter().flat_map(|mainstream| mainstream.feeders.iter()) {
+            let total = self.feeder_relationships.values()
+                .filter(|relationship| relationship.target_key == target.key && relationship.status == "active")
+                .map(|relationship| relationship.signed_influence.abs()).sum::<f64>();
+            for relationship in self.feeder_relationships.values_mut()
+                .filter(|relationship| relationship.target_key == target.key) {
+                relationship.weight = if relationship.status == "active" && total > EPSILON {
+                    relationship.signed_influence.abs() / total
+                } else { 0.0 };
             }
         }
         Ok(())
     }
 
     fn learn_mainstream_relationships(&mut self, schema: &HierarchicalVectorSchema,
-        mainstream_values: &BTreeMap<String, f64>, edge_id: &str, decision_ts_ms: i64,
-        signed_outcome: f64) -> Result<(), String> {
+        feeder_values: &BTreeMap<String, f64>, mainstream_values: &BTreeMap<String, f64>,
+        edge_id: &str, decision_ts_ms: i64, signed_outcome: f64) -> Result<(), String> {
         if decision_ts_ms <= 0 || !signed_outcome.is_finite()
             || !(-1.0..=1.0).contains(&signed_outcome) {
             return Err("invalid causal mainstream relationship label".into());
         }
-        for source in &schema.mainstreams {
-            let Some(source_value) = mainstream_values.get(&source.key) else { continue; };
-            for target in &schema.mainstreams {
-                if source.key == target.key { continue; }
-                let Some(target_value) = mainstream_values.get(&target.key) else { continue; };
-                let key = format!("{}->{}", source.key, target.key);
-                let feature = *source_value * (0.5 + 0.5 * target_value.abs());
+        let values = relationship_training_values(feeder_values, mainstream_values);
+        let sources = values.iter().collect::<Vec<_>>();
+        let mut targets = schema.mainstreams.iter()
+            .map(|mainstream| format!("mainstream:{}", mainstream.key)).collect::<Vec<_>>();
+        targets.push("market:aggregate".to_owned());
+        for target_node in &targets {
+            let Some(target_value) = values.get(target_node) else { continue; };
+            let target_key = target_node.strip_prefix("mainstream:").unwrap_or(target_node);
+            for (source_node, source_value) in &sources {
+                if **source_node == *target_node { continue; }
+                let key = relationship_state_key(source_node, target_node);
+                let feature = **source_value * (0.5 + 0.5 * target_value.abs());
                 let held_out = deterministic_relationship_holdout(edge_id, decision_ts_ms);
                 let relationship = self.mainstream_relationships.get_mut(&key)
-                    .ok_or_else(|| format!("missing mainstream relationship state: {key}"))?;
+                    .ok_or_else(|| format!("missing cross-layer mainstream relationship state: {key}"))?;
                 relationship.observe_labeled_sample(feature, signed_outcome, held_out);
+                debug_assert_eq!(relationship.target_key, target_key);
             }
         }
-        for target in &schema.mainstreams {
+        for target_key in schema.mainstreams.iter().map(|mainstream| mainstream.key.as_str())
+            .chain(std::iter::once("market:aggregate")) {
             let total = self.mainstream_relationships.values()
-                .filter(|relationship| relationship.target_key == target.key && relationship.status == "active")
-                .map(|relationship| relationship.signed_influence.abs())
-                .sum::<f64>();
+                .filter(|relationship| relationship.target_key == target_key && relationship.status == "active")
+                .map(|relationship| relationship.signed_influence.abs()).sum::<f64>();
             for relationship in self.mainstream_relationships.values_mut()
-                .filter(|relationship| relationship.target_key == target.key) {
+                .filter(|relationship| relationship.target_key == target_key) {
                 relationship.weight = if relationship.status == "active" && total > EPSILON {
-                    (relationship.signed_influence.abs() / total).clamp(0.0, 1.0)
+                    relationship.signed_influence.abs() / total
                 } else { 0.0 };
             }
         }
