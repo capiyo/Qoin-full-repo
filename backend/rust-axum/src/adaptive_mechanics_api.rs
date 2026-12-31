@@ -956,7 +956,7 @@ pub(super) async fn observe(
         "hierarchy_state": hierarchy_result.as_ref().map(|(_, learner, _)| {
             mongodb::bson::to_document(learner).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
         }).transpose()?,
-        "hierarchy_snapshot": hierarchy_result.as_ref().map(|(_, _, snapshot)| serde_json::to_value(snapshot))
+        "hierarchy_snapshot": hierarchy_result.as_ref().map(|(_, _, snapshot)| mongodb::bson::to_document(snapshot))
             .transpose().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
         "temporal_state": mongodb::bson::to_document(&decision.temporal)
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
