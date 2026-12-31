@@ -104,7 +104,12 @@ impl ProviderCostSchedule {
             match field.availability {
                 CostAvailability::Available => {
                     let value = field.value.ok_or_else(|| format!("{name} value is missing"))?;
-                    if !value.is_finite() || value < 0.0 || field.source.is_none()
+                    let invalid_value = if name == "funding" {
+                        !value.is_finite() || value <= -10_000.0 || value >= 10_000.0
+                    } else {
+                        !value.is_finite() || value < 0.0
+                    };
+                    if invalid_value || field.source.is_none()
                         || field.source_reference.as_deref().is_none_or(str::is_empty) {
                         return Err(format!("{name} has an invalid value or missing provenance"));
                     }
@@ -167,7 +172,10 @@ pub fn resolve_schedule(
 ) -> Result<ProviderCostSchedule, String> {
     fn apply(field: &mut CostField, value: Option<f64>, level: CostOverrideLevel, name: &str) -> Result<(), String> {
         if let Some(value) = value {
-            if !value.is_finite() || value < 0.0 { return Err(format!("{name} override must be finite and non-negative")); }
+            let invalid = !value.is_finite()
+                || (value < 0.0 && name != "funding_bps_per_interval")
+                || (name == "funding_bps_per_interval" && value <= -10_000.0);
+            if invalid { return Err(format!("{name} override is outside its valid finite range")); }
             field.value = Some(value);
             field.availability = CostAvailability::Available;
             field.source = Some(CostSource::Assumed);
