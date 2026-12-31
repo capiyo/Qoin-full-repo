@@ -318,12 +318,14 @@ pub(crate) async fn queue_edge_outcome_for_observed_workflows(
                 .or(mainstream.directional_value)
                 .map(|value| (mainstream.key.clone(), value)))
             .collect::<BTreeMap<_, _>>();
-        if feeder_values.is_empty() && mainstream_values.is_empty() { continue; }
+        let market_value = snapshot.market_directional_value;
+        if feeder_values.is_empty() && mainstream_values.is_empty() && market_value.is_none() { continue; }
         let existing = learner.pending_outcomes.iter().find(|sample|
             sample.edge_id == edge_id && sample.decision_ts_ms == decision_ts_ms);
         if let Some(existing) = existing {
             if existing.feeder_values != feeder_values
-                || (!existing.mainstream_values.is_empty() && existing.mainstream_values != mainstream_values) {
+                || (!existing.mainstream_values.is_empty() && existing.mainstream_values != mainstream_values)
+                || (existing.market_value.is_some() && existing.market_value != market_value) {
                 return Err("edge decision already queued with a different hierarchical vector".into());
             }
             // A pre-mainstream-network checkpoint may contain the original
@@ -334,8 +336,8 @@ pub(crate) async fn queue_edge_outcome_for_observed_workflows(
             queued += 1;
             continue;
         }
-        learner.queue_edge_outcome_with_mainstreams(
-            edge_id, decision_ts_ms, feeder_values, mainstream_values,
+        learner.queue_edge_outcome_with_market(
+            edge_id, decision_ts_ms, feeder_values, mainstream_values, market_value,
         )?;
         let learner_doc = mongodb::bson::to_document(&learner)
             .map_err(|e| format!("hierarchy learner encode failed after queue: {e}"))?;
