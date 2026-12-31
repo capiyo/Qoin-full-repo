@@ -750,6 +750,11 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
     });
     crate::state_paced_backtest::annotate_execution_decision_sizes(&mut result.decisions, &execution.fills);
     crate::backtest_diagnostics::augment_run_metrics(&mut result.run, &execution, &result.decisions, &symbol);
+    if let Some(config) = result.run.config.as_object_mut() {
+        config.insert("provider_cost_schedule".into(), serde_json::json!(cost_schedule.clone()));
+        config.insert("account_id".into(), serde_json::json!(request.account_id.clone()));
+        config.insert("cost_schedule_version".into(), serde_json::json!("v1"));
+    }
     result.run.run_id = crate::state_paced_backtest::deterministic_backtest_run_id(
         &result.run.dataset_hash, &result.run.model_version, &result.run.config,
     );
@@ -779,7 +784,6 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
         if persisted_decision_count != result.decisions.len() {
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest decision persistence verification failed"})));
         }
-        if let Some(config) = result.run.config.as_object_mut() { config.insert("provider_cost_schedule".into(), serde_json::json!(cost_schedule.clone())); }
     if let Err(error) = crate::state_paced_backtest::persist_backtest_run_once(&state.backtest_runs, &result.run).await {
             tracing::error!(error=%error,run_id=%result.run.run_id,"Binance COIN-M backtest metadata persistence failed");
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest run metadata persistence failed"})));
