@@ -116,7 +116,7 @@ impl HierarchicalVectorSchema {
         let mut feeder_keys = BTreeSet::new();
         let mut feeder_sources = BTreeSet::new();
         let mut count = 0usize;
-        let mut relationship_count = 0usize;
+        let relationship_count;
         for m in &self.mainstreams {
             if m.key.trim().is_empty() || m.label.trim().is_empty()
                 || !main_keys.insert(m.key.as_str()) { return Err("invalid or duplicate mainstream".into()); }
@@ -135,7 +135,7 @@ impl HierarchicalVectorSchema {
         if count > MAX_HIERARCHY_DIMENSIONS { return Err("hierarchical vector exceeds dimension limit".into()); }
         let mainstream_count = self.mainstreams.len();
         let layer_count = count.saturating_add(mainstream_count).saturating_add(1);
-        relationship_count = layer_count.saturating_mul(layer_count.saturating_sub(1));
+        let relationship_count = layer_count.saturating_mul(layer_count.saturating_sub(1));
         if main_keys.iter().any(|key| feeder_keys.contains(key)) {
             return Err("feeder and mainstream keys must be globally unique".into());
         }
@@ -791,7 +791,8 @@ impl HierarchicalVectorLearner {
         for (key, relationship) in &old.mainstream_relationships {
             if migrated.mainstream_relationships.get(key).is_some_and(|next|
                 next.source_provenance == relationship.source_provenance
-                    && next.target_provenance == relationship.target_provenance) {
+                    && next.target_provenance == relationship.target_provenance
+                    && next.normalization_fingerprint == relationship.normalization_fingerprint) {
                 migrated.mainstream_relationships.insert(key.clone(), relationship.clone());
             }
         }
@@ -1353,6 +1354,35 @@ mod tests {
         let mut no_data = HierarchicalVectorLearner::new(&s).unwrap();
         no_data.queue_edge_outcome("no-feeders", 300, BTreeMap::new()).unwrap_err();
         assert!(no_data.feeder_relationships.values().all(|state| state.training.count == 0));
+    }
+
+    #[test]
+    fn cross_layer_relationship_candidates_cover_feeder_mainstream_and_market_paths() {
+        let s = schema();
+        let mut learner = HierarchicalVectorLearner::new(&s).unwrap();
+        assert!(learner.feeder_relationships.contains_key("ewma->depth"),
+            "feeder links must cross mainstream families");
+        assert!(learner.feeder_relationships.contains_key("mainstream:liquidity->feeder:ewma"));
+        assert!(learner.feeder_relationships.contains_key("market:aggregate->feeder:ewma"));
+        assert!(learner.mainstream_relationships.contains_key("feeder:ewma->liquidity"));
+        assert!(learner.mainstream_relationships.contains_key("market:aggregate->liquidity"));
+        assert!(learner.mainstream_relationships.contains_key("feeder:depth->market:aggregate"));
+        assert!(learner.mainstream_relationships.contains_key("volatility->market:aggregate"));
+        assert!(learner.mainstream_relationships.contains_key("market:aggregate->volatility"));
+
+        let feeder_values = BTreeMap::from([
+            ("ewma".to_owned(), 0.9), ("atr".to_owned(), 0.7), ("depth".to_owned(), 0.6),
+        ]);
+        let mainstream_values = BTreeMap::from([
+            ("volatility".to_owned(), 0.4), ("liquidity".to_owned(), -0.2),
+        ]);
+        learner.queue_edge_outcome_with_mainstreams("cross-layer-edge", 100,
+            feeder_values, mainstream_values).unwrap();
+        assert!(learner.mature_edge_outcome(&s, "cross-layer-edge", 100, 200, 0.8).unwrap());
+        assert_eq!(learner.feeder_relationships["ewma->depth"].training.count, 1);
+        assert_eq!(learner.feeder_relationships["mainstream:liquidity->feeder:ewma"].training.count, 1);
+        assert_eq!(learner.mainstream_relationships["feeder:ewma->liquidity"].training.count, 1);
+        assert_eq!(learner.mainstream_relationships["feeder:depth->market:aggregate"].training.count, 1);
     }
 
     #[test] fn checkpoints_preserve_hierarchical_learning() {
