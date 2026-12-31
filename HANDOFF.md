@@ -1652,3 +1652,18 @@ Latest verified branch head after this handoff update is recorded by the commit 
 5. Continue exact remaining-position quantity association lifecycle, close dispatch idempotency and worker fencing through timing-exit recovery. Do not mark associations closed until fresh exact-account provider inventory confirms zero.
 
 Latest branch head after this HANDOFF update is the commit returned by the HANDOFF update. Continue on `master` only; do not run builds, tests, compilers, formatters, scripts or CI.
+
+
+## Fee evidence retained while currency conversion is pending — 2026-12-30 — PARTIAL / UNTESTED
+
+- `318ebc5a22e33f23b2afd0244e66250ce28d1c84` changes close accounting so an authenticated fee amount/currency pair is retained even when no trustworthy fee-currency-to-account-currency conversion is available. The fill journal records the exact fee amount, currency and provider execution observation time, while conversion fields remain absent and the aggregate stays fee-pending. No quote-currency rate is silently substituted for a different fee currency.
+- The same change allows immutable fee evidence to be appended before FX evidence exists. Conversion evidence is appended only when both an explicit positive rate and valid observation timestamp are available.
+- `e6a243dbfadbd19ad8a7c4e190edce1c73961ca8` updates the foreign-fee regression fixture to assert that fee evidence is retained and the settlement remains pending when FX evidence is missing.
+- These changes are **UNTESTED**. No prohibited build/test/format/script/CI commands were run.
+
+### Remaining implementation gaps
+
+1. Provide a trustworthy fee-currency FX evidence source with an explicit source identifier, currency pair, positive rate and observation timestamp. Do not infer this from the instrument quote conversion unless the fee currency equals the quote currency and the source is valid for that exact pair.
+2. Connect a real account-scoped FX resolver to delayed-fee recovery; persist conversion evidence after fee evidence and monotonically advance the existing settlement summary.
+3. Ensure restart recovery reconstructs pending fee/FX status from immutable journals and does not require a new close request to trigger retry. Existing owner-authenticated operation retrieval retries native execution history; a dedicated durable recovery worker remains unconnected.
+4. Complete late-fill, association remaining-quantity lifecycle, close idempotency/fencing and timing-exit recovery.
