@@ -587,6 +587,16 @@ impl HierarchicalVectorLearner {
                 }
             }
         }
+        let previous_values = &self.previous_layer_values;
+        let feeder_keys = &self.feeder_keys;
+        let mainstream_keys = &self.mainstream_keys;
+        for relationship in self.feeder_relationships.values_mut() {
+            let source_available = previous_relationship_source_key(
+                &relationship.source_key, feeder_keys, mainstream_keys)
+                .is_some_and(|source_key| previous_values.contains_key(&source_key));
+            let target_available = base_feeder_values.contains_key(&relationship.target_key);
+            relationship.observe_availability(source_available && target_available, event_time_ms);
+        }
         for m in &schema.mainstreams {
             if m.feeders.is_empty() {
                 let direct = direct_measurements.iter().find(|measurement| measurement.key == m.key);
@@ -673,6 +683,20 @@ impl HierarchicalVectorLearner {
         }
         // Apply validated mainstream links from the immutable base vector. This
         // includes direct-only variables and avoids order-dependent propagation.
+        let base_mainstream_values = mainstreams.iter().filter_map(|mainstream|
+            mainstream.base_directional_value.map(|value| (mainstream.key.clone(), value)))
+            .collect::<BTreeMap<_, _>>();
+        let previous_values = &self.previous_layer_values;
+        let feeder_keys = &self.feeder_keys;
+        let mainstream_keys = &self.mainstream_keys;
+        for relationship in self.mainstream_relationships.values_mut()
+            .filter(|relationship| relationship.target_key != "market:aggregate") {
+            let source_available = previous_relationship_source_key(
+                &relationship.source_key, feeder_keys, mainstream_keys)
+                .is_some_and(|source_key| previous_values.contains_key(&source_key));
+            let target_available = base_mainstream_values.contains_key(&relationship.target_key);
+            relationship.observe_availability(source_available && target_available, event_time_ms);
+        }
         for target in mainstreams.iter_mut() {
             let delta = self.mainstream_relationships.values()
                 .filter(|relationship| relationship.target_key == target.key && relationship.status == "active")
@@ -698,6 +722,16 @@ impl HierarchicalVectorLearner {
             Some(mainstreams.iter().filter_map(|mainstream| mainstream.directional_value
                 .map(|value| value * mainstream.coverage)).sum::<f64>() / market_weight)
         };
+        let previous_values = &self.previous_layer_values;
+        let feeder_keys = &self.feeder_keys;
+        let mainstream_keys = &self.mainstream_keys;
+        for relationship in self.mainstream_relationships.values_mut()
+            .filter(|relationship| relationship.target_key == "market:aggregate") {
+            let source_available = previous_relationship_source_key(
+                &relationship.source_key, feeder_keys, mainstream_keys)
+                .is_some_and(|source_key| previous_values.contains_key(&source_key));
+            relationship.observe_availability(source_available && base_market_value.is_some(), event_time_ms);
+        }
         let market_delta = self.mainstream_relationships.values()
             .filter(|relationship| relationship.target_key == "market:aggregate" && relationship.status == "active")
             .filter_map(|relationship| previous_relationship_source_key(
