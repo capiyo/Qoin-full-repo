@@ -2103,3 +2103,5 @@ Implement a restart-discoverable consumer for `adaptive_live_position_outcomes` 
 - `ff541cd04e4dd946ee73322f3fd5f9a7ee73016f` keeps the web AppHeader Poke popover synchronized with Scanner status, instrument coverage, active opportunities and lease-expiry state on the same five-second refresh cadence as Poke status.
 
 - `db5a202056a846585aec8c67e8ee507616f929da`, `1d468e115b9cf987a165bd08fc44097977a46717`, `5f69b210744063a89ed7dc65bc2f90bd11944619` and `42607ab5ebba038b2afba4c2ca05c8eb9a2d1375` preserve Scanner as an independently controlled service when Poke stops. Web/mobile Poke start and resume ensure Scanner is running; stopping Poke only stops its own paper lifecycle.
+
+- `653fcad89702ac9fb7cdfcdeae5c53d6d5d7dc89` and `7513db4771a4f5f2717aca64f6ef028518de3085` remove the mobile stop-to-Scanner coupling. Poke stop now stops only the simulated Poke session; Scanner remains available for its separate scanner workflow.
