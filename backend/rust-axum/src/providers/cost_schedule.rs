@@ -123,6 +123,18 @@ impl ProviderCostSchedule {
 
 /// Resolve each field independently using run > account > provider/instrument default.
 /// Overrides inherit the default's unit and carry explicit assumed provenance.
+pub fn resolve_for_run(
+    defaults: ProviderCostSchedule,
+    overrides: Option<&ProviderCostOverrides>,
+    legacy_commission_bps: Option<f64>,
+    legacy_slippage_bps: Option<f64>,
+) -> Result<ProviderCostSchedule, String> {
+    let mut merged = overrides.cloned().unwrap_or_default();
+    merged.commission_bps = merged.commission_bps.or(legacy_commission_bps);
+    merged.slippage_bps = merged.slippage_bps.or(legacy_slippage_bps);
+    resolve_schedule(defaults, None, Some(&merged))
+}
+
 pub fn resolve_schedule(
     mut defaults: ProviderCostSchedule,
     account: Option<&ProviderCostOverrides>,
