@@ -4771,4 +4771,41 @@ mod provider_feeder_full_replay_tests {
         assert!(normal.0.iter().any(|(_, hierarchy, _)| hierarchy.feeders.iter()
             .any(|feeder| feeder.status == FeederStatus::Invalid)));
     }
+    #[test]
+    fn live_position_outcome_replay_is_idempotent_after_checkpoint_restore() {
+        let schema = replay_schema();
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        let decision_id = format!("{}:{}", schema.schema_fingerprint, 1_800_000_000_000_i64);
+        learner.pending_directional_outcomes.push(PendingDirectionalOutcome {
+            decision_id: decision_id.clone(),
+            edge_id: Some("edge-live-replay".into()),
+            decision_action: "buy".into(),
+            decision_ts_ms: 1_800_000_000_000,
+            label_due_at_ms: 1_800_000_060_000,
+            reference_price: 100.0,
+            round_trip_cost_bps: 2.0,
+            feature_values: vec![Some(0.8), Some(-0.2), Some(0.4)],
+            feature_qualities: vec![1.0, 1.0, 1.0],
+        });
+        assert!(learner.mature_live_position_outcome(
+            &schema, &decision_id, 1_800_000_120_000, 0.25,
+        ).unwrap());
+        let observations = learner.directional_weight_observations.clone();
+        let weights = learner.directional_weights.clone();
+        assert_eq!(learner.directional_outcomes_matured, 1);
+        assert_eq!(learner.matured_live_position_outcome_ids, vec![decision_id.clone()]);
+
+        let checkpoint = learner.serialize_checkpoint().unwrap();
+        let mut restored = AdaptiveRelationshipState::restore_checkpoint(&schema, &checkpoint).unwrap();
+        // Simulate a stale paper-session checkpoint retrying after the learner
+        // committed but before the paper-side acknowledgement was persisted.
+        assert!(restored.mature_live_position_outcome(
+            &schema, &decision_id, 1_800_000_120_000, -0.75,
+        ).unwrap());
+        assert_eq!(restored.directional_weight_observations, observations);
+        assert_eq!(restored.directional_weights, weights);
+        assert_eq!(restored.directional_outcomes_matured, 1);
+        assert!(restored.pending_directional_outcomes.is_empty());
+    }
+
 }
