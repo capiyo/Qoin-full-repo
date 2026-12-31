@@ -526,6 +526,12 @@ pub struct CrossVariableDependencyState {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MaturedLivePositionOutcomeIdentity {
+    pub decision_id: String,
+    pub signed_net_outcome: f64,
+}
+
 pub struct AdaptiveRelationshipState {
     /// Immutable identity of this learner. Persisted identity prevents accidental
     /// reuse across instruments even if a caller supplies a matching fingerprint.
@@ -564,7 +570,7 @@ pub struct AdaptiveRelationshipState {
     /// checkpoint/acknowledgement; these IDs distinguish applied labels from
     /// genuinely missing decision samples.
     #[serde(default)]
-    pub matured_live_position_outcome_ids: Vec<String>,
+    pub matured_live_position_outcomes: Vec<MaturedLivePositionOutcomeIdentity>,
     /// Bounded matured, edge-linked outcomes used to calibrate timing forecasts.
     #[serde(default)]
     pub directional_outcome_evidence: Vec<DirectionalOutcomeEvidence>,
@@ -645,7 +651,7 @@ impl AdaptiveRelationshipState {
             directional_weight_observations: vec![0; n],
             directional_outcomes_matured: 0,
             pending_directional_outcomes: Vec::new(),
-            matured_live_position_outcome_ids: Vec::new(),
+            matured_live_position_outcomes: Vec::new(),
             directional_outcome_evidence: Vec::new(),
             last_directional_label_at_ms: None,
             pair_means_left: vec![0.0; n * n],
@@ -1171,16 +1177,23 @@ impl AdaptiveRelationshipState {
         {
             return Err("live position outcome identity or normalized result is invalid");
         }
-        if self.matured_live_position_outcome_ids.iter().any(|id| id == decision_id) {
+        if let Some(applied) = self.matured_live_position_outcomes.iter()
+            .find(|item| item.decision_id == decision_id)
+        {
             // The learner may have committed before the paper/outbox owner
-            // persisted its acknowledgement. Exact replay is already applied.
-            return Ok(true);
+            // persisted its acknowledgement. Only the identical immutable
+            // result is a successful replay; conflicting economics are rejected.
+            return if (applied.signed_net_outcome - signed_net_outcome).abs() <= f64::EPSILON {
+                Ok(true)
+            } else {
+                Err("live position outcome replay conflicts with the applied result")
+            };
         }
         let Some(index) = self.pending_directional_outcomes.iter()
             .position(|sample| sample.decision_id == decision_id) else {
             return Ok(false);
         };
-        if self.matured_live_position_outcome_ids.len() >= 4_096 {
+        if self.matured_live_position_outcomes.len() >= 4_096 {
             return Err("live outcome idempotency history reached its safety limit");
         }
         let sample = &self.pending_directional_outcomes[index];
@@ -1229,7 +1242,9 @@ impl AdaptiveRelationshipState {
             entry.signed_influence = *coefficient;
         }
         self.pending_directional_outcomes.remove(index);
-        self.matured_live_position_outcome_ids.push(decision_id.to_owned());
+        self.matured_live_position_outcomes.push(MaturedLivePositionOutcomeIdentity {
+            decision_id: decision_id.to_owned(), signed_net_outcome,
+        });
         self.directional_outcomes_matured = self.directional_outcomes_matured.saturating_add(1);
         self.last_directional_label_at_ms = Some(
             self.last_directional_label_at_ms.map_or(available_at_ms, |last| last.max(available_at_ms)),
@@ -4793,15 +4808,19 @@ mod provider_feeder_full_replay_tests {
         let observations = learner.directional_weight_observations.clone();
         let weights = learner.directional_weights.clone();
         assert_eq!(learner.directional_outcomes_matured, 1);
-        assert_eq!(learner.matured_live_position_outcome_ids, vec![decision_id.clone()]);
+        assert_eq!(learner.matured_live_position_outcomes.len(), 1);
+        assert_eq!(learner.matured_live_position_outcomes[0].decision_id, decision_id);
 
         let checkpoint = learner.serialize_checkpoint().unwrap();
         let mut restored = AdaptiveRelationshipState::restore_checkpoint(&schema, &checkpoint).unwrap();
         // Simulate a stale paper-session checkpoint retrying after the learner
         // committed but before the paper-side acknowledgement was persisted.
         assert!(restored.mature_live_position_outcome(
-            &schema, &decision_id, 1_800_000_120_000, -0.75,
+            &schema, &decision_id, 1_800_000_120_000, 0.25,
         ).unwrap());
+        assert!(restored.mature_live_position_outcome(
+            &schema, &decision_id, 1_800_000_120_000, -0.75,
+        ).is_err());
         assert_eq!(restored.directional_weight_observations, observations);
         assert_eq!(restored.directional_weights, weights);
         assert_eq!(restored.directional_outcomes_matured, 1);
