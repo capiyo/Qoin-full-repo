@@ -1510,7 +1510,7 @@ mod tests {
         assert_eq!(unresolved.fees_paid, Decimal::ZERO);
         let rates = std::collections::HashMap::from([("EUR".to_owned(), (d("1.1"), "fixture:authenticated-fx".to_owned(), 1_150))]);
         let settlement = settle_position_close(
-            &close_position(crate::broker_contract::OrderSide::Sell), "USD", &reports, &rates, 1_150, "USD", Decimal::ONE, Decimal::ONE, 1_200,
+            &close_position(crate::broker_contract::OrderSide::Sell), "USD", &reports, &rates, "USD", Decimal::ONE, Decimal::ONE, 1_200,
         ).unwrap();
         assert_eq!(settlement.gross_realized_pnl, d("2"));
         assert_eq!(settlement.fees_paid, d("0.22"));
@@ -1558,7 +1558,7 @@ mod tests {
         let fee_rates = std::collections::HashMap::from([("USD".to_owned(), (d("0.9"), "fixture:authenticated-fx".to_owned(), 1_150))]);
         let settlement = settle_position_close(
             &close_position(crate::broker_contract::OrderSide::Buy), "EUR", &reports,
-            &fee_rates, 1_150, "USD", d("0.9"), Decimal::ONE, 1_200,
+            &fee_rates, "USD", d("0.9"), Decimal::ONE, 1_200,
         ).unwrap();
         assert_eq!(settlement.gross_realized_pnl, d("1.8"));
         assert_eq!(settlement.fees_paid, d("0.09"));
