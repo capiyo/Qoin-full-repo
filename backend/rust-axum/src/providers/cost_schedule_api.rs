@@ -282,11 +282,12 @@ mod tests {
         let owner_b = format!("qoin_cost_owner_b_{suffix}");
         let account_a = format!("acct_cost_a_{suffix}");
         let account_b = format!("acct_cost_b_{suffix}");
+        let account_c = format!("acct_cost_c_{suffix}");
 
         accounts.insert_many(vec![
             doc! { "owner_uid": &owner_a, "broker_id": "binance_usdm", "account_id": &account_a, "status": "active" },
-            doc! { "owner_uid": &owner_b, "broker_id": "binance_usdm", "account_id": &account_a, "status": "active" },
-            doc! { "owner_uid": &owner_a, "broker_id": "binance_usdm", "account_id": &account_b, "status": "active" },
+            doc! { "owner_uid": &owner_b, "broker_id": "binance_usdm", "account_id": &account_b, "status": "active" },
+            doc! { "owner_uid": &owner_a, "broker_id": "binance_usdm", "account_id": &account_c, "status": "active" },
         ], None).await.expect("insert isolated test broker accounts");
 
         let override_a = ProviderCostOverrides { commission_bps: Some(3.5), ..Default::default() };
@@ -295,21 +296,31 @@ mod tests {
             &accounts, &owner_a, "binance_usdm", &account_a, &override_a,
         ).await.unwrap());
         assert!(persist_account_cost_overrides_to_collection(
-            &accounts, &owner_b, "binance_usdm", &account_a, &override_b,
+            &accounts, &owner_b, "binance_usdm", &account_b, &override_b,
         ).await.unwrap());
 
         let loaded_a = load_account_cost_overrides_from_collection(
             &accounts, &owner_a, "binance_usdm", &account_a,
         ).await.unwrap().expect("owner A override");
         let loaded_b = load_account_cost_overrides_from_collection(
-            &accounts, &owner_b, "binance_usdm", &account_a,
+            &accounts, &owner_b, "binance_usdm", &account_b,
         ).await.unwrap().expect("owner B override");
         assert_eq!(loaded_a.commission_bps, Some(3.5));
         assert_eq!(loaded_b.commission_bps, Some(9.5));
         assert_eq!(
-            load_account_cost_overrides_from_collection(&accounts, &owner_a, "binance_usdm", &account_b)
+            load_account_cost_overrides_from_collection(&accounts, &owner_a, "binance_usdm", &account_c)
                 .await.unwrap(),
             None,
+        );
+        assert_eq!(
+            load_account_cost_overrides_from_collection(&accounts, &owner_a, "binance_usdm", &account_b)
+                .await.unwrap_err(),
+            StatusCode::NOT_FOUND,
+        );
+        assert_eq!(
+            load_account_cost_overrides_from_collection(&accounts, &owner_b, "binance_usdm", &account_a)
+                .await.unwrap_err(),
+            StatusCode::NOT_FOUND,
         );
         assert_eq!(
             load_account_cost_overrides_from_collection(&accounts, &owner_a, "binance_usdm", "missing-account")
