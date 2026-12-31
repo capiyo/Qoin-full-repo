@@ -2168,9 +2168,19 @@ pub(crate) async fn get_position_operation(
                                                                                             Ok(settlement_doc)=>{
                                                                                                 if let Some(details)=execution_reconciliation.as_mut() {
                                                                                                     details.insert("settlement",settlement_doc);
-                                                                                                    details.insert("accounting_status","settled");
+                                                                                                    details.insert("accounting_status", if settlement.fee_reconciliation_pending {
+                                                                                                        "fee_pending"
+                                                                                                    } else {
+                                                                                                        "settled"
+                                                                                                    });
                                                                                                 }
-                                                                                                reconciliation_status=Some(if settlement.remaining_quantity.is_zero() {
+                                                                                                reconciliation_status=Some(if settlement.fee_reconciliation_pending {
+                                                                                                    if settlement.remaining_quantity.is_zero() {
+                                                                                                        "fee_reconciliation_pending"
+                                                                                                    } else {
+                                                                                                        "partial_close_fee_pending"
+                                                                                                    }
+                                                                                                } else if settlement.remaining_quantity.is_zero() {
                                                                                                     "settled"
                                                                                                 } else {
                                                                                                     "partial_close_settled"
