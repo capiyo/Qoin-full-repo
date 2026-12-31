@@ -418,6 +418,24 @@ pub(crate) fn replay_with_decimal_provider_execution(
     allow_short: bool,
     session_open: impl Fn(i64) -> bool,
 ) -> Result<ReplayResult, String> {
+    replay_with_decimal_provider_execution_with_funding_assumption(
+        events, decisions, model_version, instrument, assumptions, initial_equity,
+        allow_short, session_open, None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn replay_with_decimal_provider_execution_with_funding_assumption(
+    events: Vec<ReplayEvent>,
+    decisions: &[crate::state_paced_backtest::StatePacedBacktestDecision],
+    model_version: &str,
+    instrument: &InstrumentSpec,
+    assumptions: ExecutionAssumptions,
+    initial_equity: Decimal,
+    allow_short: bool,
+    session_open: impl Fn(i64) -> bool,
+    funding_bps_per_interval: Option<f64>,
+) -> Result<ReplayResult, String> {
     use crate::backtest::{ReplayDecision, ReplayEquityPoint, ReplayEventCoverage, ReplayFill, ReplayOrderStatus};
     use std::collections::{BTreeMap, HashMap};
     if events.is_empty() { return Err("provider Decimal replay requires captured market events".into()); }
@@ -519,6 +537,56 @@ pub(crate) fn replay_with_decimal_provider_execution(
             });
         }
     }
+    // Provider funding observations always take precedence. Only when none were
+    // supplied do we apply the explicitly Assumed schedule rate at inferred
+    // instrument funding intervals, using the last mark observed before settlement.
+    let mut assumed_funding_settlements = 0usize;
+    if funding_events.is_empty() {
+        if let Some(rate_bps) = funding_bps_per_interval {
+            if !rate_bps.is_finite() || rate_bps <= -10_000.0 || rate_bps >= 10_000.0 {
+                return Err("assumed funding rate must be finite and between -10000 and 10000 basis points".into());
+            }
+            if let Some(interval_ms) = instrument.derivative_definition.as_ref()
+                .and_then(|terms| terms.funding_interval_ms).filter(|value| *value > 0) {
+                let rate = (rate_bps / 10_000.0).to_string().parse::<Decimal>()
+                    .map_err(|_| "assumed funding rate cannot be represented as Decimal")?;
+                let mut latest_mark: Option<(i64, Decimal)> = None;
+                let mut next_settlement = None;
+                for event in &ordered {
+                    if event.event_type != "mark_price" { continue; }
+                    if let Some(settlement) = next_settlement {
+                        while event.ts_ms >= settlement {
+                            if let Some((mark_ts, mark_price)) = latest_mark {
+                                if settlement.saturating_sub(mark_ts) <= interval_ms {
+                                    funding_events.push(FundingEvent {
+                                        instrument_id: instrument.instrument_id.clone(),
+                                        ts_ms: settlement,
+                                        funding_rate: rate,
+                                        mark_price: Some(mark_price),
+                                    });
+                                    assumed_funding_settlements += 1;
+                                }
+                            }
+                            next_settlement = Some(settlement.saturating_add(interval_ms));
+                            if next_settlement == Some(settlement) { break; }
+                            let Some(next) = next_settlement else { break; };
+                            if next <= event.ts_ms { continue; }
+                            break;
+                        }
+                    }
+                    if let Some(price) = event.price.filter(|value| value.is_finite() && *value > 0.0) {
+                        let mark = price.to_string().parse::<Decimal>()
+                            .map_err(|_| "assumed funding mark cannot be represented as Decimal")?;
+                        latest_mark = Some((event.ts_ms, mark));
+                        if next_settlement.is_none() {
+                            next_settlement = event.ts_ms.checked_add(interval_ms);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    funding_events.sort_by_key(|event| event.ts_ms);
     let simulation=simulate_provider_execution_with_funding(
         instrument,assumptions.clone(),initial_equity,&intents,&windows,&funding_events
     )?;
