@@ -184,3 +184,76 @@ pub(crate) async fn put_account_cost_overrides(
         }
     }
 }
+
+#[cfg(test)]
+mod account_cost_override_persistence_tests {
+    use super::ProviderCostOverrides;
+    use mongodb::bson::{doc, Document};
+
+    #[tokio::test]
+    #[ignore = "requires the disposable MongoDB service used by the broker integration workflow"]
+    async fn mongodb_account_cost_overrides_persist_and_isolate_owner_provider_and_account() {
+        let uri = std::env::var("QOIN_TEST_MONGODB_URI")
+            .expect("integration workflow must provide a disposable MongoDB URI");
+        let client = mongodb::Client::with_uri_str(&uri).await.expect("MongoDB client");
+        let database = client.database(&format!(
+            "qoin_cost_override_scope_{}",
+            mongodb::bson::oid::ObjectId::new().to_hex()
+        ));
+        let accounts = database.collection::<Document>("broker_accounts");
+        accounts.insert_many(vec![
+            doc! { "owner_uid":"owner-a", "broker_id":"binance_usdm", "account_id":"account-1", "status":"active" },
+            doc! { "owner_uid":"owner-a", "broker_id":"binance_usdm", "account_id":"account-2", "status":"active" },
+            doc! { "owner_uid":"owner-a", "broker_id":"alpaca", "account_id":"account-1", "status":"active" },
+            doc! { "owner_uid":"owner-b", "broker_id":"binance_usdm", "account_id":"account-1", "status":"active" },
+            doc! { "owner_uid":"owner-a", "broker_id":"binance_usdm", "account_id":"disabled", "status":"disabled" },
+        ], None).await.expect("seed linked accounts");
+
+        let overrides = ProviderCostOverrides {
+            commission_bps: Some(2.5),
+            funding_bps_per_interval: Some(-1.25),
+            ..Default::default()
+        };
+        let bson = mongodb::bson::to_bson(&overrides).expect("serialize cost overrides");
+        let document = bson.as_document().expect("override BSON document").clone();
+        let filter = doc! {
+            "owner_uid":"owner-a",
+            "broker_id":"binance_usdm",
+            "account_id":"account-1",
+            "status": { "$in": ["active", "pending_verification"] }
+        };
+        let saved = accounts.update_one(
+            filter.clone(),
+            doc! { "$set": { "cost_overrides": document, "cost_overrides_updated_at": mongodb::bson::DateTime::now() } },
+            None,
+        ).await.expect("persist account cost overrides");
+        assert_eq!(saved.matched_count, 1);
+        assert_eq!(saved.modified_count, 1);
+
+        let stored = accounts.find_one(filter, None).await.expect("read persisted override").unwrap();
+        let restored: ProviderCostOverrides = mongodb::bson::from_document(
+            stored.get_document("cost_overrides").unwrap().clone()
+        ).expect("deserialize persisted overrides");
+        assert_eq!(restored, overrides);
+
+        for (owner, broker, account) in [
+            ("owner-a", "binance_usdm", "account-2"),
+            ("owner-a", "alpaca", "account-1"),
+            ("owner-b", "binance_usdm", "account-1"),
+        ] {
+            let untouched = accounts.find_one(doc! {
+                "owner_uid":owner, "broker_id":broker, "account_id":account
+            }, None).await.expect("read isolated account").unwrap();
+            assert!(!untouched.contains_key("cost_overrides"));
+        }
+        let disabled = accounts.update_one(
+            doc! { "owner_uid":"owner-a", "broker_id":"binance_usdm", "account_id":"disabled",
+                "status": { "$in": ["active", "pending_verification"] } },
+            doc! { "$set": { "cost_overrides": mongodb::bson::to_document(&overrides).unwrap() } },
+            None,
+        ).await.expect("attempt disabled account update");
+        assert_eq!(disabled.matched_count, 0);
+
+        database.drop(None).await.expect("drop isolated MongoDB test database");
+    }
+}
