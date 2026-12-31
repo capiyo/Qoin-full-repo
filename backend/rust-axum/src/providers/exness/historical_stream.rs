@@ -201,7 +201,7 @@ pub(crate) struct ExnessStatePacedBacktestRequest {
     pub(crate) latency_ms: Option<i64>,
     pub(crate) max_participation_rate: Option<f64>,
     pub(crate) market_impact_bps: Option<f64>,
-    pub(crate) cost_overrides: Option<crate::providers::cost_schedule::ProviderCostOverrides>,
+    pub(crate) account_cost_overrides: Option<crate::providers::cost_schedule::ProviderCostOverrides>,
 }
 
 pub(crate) async fn run_exness_state_paced_backtest(
