@@ -392,9 +392,15 @@ impl PaperAccount {
             let sample_pending = learner.pending_directional_outcomes.iter()
                 .any(|sample| sample.decision_id == pending.decision_id);
             if !sample_pending {
-                // The worker may still be restoring the exact decision
-                // checkpoint. Retain the outcome; never guess that a missing
-                // sample was consumed or synthesize a replacement.
+                // A persisted learner marker proves this exact decision was
+                // already applied before a crash interrupted paper-state
+                // acknowledgement. Otherwise retain it for exact checkpoint
+                // restoration; never guess that an absent sample was consumed.
+                if learner.matured_live_position_outcome_ids.iter()
+                    .any(|decision_id| decision_id == &pending.decision_id)
+                {
+                    continue;
+                }
                 remaining.push(pending);
                 continue;
             }
