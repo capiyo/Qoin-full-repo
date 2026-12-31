@@ -1249,6 +1249,32 @@ impl AdaptiveRelationshipState {
         }
 
         // Commit the batch atomically in memory after every due label validates.
+        if matured > 0 {
+            // Learn the non-negative mainstream-variable importance weights from
+            // matured per-variable predictive coefficients. Confidence grows only
+            // with that variable's own observed labels; unseen/missing variables
+            // retain their prior share. Signed direction remains in directional_weights.
+            let mut importance = self.variable_registry.iter().enumerate().map(|(index, entry)| {
+                let observations = next_observations[index] as f64;
+                let confidence = (observations / (observations + 8.0)).clamp(0.0, 1.0);
+                entry.normalized_weight * (1.0 - confidence)
+                    + next_weights[index].abs() * confidence
+            }).collect::<Vec<_>>();
+            let total_importance = importance.iter().sum::<f64>();
+            if total_importance.is_finite() && total_importance > f64::EPSILON {
+                for value in &mut importance {
+                    *value = (*value / total_importance).clamp(0.0, 1.0);
+                }
+                // Correct floating-point accumulation while preserving [0,1].
+                let normalized_total = importance.iter().sum::<f64>();
+                if normalized_total.is_finite() && normalized_total > f64::EPSILON {
+                    for value in &mut importance { *value /= normalized_total; }
+                }
+                for (entry, weight) in self.variable_registry.iter_mut().zip(importance) {
+                    entry.normalized_weight = weight;
+                }
+            }
+        }
         self.directional_weights = next_weights;
         self.directional_weight_observations = next_observations;
         for (entry, coefficient) in self.variable_registry.iter_mut().zip(&self.directional_weights) {
@@ -3381,6 +3407,8 @@ mod tests {
         }
         let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
         let initial = learner.directional_weights[0];
+        let initial_variable_weights = learner.variable_registry.iter()
+            .map(|entry| entry.normalized_weight).collect::<Vec<_>>();
         let decision = evaluate_adaptive_snapshot(
             &schema, &learner, &snapshot, &AdaptiveMechanicsConfig::default(),
         ).unwrap();
@@ -3402,6 +3430,13 @@ mod tests {
         assert!(learner.directional_weights[0] > initial);
         assert_eq!(learner.directional_weight_observations[0], 1);
         assert!(learner.pending_directional_outcomes.is_empty());
+        let learned_variable_weights = learner.variable_registry.iter()
+            .map(|entry| entry.normalized_weight).collect::<Vec<_>>();
+        assert!(learned_variable_weights.iter().all(|weight| (0.0..=1.0).contains(weight)));
+        assert!((learned_variable_weights.iter().sum::<f64>() - 1.0).abs() < 1e-9);
+        assert!(learned_variable_weights.iter().zip(&initial_variable_weights)
+            .any(|(learned, prior)| (learned - prior).abs() > 1e-12),
+            "matured per-variable outcomes must update normalized mainstream importance weights");
         let bytes = learner.serialize_checkpoint().unwrap();
         let restored = AdaptiveRelationshipState::restore_checkpoint(&schema, &bytes).unwrap();
         assert_eq!(restored.directional_weights, learner.directional_weights);
