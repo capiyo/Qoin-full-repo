@@ -1065,12 +1065,13 @@ impl HierarchicalVectorLearner {
         feeder_values: BTreeMap<String, f64>, mainstream_values: BTreeMap<String, f64>,
         market_value: Option<f64>) -> Result<(), String> {
         self.queue_edge_outcome_with_source_snapshot(edge_id, decision_ts_ms,
-            feeder_values, mainstream_values, market_value, BTreeMap::new())
+            feeder_values, mainstream_values, market_value, BTreeMap::new(), None)
     }
 
     pub fn queue_edge_outcome_with_source_snapshot(&mut self, edge_id: &str, decision_ts_ms: i64,
         feeder_values: BTreeMap<String, f64>, mainstream_values: BTreeMap<String, f64>,
-        market_value: Option<f64>, source_layer_values: BTreeMap<String, f64>) -> Result<(), String> {
+        market_value: Option<f64>, source_layer_values: BTreeMap<String, f64>,
+        source_event_time_ms: Option<i64>) -> Result<(), String> {
         if edge_id.trim().is_empty() || decision_ts_ms <= 0
             || (feeder_values.is_empty() && mainstream_values.is_empty() && market_value.is_none())
             || feeder_values.iter().any(|(key, value)| !self.feeder_keys.contains(key)
@@ -1079,7 +1080,9 @@ impl HierarchicalVectorLearner {
                 || !value.is_finite() || !(-1.0..=1.0).contains(value))
             || market_value.is_some_and(|value| !value.is_finite() || !(-1.0..=1.0).contains(&value))
             || source_layer_values.iter().any(|(key, value)| !self.layer_keys.contains(key)
-                || !value.is_finite() || !(-1.0..=1.0).contains(value)) {
+                || !value.is_finite() || !(-1.0..=1.0).contains(value))
+            || (!source_layer_values.is_empty() && source_event_time_ms.is_none())
+            || source_event_time_ms.is_some_and(|timestamp| timestamp <= 0 || timestamp >= decision_ts_ms) {
             return Err("invalid pending hierarchical outcome".into());
         }
         if let Some(existing) = self.pending_outcomes.iter().find(|sample|
@@ -1088,7 +1091,9 @@ impl HierarchicalVectorLearner {
                 || (!existing.mainstream_values.is_empty() && existing.mainstream_values != mainstream_values)
                 || (existing.market_value.is_some() && existing.market_value != market_value)
                 || (!existing.source_layer_values.is_empty()
-                    && existing.source_layer_values != source_layer_values) {
+                    && existing.source_layer_values != source_layer_values)
+                || (existing.source_event_time_ms.is_some()
+                    && existing.source_event_time_ms != source_event_time_ms) {
                 return Err("duplicate pending outcome has conflicting hierarchical features".into());
             }
             // Legacy pending labels remain immutable; missing historical source
@@ -1099,7 +1104,8 @@ impl HierarchicalVectorLearner {
             return Err("pending hierarchical outcome capacity exceeded".into());
         }
         self.pending_outcomes.push(PendingFeederOutcome { edge_id: edge_id.to_owned(),
-            decision_ts_ms, feeder_values, mainstream_values, source_layer_values, market_value });
+            decision_ts_ms, feeder_values, mainstream_values, source_layer_values,
+            source_event_time_ms, market_value });
         Ok(())
     }
 
