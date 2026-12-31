@@ -2082,3 +2082,12 @@ Implement a restart-discoverable consumer for `adaptive_live_position_outcomes` 
 - Added a continuously running, Mongo-lease-fenced outbox worker. It acknowledges adaptive_live_position_outcomes only after both learner checkpoints have advanced. A crash after checkpoint persistence but before outbox acknowledgement is recovered through the persisted idempotency markers.
 - Corrected account-session hierarchy checkpoint serialization to consistently persist BSON documents and restore through the typed learner; the prior JSON/BSON byte conversion was incompatible with the learner's JSON checkpoint format.
 - No tests, formatter, build or CI were run in this change. Runtime behavior and compilation remain unverified until an authorized validation run.
+
+
+## Poke lifecycle and card timing integration — 2026-12-31 — PARTIAL / UNTESTED
+
+- `58f395ef99636ac25f4a31a090e92d4596bafebf` changes AppHeader Poke startup ordering: persist/start the owner-scoped simulated Poke session before starting Scanner. If Scanner startup fails, the newly started Poke session is stopped and both authoritative states are refreshed. This prevents a failed Poke start from leaving Scanner running without its Poke authority.
+- `f80b6256ec906e042ca89c4404da343b78a2001a` connects instrument-card Poke timing prediction creation to the exact completed provider activity bar, using only that card's own adaptive decision and virtual worker. The card ledger is persisted before the timing draft is attached; later activity bars score the worker prediction. It does not use the funded-account Live timing outbox.
+- The timing draft still carries `transaction_cost_verified=false`; this is intentional. Spread-only costs remain research calibration evidence and cannot authorize Live entries or be promoted as verified Live timing evidence.
+- No build, formatter, Rust test, frontend typecheck, MongoDB integration test, Android build, or CI run was performed. These source changes remain **UNTESTED**. No deployment or real broker order was performed.
+- Remaining acceptance: run exact-head Rust/frontend/Axum-Drogon-MongoDB and Android workflows when authorized; verify provider event recovery and multi-replica lease fencing; verify card and AppHeader Poke decision → simulated order → persisted fill/fee/P&L → matured directional and hierarchy outcome → next decision/visible weight update after restart. Do not claim Poke fully verified until those exact-head checks pass.
