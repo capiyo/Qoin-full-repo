@@ -63,12 +63,10 @@ impl HierarchicalVectorSchema {
         let mut feeder_keys = BTreeSet::new();
         let mut feeder_sources = BTreeSet::new();
         let mut count = 0usize;
-        let mut relationship_count = self.mainstreams.len().saturating_mul(self.mainstreams.len().saturating_sub(1));
+        let mut relationship_count = 0usize;
         for m in &self.mainstreams {
             if m.key.trim().is_empty() || m.label.trim().is_empty()
                 || !main_keys.insert(m.key.as_str()) { return Err("invalid or duplicate mainstream".into()); }
-            relationship_count = relationship_count.saturating_add(
-                m.feeders.len().saturating_mul(m.feeders.len().saturating_sub(1)));
             for f in &m.feeders {
                 count += 1;
                 if f.key.trim().is_empty() || f.label.trim().is_empty() || f.source.trim().is_empty()
@@ -82,6 +80,9 @@ impl HierarchicalVectorSchema {
             }
         }
         if count > MAX_HIERARCHY_DIMENSIONS { return Err("hierarchical vector exceeds dimension limit".into()); }
+        let mainstream_count = self.mainstreams.len();
+        relationship_count = count.saturating_mul(count.saturating_sub(1))
+            .saturating_add(mainstream_count.saturating_mul(mainstream_count.saturating_sub(1)));
         if relationship_count > MAX_HIERARCHY_RELATIONSHIPS {
             return Err("hierarchical relationship network exceeds safety limit".into());
         }
@@ -352,18 +353,17 @@ impl HierarchicalVectorLearner {
         let n = mainstream_keys.len();
         let layer_n = layer_keys.len();
         let mut feeder_relationships = BTreeMap::new();
-        for mainstream in &schema.mainstreams {
-            for source in &mainstream.feeders {
-                for target in &mainstream.feeders {
-                    if source.key != target.key {
-                        let key = format!("{}->{}", source.key, target.key);
-                        let normalization_fingerprint = format!("{}|{}",
-                            serde_json::to_string(&source.normalization).unwrap_or_default(),
-                            serde_json::to_string(&target.normalization).unwrap_or_default());
-                        feeder_relationships.insert(key, FeederRelationshipState::new(
-                            source.key.clone(), target.key.clone(), source.source.clone(),
-                            target.source.clone(), normalization_fingerprint));
-                    }
+        let all_feeders = schema.mainstreams.iter().flat_map(|mainstream| mainstream.feeders.iter()).collect::<Vec<_>>();
+        for source in &all_feeders {
+            for target in &all_feeders {
+                if source.key != target.key {
+                    let key = format!("{}->{}", source.key, target.key);
+                    let normalization_fingerprint = format!("{}|{}",
+                        serde_json::to_string(&source.normalization).unwrap_or_default(),
+                        serde_json::to_string(&target.normalization).unwrap_or_default());
+                    feeder_relationships.insert(key, FeederRelationshipState::new(
+                        source.key.clone(), target.key.clone(), source.source.clone(),
+                        target.source.clone(), normalization_fingerprint));
                 }
             }
         }
@@ -828,24 +828,22 @@ impl HierarchicalVectorLearner {
             || !(-1.0..=1.0).contains(&signed_outcome) {
             return Err("invalid causal feeder relationship label".into());
         }
-        for mainstream in &schema.mainstreams {
-            for source in &mainstream.feeders {
-                let Some(source_value) = feeder_values.get(&source.key) else { continue; };
-                for target in &mainstream.feeders {
-                    if source.key == target.key { continue; }
-                    let Some(target_value) = feeder_values.get(&target.key) else { continue; };
-                    let key = format!("{}->{}", source.key, target.key);
-                    // Pair interaction is a distinct conditioning feature. It
-                    // captures whether source/target co-activation relates to
-                    // the realized outcome, not merely their same-bar correlation.
-                    let source_direction = 2.0 * *source_value - 1.0;
-                    let target_direction = 2.0 * *target_value - 1.0;
-                    let feature = source_direction * (0.5 + 0.5 * target_direction.abs());
-                    let held_out = deterministic_relationship_holdout(edge_id, decision_ts_ms);
-                    let relationship = self.feeder_relationships.get_mut(&key)
-                        .ok_or_else(|| format!("missing feeder relationship state: {key}"))?;
-                    relationship.observe_labeled_sample(feature, signed_outcome, held_out);
-                }
+        let all_feeders = schema.mainstreams.iter().flat_map(|mainstream| mainstream.feeders.iter()).collect::<Vec<_>>();
+        for source in &all_feeders {
+            let Some(source_value) = feeder_values.get(&source.key) else { continue; };
+            for target in &all_feeders {
+                if source.key == target.key { continue; }
+                let Some(target_value) = feeder_values.get(&target.key) else { continue; };
+                let key = format!("{}->{}", source.key, target.key);
+                // Feeder links are global across mainstream families. Only the
+                // exact paired observations captured for this matured edge train them.
+                let source_direction = 2.0 * *source_value - 1.0;
+                let target_direction = 2.0 * *target_value - 1.0;
+                let feature = source_direction * (0.5 + 0.5 * target_direction.abs());
+                let held_out = deterministic_relationship_holdout(edge_id, decision_ts_ms);
+                let relationship = self.feeder_relationships.get_mut(&key)
+                    .ok_or_else(|| format!("missing feeder relationship state: {key}"))?;
+                relationship.observe_labeled_sample(feature, signed_outcome, held_out);
             }
         }
         // Normalize only validated active incoming links, independently for
@@ -982,9 +980,8 @@ impl HierarchicalVectorLearner {
                     || relationship.normalization_fingerprint.trim().is_empty()
                     || !expected.feeder_keys.contains(&relationship.source_key)
                     || !expected.feeder_keys.contains(&relationship.target_key)
-                    || !schema.mainstreams.iter().any(|mainstream|
-                        mainstream.feeders.iter().any(|feeder| feeder.key == relationship.source_key)
-                        && mainstream.feeders.iter().any(|feeder| feeder.key == relationship.target_key))
+                    || !expected.feeder_keys.contains(&relationship.source_key)
+                    || !expected.feeder_keys.contains(&relationship.target_key)
                     || relationship.training.count > 10_000_000
                     || relationship.validation_samples > 1_000_000
                     || !relationship.signed_influence.is_finite() || !(-1.0..=1.0).contains(&relationship.signed_influence)
@@ -1190,7 +1187,7 @@ mod tests {
         legacy.as_object_mut().unwrap().remove("mainstream_relationships");
         let legacy_bytes = serde_json::to_vec(&legacy).unwrap();
         let migrated = HierarchicalVectorLearner::restore(&s, &legacy_bytes).unwrap();
-        assert_eq!(migrated.feeder_relationships.len(), 2);
+        assert_eq!(migrated.feeder_relationships.len(), 6);
         assert_eq!(migrated.mainstream_relationships.len(), 2);
         assert!(migrated.feeder_relationships.values()
             .chain(migrated.mainstream_relationships.values())
