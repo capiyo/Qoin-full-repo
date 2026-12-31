@@ -218,6 +218,9 @@ pub fn resolve_schedule(
 ) -> Result<ProviderCostSchedule, String> {
     fn apply(field: &mut CostField, value: Option<f64>, level: CostOverrideLevel, name: &str) -> Result<(), String> {
         if let Some(value) = value {
+            if field.availability != CostAvailability::Available {
+                return Err(format!("{name} is unavailable or inapplicable for this provider/instrument and cannot be overridden"));
+            }
             let invalid = !value.is_finite()
                 || (value < 0.0 && name != "funding_bps_per_interval")
                 || (name == "funding_bps_per_interval" && value <= -10_000.0);
