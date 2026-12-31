@@ -3352,7 +3352,8 @@ fn live_timing_absent_position_can_complete(operation: Option<&Document>) -> boo
 fn live_timing_residual_retry_is_safe(operation: Option<&Document>, position_still_open: bool) -> bool {
     position_still_open && live_timing_close_operation_is_settled(operation)
 }
-\nfn live_timing_prior_close_blocks_new_dispatch(operation: Option<&Document>) -> bool {
+
+fn live_timing_prior_close_blocks_new_dispatch(operation: Option<&Document>) -> bool {
     operation.is_some_and(|operation|
         !live_timing_close_operation_is_settled(Some(operation))
             && !live_timing_close_operation_allows_fresh_retry(Some(operation))
