@@ -688,6 +688,19 @@ pub async fn persist_execution_fee_conversion_evidence(
     collection: &mongodb::Collection<mongodb::bson::Document>,
     evidence: &ExecutionFeeConversionEvidence,
 ) -> Result<(), AccountingError> {
+    persist_execution_fee_conversion_evidence_at(
+        fee_collection, collection, evidence, chrono::Utc::now().timestamp_millis(),
+    ).await
+}
+
+/// Deterministic persistence boundary used by recovery workers and fixtures.
+/// Foreign-currency evidence is rejected when stale or observed in the future.
+pub async fn persist_execution_fee_conversion_evidence_at(
+    fee_collection: &mongodb::Collection<mongodb::bson::Document>,
+    collection: &mongodb::Collection<mongodb::bson::Document>,
+    evidence: &ExecutionFeeConversionEvidence,
+    now_ms: i64,
+) -> Result<(), AccountingError> {
     use mongodb::bson::doc;
     use mongodb::options::IndexOptions;
     use mongodb::IndexModel;
@@ -696,7 +709,10 @@ pub async fn persist_execution_fee_conversion_evidence(
         || evidence.provider_position_id.trim().is_empty() || evidence.execution_id.trim().is_empty()
         || evidence.fee_currency.trim().is_empty() || evidence.account_currency.trim().is_empty()
         || evidence.source_id.trim().is_empty()
-        || evidence.rate <= Decimal::ZERO || evidence.observed_at_ms <= 0
+        || evidence.rate <= Decimal::ZERO || evidence.observed_at_ms <= 0 || now_ms <= 0
+        || (!evidence.fee_currency.eq_ignore_ascii_case(&evidence.account_currency)
+            && (evidence.observed_at_ms > now_ms
+                || now_ms.saturating_sub(evidence.observed_at_ms) > MAX_ACCOUNT_FEE_FX_AGE_MS))
         || (evidence.fee_currency.eq_ignore_ascii_case(&evidence.account_currency)
             && (evidence.rate != Decimal::ONE || evidence.source_id != "same_currency_identity"))
         || (!evidence.fee_currency.eq_ignore_ascii_case(&evidence.account_currency)
@@ -1215,11 +1231,26 @@ mod tests {
         let fx_evidence = ExecutionFeeConversionEvidence {
             execution_id:"execution-c".into(), ..fx_evidence
         };
-        persist_execution_fee_conversion_evidence(&fee_evidence, &fee_conversions, &fx_evidence).await.unwrap();
-        persist_execution_fee_conversion_evidence(&fee_evidence, &fee_conversions, &fx_evidence).await.unwrap();
+        persist_execution_fee_conversion_evidence_at(
+            &fee_evidence, &fee_conversions, &fx_evidence, fx_evidence.observed_at_ms + 1_000,
+        ).await.unwrap();
+        persist_execution_fee_conversion_evidence_at(
+            &fee_evidence, &fee_conversions, &fx_evidence, fx_evidence.observed_at_ms + 1_000,
+        ).await.unwrap();
         let mut conflicting_fx = fx_evidence.clone();
         conflicting_fx.rate = d("1.2");
-        assert!(persist_execution_fee_conversion_evidence(&fee_evidence, &fee_conversions, &conflicting_fx).await.is_err());
+        assert!(persist_execution_fee_conversion_evidence_at(
+            &fee_evidence, &fee_conversions, &conflicting_fx, fx_evidence.observed_at_ms + 1_000,
+        ).await.is_err());
+        assert!(persist_execution_fee_conversion_evidence_at(
+            &fee_evidence, &fee_conversions, &fx_evidence,
+            fx_evidence.observed_at_ms + MAX_ACCOUNT_FEE_FX_AGE_MS + 1,
+        ).await.is_err());
+        let mut future_fx = fx_evidence.clone();
+        future_fx.observed_at_ms += 10_000;
+        assert!(persist_execution_fee_conversion_evidence_at(
+            &fee_evidence, &fee_conversions, &future_fx, fx_evidence.observed_at_ms + 1_000,
+        ).await.is_err());
         assert_eq!(fee_conversions.count_documents(doc! {"owner_uid":"owner-1","account_id":"account-a"}, None).await.unwrap(), 1);
         let conflicting_fee = ExecutionFeeEvidence {
             owner_uid:"owner-1".into(), broker_id:"exness".into(), account_id:"account-a".into(),
