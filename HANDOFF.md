@@ -2205,3 +2205,11 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 - Updated `.github/workflows/broker-integration-verification.yml` to run this test against its disposable MongoDB 7 service in addition to the existing scanner account-isolation test.
 - Added BSON round-trip unit tests for immutable schedule snapshots and account override documents.
 - Latest observed backend test commit: `e98aa42a0424922c7280c9531d63613d1ceec325`. No CI result has yet been returned for this commit; the MongoDB integration test is added but not yet observed passing.
+
+
+### Step 3 exact-head verification workflow — 2026-12-31
+
+- The MongoDB persistence integration test now calls the same collection-scoped load/persist helpers used by the API and replay handlers. It is registered in `broker-integration-verification.yml` and uses the workflow's disposable MongoDB service.
+- Updated that workflow's concurrency key to include the commit SHA and disabled cancellation, so a later master push cannot cancel the exact-head MongoDB verification run before it starts.
+- Latest source/workflow head at this note: `862064089acb9e43c721a51865463b401a026993`. The workflow-run lookup has not yet returned a run for this exact SHA; no test/build result is claimed. The earlier Rust workspace, Axum-Drogon-MongoDB and engine runs for backend commits were observed queued, while some older concurrency-controlled broker runs were cancelled before completion.
+- Step 3 implementation coverage is now in place for account persistence/isolation, Binance mark-price funding ingestion and assumed fallback, immutable schedule snapshots, and shared web/mobile provenance presentation. Acceptance remains pending exact-head Rust/Clippy, MongoDB, web, React Native and Android verification; do not mark complete until those checks pass.
