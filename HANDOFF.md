@@ -2105,3 +2105,12 @@ Implement a restart-discoverable consumer for `adaptive_live_position_outcomes` 
 - `db5a202056a846585aec8c67e8ee507616f929da`, `1d468e115b9cf987a165bd08fc44097977a46717`, `5f69b210744063a89ed7dc65bc2f90bd11944619` and `42607ab5ebba038b2afba4c2ca05c8eb9a2d1375` preserve Scanner as an independently controlled service when Poke stops. Web/mobile Poke start and resume ensure Scanner is running; stopping Poke only stops its own paper lifecycle.
 
 - `653fcad89702ac9fb7cdfcdeae5c53d6d5d7dc89` and `7513db4771a4f5f2717aca64f6ef028518de3085` remove the mobile stop-to-Scanner coupling. Poke stop now stops only the simulated Poke session; Scanner remains available for its separate scanner workflow.
+
+## Poke execution-outcome retry durability — 2026-12-31 — PARTIAL / UNTESTED
+
+- `1f4ee4ed8028c4bbd9ca6a65e801a9a84ff63b01` persists a compact pending adaptive execution-outcome record inside the existing per-instrument paper account whenever an attributed position fully closes. It retains the exact Mechanics decision ID, entry/availability timestamps, opening notional risk basis and cumulative fee-inclusive realized net P&L.
+- `3e61b57cde6365af2ac9081dba2bbec28e668173` adds restart serialization coverage: when the learner is temporarily unavailable at close, the completed outcome remains in the paper account and is applied after the exact learner checkpoint is restored.
+- `4f9e3ae977916b32549109107ec31d917046282b` retries retained outcomes on subsequent valid Mechanics ticks. Missing exact decision samples are retained rather than guessed as consumed; successful learner maturity removes the pending outcome from the same paper-session checkpoint.
+- `5e8a76b97a2139c1d910e25b82caa3cf05a058dd` aligns the regression fixture with the retained-missing-sample contract.
+- These changes close a failure mode where a transient learner error at final paper close could discard the only realized execution label. They do not certify the full Step 2 acceptance.
+- No Rust build, formatter, tests, MongoDB integration test, frontend checks, Android build or CI result has been observed for these exact commits. All changes remain **UNTESTED**. No deployment or real broker order was performed.
