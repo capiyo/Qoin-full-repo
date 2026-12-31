@@ -554,25 +554,19 @@ pub(crate) fn replay_with_decimal_provider_execution_with_funding_assumption(
                 let mut next_settlement = None;
                 for event in &ordered {
                     if event.event_type != "mark_price" { continue; }
-                    if let Some(settlement) = next_settlement {
-                        while event.ts_ms >= settlement {
-                            if let Some((mark_ts, mark_price)) = latest_mark {
-                                if settlement.saturating_sub(mark_ts) <= interval_ms {
-                                    funding_events.push(FundingEvent {
-                                        instrument_id: instrument.instrument_id.clone(),
-                                        ts_ms: settlement,
-                                        funding_rate: rate,
-                                        mark_price: Some(mark_price),
-                                    });
-                                    assumed_funding_settlements += 1;
-                                }
+                    while let Some(settlement) = next_settlement.filter(|value| event.ts_ms >= *value) {
+                        if let Some((mark_ts, mark_price)) = latest_mark {
+                            if settlement.saturating_sub(mark_ts) <= interval_ms {
+                                funding_events.push(FundingEvent {
+                                    instrument_id: instrument.instrument_id.clone(),
+                                    ts_ms: settlement,
+                                    funding_rate: rate,
+                                    mark_price: Some(mark_price),
+                                });
+                                assumed_funding_settlements += 1;
                             }
-                            next_settlement = Some(settlement.saturating_add(interval_ms));
-                            if next_settlement == Some(settlement) { break; }
-                            let Some(next) = next_settlement else { break; };
-                            if next <= event.ts_ms { continue; }
-                            break;
                         }
+                        next_settlement = settlement.checked_add(interval_ms);
                     }
                     if let Some(price) = event.price.filter(|value| value.is_finite() && *value > 0.0) {
                         let mark = price.to_string().parse::<Decimal>()
