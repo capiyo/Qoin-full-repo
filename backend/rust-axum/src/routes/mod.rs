@@ -1818,6 +1818,67 @@ where
 
 
 /// Build the fencing predicate used before doing owner-scoped scanner work.
+async fn run_live_learning_outbox_worker(state: AppState) {
+    use mongodb::options::FindOneOptions;
+    let outbox = state.database.collection::<Document>("adaptive_live_position_outcomes");
+    loop {
+        let pending = match outbox.find_one(
+            doc! { "record_type": "live_position_learning_outbox", "consumption_state": "pending" },
+            Some(FindOneOptions::builder().sort(doc! { "finalized_at_ms": 1_i32 }).build()),
+        ).await {
+            Ok(value) => value,
+            Err(error) => {
+                tracing::error!(error=%error, "Live learning outbox poll failed");
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                continue;
+            }
+        };
+        let Some(document) = pending else {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            continue;
+        };
+        let Some(outcome_id) = document.get_str("outcome_id").ok().map(str::to_owned) else {
+            tracing::error!("Live learning outbox record has no deterministic outcome id; leaving it pending");
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            continue;
+        };
+        match crate::provider_feeder_adapter::mature_finalized_live_position(
+            &state.database, &document,
+        ).await {
+            Ok(_) => {
+                let now_ms = chrono::Utc::now().timestamp_millis();
+                match outbox.update_one(
+                    doc! { "_id": document.get("_id").cloned().unwrap_or(mongodb::bson::Bson::Null),
+                        "outcome_id": &outcome_id, "consumption_state": "pending" },
+                    doc! { "$set": {
+                        "consumption_state": "consumed",
+                        "consumed_at_ms": now_ms,
+                        "consumer": "account_adaptive_mechanics_v1",
+                        "updated_at_ms": now_ms,
+                    }},
+                    None,
+                ).await {
+                    Ok(result) if result.matched_count == 1 => {
+                        tracing::info!(outcome_id=%outcome_id,
+                            "finalized Live outcome applied to both account-scoped adaptive learners");
+                    }
+                    Ok(_) => {
+                        tracing::debug!(outcome_id=%outcome_id,
+                            "Live learning outbox was acknowledged by another fenced consumer");
+                    }
+                    Err(error) => tracing::error!(error=%error, outcome_id=%outcome_id,
+                        "Live learner checkpoints advanced but outbox acknowledgement will retry idempotently"),
+                }
+            }
+            Err(error) => {
+                tracing::warn!(error=%error, outcome_id=%outcome_id,
+                    "finalized Live outcome remains pending until its exact account learner checkpoint is available");
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            }
+        }
+    }
+}
+
 pub(crate) async fn run(){
     tracing_subscriber::fmt().with_env_filter(env::var("RUST_LOG").unwrap_or_else(|_|"info".into())).init();
     let state_paced_config = crate::state_paced::StatePacedConfig::from_env()
