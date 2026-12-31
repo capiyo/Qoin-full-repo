@@ -409,25 +409,31 @@ pub fn settle_position_close(
         if cumulative > position.quantity || report.cumulative_quantity != cumulative {
             return Err(AccountingError::InvalidFill);
         }
+        let mut unresolved_fee_evidence: Option<(Decimal, String)> = None;
         let fee = match (report.fee_amount, report.fee_currency.as_deref()) {
             // Missing provider fee fields are unresolved evidence, not zero.
-            // Preserve the verified execution economics and keep the aggregate
-            // explicitly fee-pending until authenticated history supplies a fee.
             (None, None) => None,
             (Some(amount), Some(currency)) if amount >= Decimal::ZERO && !currency.trim().is_empty() => {
                 let normalized = currency.trim().to_ascii_uppercase();
-                let rate = if normalized == account_currency.trim().to_ascii_uppercase() {
-                    Decimal::ONE
+                let conversion = if normalized == account_currency.trim().to_ascii_uppercase() {
+                    Some((Decimal::ONE, report.event_time_ms))
                 } else {
-                    *fee_conversion_rates.get(&normalized).ok_or(AccountingError::InvalidFee)?
+                    fee_conversion_rates.get(&normalized).copied()
+                        .map(|rate| (rate, fee_conversion_observed_at_ms))
                 };
-                if rate <= Decimal::ZERO { return Err(AccountingError::InvalidFee); }
-                Some(FillFee {
-                    amount, currency: normalized.clone(), to_account_rate: rate,
-                    conversion_observed_at_ms: if normalized.eq_ignore_ascii_case(account_currency) {
-                        report.event_time_ms
-                    } else { fee_conversion_observed_at_ms },
-                })
+                match conversion {
+                    Some((rate, observed_at_ms)) if rate > Decimal::ZERO && observed_at_ms > 0
+                        && observed_at_ms <= now_ms => Some(FillFee {
+                            amount, currency: normalized.clone(), to_account_rate: rate,
+                            conversion_observed_at_ms: observed_at_ms,
+                        }),
+                    // The provider fee itself is still authoritative. Retain it
+                    // without conversion and keep the aggregate fee-pending.
+                    _ => {
+                        unresolved_fee_evidence = Some((amount, normalized));
+                        None
+                    }
+                }
             }
             _ => return Err(AccountingError::InvalidFee),
         };
@@ -444,7 +450,14 @@ pub fn settle_position_close(
             fee,
             observed_at_ms: report.event_time_ms,
         };
-        let journal = book.apply_fill(&fill)?;
+        let mut journal = book.apply_fill(&fill)?;
+        if let Some((amount, currency)) = unresolved_fee_evidence {
+            journal.fee_amount = Some(amount);
+            journal.fee_currency = Some(currency);
+            journal.fee_evidence_observed_at_ms = Some(report.event_time_ms);
+            journal.fee_conversion_rate = None;
+            journal.fee_conversion_observed_at_ms = None;
+        }
         fees_paid = fees_paid.checked_add(journal.fee_account).ok_or(AccountingError::Arithmetic)?;
         fills.push(journal);
         previous_time = report.event_time_ms;
@@ -468,7 +481,13 @@ pub fn settle_position_close(
         fees_paid,
         net_realized_pnl,
         contract_multiplier,
-        fee_reconciliation_pending: fills.iter().any(|fill| fill.fee_amount.is_none()),
+        fee_reconciliation_pending: fills.iter().any(|fill| {
+            fill.fee_amount.is_none()
+                || fill.fee_currency.as_deref().is_some_and(|currency| {
+                    !currency.eq_ignore_ascii_case(account_currency.trim())
+                        && fill.fee_conversion_rate.is_none()
+                })
+        }),
         fills,
     })
 }
@@ -811,16 +830,19 @@ pub async fn persist_position_close_settlement(
                 settlement, &fill.execution_id, amount, currency, observed_at_ms,
             ).await?;
             if !currency.eq_ignore_ascii_case(&settlement.account_currency) {
-                let rate = fill.fee_conversion_rate.ok_or(AccountingError::InvalidFee)?;
-                let conversion_time = fill.fee_conversion_observed_at_ms.ok_or(AccountingError::InvalidFee)?;
-                persist_execution_fee_conversion_evidence(&fee_conversion_evidence_collection, &ExecutionFeeConversionEvidence {
-                    owner_uid: identity.owner_uid.clone(), broker_id: settlement.broker_id.clone(),
-                    account_id: settlement.account_id.clone(), instrument_id: settlement.instrument_id.clone(),
-                    provider_position_id: settlement.position_id.clone(), execution_id: fill.execution_id.clone(),
-                    fee_currency: currency.to_ascii_uppercase(),
-                    account_currency: settlement.account_currency.to_ascii_uppercase(),
-                    rate, observed_at_ms: conversion_time,
-                }).await?;
+                // Fee evidence can arrive before a trustworthy conversion. Keep
+                // it immutable and unresolved; never substitute quote-currency FX.
+                if let (Some(rate), Some(conversion_time)) =
+                    (fill.fee_conversion_rate, fill.fee_conversion_observed_at_ms) {
+                    persist_execution_fee_conversion_evidence(&fee_conversion_evidence_collection, &ExecutionFeeConversionEvidence {
+                        owner_uid: identity.owner_uid.clone(), broker_id: settlement.broker_id.clone(),
+                        account_id: identity.account_id.clone(), instrument_id: settlement.instrument_id.clone(),
+                        provider_position_id: settlement.position_id.clone(), execution_id: fill.execution_id.clone(),
+                        fee_currency: currency.to_ascii_uppercase(),
+                        account_currency: settlement.account_currency.to_ascii_uppercase(),
+                        rate, observed_at_ms: conversion_time,
+                    }).await?;
+                }
             }
         }
     }
