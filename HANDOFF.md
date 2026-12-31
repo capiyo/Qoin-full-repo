@@ -1842,3 +1842,12 @@ Continue on `master` only. Do not run builds, tests, compilers, formatters, scri
 ### Exact next implementation action
 
 Trace every production call to `mature_edge_outcome` and the MongoDB checkpoint/outcome queue writer. Make matured-label consumption and the updated account/workflow hierarchy checkpoint durable as one idempotent operation (transaction where supported, otherwise a fenced single-document aggregate/CAS outbox protocol). Verify restart/replay cannot lose a pending outcome or apply it twice. Then add outcome-trained per-mainstream variable influence only if the current authoritative decision aggregation lacks it; preserve the existing directed relationship graph and do not create a second learner. Keep live, paper, Poke and backtest workflow identities isolated. Do not run builds, tests, compilers, formatters, scripts or CI.
+
+
+## Adaptive Mechanics mainstream variable outcome weights — 2026-12-30 — PARTIAL / UNTESTED
+
+- `ac41aa56b62b83abc2ac88f52ddde8fce36e0dca` connects matured per-variable directional outcomes to the existing normalized mainstream-variable importance weights in `AdaptiveRelationshipState.variable_registry`.
+- After a matured label updates signed per-variable coefficients, each variable's non-negative importance score blends its prior normalized share with the absolute learned coefficient. The blend confidence is derived only from that variable's own matured observation count (`count / (count + 8)`); unavailable/unobserved variables retain their prior share.
+- Scores are normalized across the complete variable universe, remain in `[0,1]`, and sum to one when the existing registry has nonzero total weight. Signed direction remains exclusively in `directional_weights` / `signed_influence`; normalized importance is a separate non-negative coordinate consumed by the existing Mechanics score.
+- The directional training regression now checks that a matured outcome changes normalized mainstream-variable importance while preserving range and sum invariants. This fixture is **UNTESTED**.
+- No build, compiler, formatter, test, script or CI was run. No deployment or real broker order was performed.
