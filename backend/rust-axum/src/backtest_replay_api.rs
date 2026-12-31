@@ -118,6 +118,7 @@ pub(crate) async fn summary(State(state):State<AppState>,headers:HeaderMap,Path(
   "range_end_ms":value.get("range_end_ms"),"data_mode":value.get("data_mode"),
   "aggregate_metrics":value.get("aggregate_metrics"),
   "execution_assumptions":value.pointer("/config/execution_assumptions"),
+  "provider_cost_schedule":value.pointer("/config/provider_cost_schedule"),
   "created_at_ms":value.get("created_at_ms")
  })))
 }
