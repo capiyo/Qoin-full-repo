@@ -1813,7 +1813,6 @@ mod tests {
             BTreeMap::from([("feeder:ewma".to_owned(), 0.3)]),
             Some(900),
         ).unwrap();
-        let before = learner.clone();
         learner.feeder_relationships.remove("feeder:ewma->feeder:atr");
         let before_failed_attempt = learner.clone();
 
@@ -1826,29 +1825,17 @@ mod tests {
         assert_eq!(learner.mainstream_relationships, before_failed_attempt.mainstream_relationships);
         assert_eq!(learner.feeder_relationships, before_failed_attempt.feeder_relationships);
 
-        // Repair the missing relationship and retry the same immutable label.
-        let mut repaired = before;
-        repaired.feeder_relationships.remove("feeder:ewma->feeder:atr");
-        repaired.feeder_relationships.insert(
+        // Repair the missing schema-derived link and retry the same pending label.
+        let expected = HierarchicalVectorLearner::new(&schema).unwrap();
+        learner.feeder_relationships.insert(
             "feeder:ewma->feeder:atr".to_owned(),
-            before_failed_attempt.feeder_relationships.values()
-                .find(|relationship| relationship.target_key == "atr"
-                    && relationship.source_layer == "feeder").cloned().unwrap(),
+            expected.feeder_relationships["feeder:ewma->feeder:atr"].clone(),
         );
-        // The exact key is restored from the schema-derived initial checkpoint.
-        let mut clean = HierarchicalVectorLearner::new(&schema).unwrap();
-        clean.queue_edge_outcome_with_source_snapshot(
-            "atomic-maturity", 1_000,
-            BTreeMap::from([("ewma".to_owned(), 0.8), ("atr".to_owned(), 0.7)]),
-            BTreeMap::from([("volatility".to_owned(), 0.4), ("liquidity".to_owned(), -0.2)]),
-            Some(0.1),
-            BTreeMap::from([("feeder:ewma".to_owned(), 0.3)]),
-            Some(900),
-        ).unwrap();
-        assert!(clean.mature_edge_outcome(
+        assert!(learner.mature_edge_outcome(
             &schema, "atomic-maturity", 1_000, 1_100, 0.7,
         ).unwrap());
-        assert!(clean.pending_outcomes.is_empty());
+        assert!(learner.pending_outcomes.is_empty());
+        assert_eq!(learner.feeder_outcome_counts["ewma"], 1);
     }
 
     #[test] fn checkpoints_preserve_hierarchical_learning() {
