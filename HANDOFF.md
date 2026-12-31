@@ -1789,3 +1789,7 @@ Complete the remaining integration proof by tracing each supported provider's ac
 ### Next implementation action
 
 Continue the full Adaptive Mechanics completion scope. Add regression coverage proving feeder and mainstream learned influence propagates to downstream targets exactly one completed bar later, never in the same calculation pass; then trace and close outcome attribution, account/workflow isolation, provider feeder extraction coverage and all live/paper/backtest consumers. Preserve the no-build/no-test/no-formatter/no-script/no-CI restriction.
+
+
+- Regression source update: `adaptive_vector_hierarchy.rs::cross_layer_links_apply_previous_bar_sources_to_current_targets` now asserts that the next-bar source checkpoint contains the interconnected feeder output (`-0.5`) and adjusted mainstream output (`0.5`), rather than their pre-link base values. This is source coverage only and remains **UNTESTED**.
+- Commit: `edb6882ea832056b7a88766a8a253cb47052061d` — `Assert one-bar cross-layer influence propagation`.
