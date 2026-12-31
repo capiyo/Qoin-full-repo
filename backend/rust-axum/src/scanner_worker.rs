@@ -1102,7 +1102,11 @@ async fn dispatch_account_mechanics_decisions_for_owner(
                     continue;
                 }
             };
-            let conformance_gaps = capabilities.live_entry_conformance_gaps(adapter.supports_idempotency_key());
+            let conformance_gaps = if decision_side == "CLOSE" {
+                capabilities.live_exit_conformance_gaps(adapter.supports_idempotency_key())
+            } else {
+                capabilities.live_entry_conformance_gaps(adapter.supports_idempotency_key())
+            };
             if !conformance_gaps.is_empty() {
                 let reason = format!(
                     "live adapter conformance requirements are missing: {}",
