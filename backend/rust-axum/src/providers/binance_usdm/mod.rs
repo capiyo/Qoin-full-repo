@@ -1,4 +1,5 @@
 //! Binance USD-M derivatives provider.
+pub mod cost_schedule;
 pub mod broker_adapter;
 pub mod config;
 pub mod historical_stream;
