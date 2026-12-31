@@ -1407,7 +1407,10 @@ impl HierarchicalVectorLearner {
                     || !value.is_finite() || !(-1.0..=1.0).contains(value))
                 || sample.market_value.is_some_and(|value| !value.is_finite() || !(-1.0..=1.0).contains(&value))
                 || sample.source_layer_values.iter().any(|(key,value)| !expected.layer_keys.contains(key)
-                    || !value.is_finite() || !(-1.0..=1.0).contains(value)))
+                    || !value.is_finite() || !(-1.0..=1.0).contains(value))
+                || (!sample.source_layer_values.is_empty() && sample.source_event_time_ms.is_none())
+                || sample.source_event_time_ms.is_some_and(|timestamp|
+                    timestamp <= 0 || timestamp >= sample.decision_ts_ms))
             || state.feeder_influence.values().any(|v|!v.is_finite()||*v<0.0||*v>1.0)
             || schema.mainstreams.iter().any(|mainstream| {
                 let total = mainstream.feeders.iter()
@@ -1538,7 +1541,7 @@ mod tests {
                 ("feeder:atr".to_owned(), 2.0 * b - 1.0),
             ]);
             learner.queue_edge_outcome_with_source_snapshot(&format!("causal-{index}"), decision,
-                values, BTreeMap::new(), None, source_values).unwrap();
+                values, BTreeMap::new(), None, source_values, Some(decision - 1)).unwrap();
             assert!(learner.mature_edge_outcome(&s, &format!("causal-{index}"), decision,
                 decision + 1, outcome).unwrap());
         }
@@ -1654,7 +1657,7 @@ mod tests {
             ("mainstream:liquidity".to_owned(), 0.7), ("market:aggregate".to_owned(), -0.3),
         ]);
         learner.queue_edge_outcome_with_source_snapshot("cross-layer-edge", 100,
-            feeder_values, mainstream_values, Some(0.1), source_values).unwrap();
+            feeder_values, mainstream_values, Some(0.1), source_values, Some(90)).unwrap();
         assert!(learner.mature_edge_outcome(&s, "cross-layer-edge", 100, 200, 0.8).unwrap());
         assert_eq!(learner.feeder_relationships["ewma->depth"].training.count, 1);
         assert!((learner.feeder_relationships["ewma->depth"].training.mean_left - (-0.36)).abs() < 1e-9,
@@ -1685,6 +1688,7 @@ mod tests {
             ("mainstream:liquidity".to_owned(), -1.0),
             ("market:aggregate".to_owned(), 1.0),
         ]);
+        learner.last_event_time_ms = Some(900);
 
         let snapshot = learner.observe(&s, 1_000, &[
             FeederMeasurement { key:"ewma".into(), raw_value:Some(0.0), quality:1.0,
@@ -1698,6 +1702,7 @@ mod tests {
                 status:FeederStatus::Available },
         ]).unwrap();
 
+        assert_eq!(snapshot.source_event_time_ms, Some(900));
         assert_eq!(snapshot.source_layer_values.get("mainstream:liquidity"), Some(&-1.0));
         assert_eq!(snapshot.source_layer_values.get("market:aggregate"), Some(&1.0));
         let ewma = snapshot.feeders.iter().find(|feeder| feeder.key == "ewma").unwrap();
@@ -1982,6 +1987,7 @@ mod tests {
             ]);
             learner.queue_edge_outcome_with_source_snapshot(
                 &edge_id, 10_000 + index, BTreeMap::new(), values, None, source_values,
+                Some(9_999 + index),
             ).unwrap();
             assert!(learner.mature_edge_outcome(
                 &s, &edge_id, 10_000 + index, 10_001 + index, outcome,
