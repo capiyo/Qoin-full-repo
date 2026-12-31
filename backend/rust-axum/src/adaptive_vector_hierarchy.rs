@@ -1545,19 +1545,19 @@ mod tests {
         assert_eq!(stale.status_reason,
             "required_endpoint_missing_for_three_completed_observations");
 
-        let available = || vec![
+        let available = |event_time_ms: i64| vec![
             FeederMeasurement { key:"ewma".into(), raw_value:Some(0.7), quality:1.0,
-                source:"market:ewma".into(), event_time_ms:4_900, available_at_ms:4_900,
+                source:"market:ewma".into(), event_time_ms:event_time_ms - 100, available_at_ms:event_time_ms - 100,
                 status:FeederStatus::Available },
             FeederMeasurement { key:"atr".into(), raw_value:Some(0.6), quality:1.0,
-                source:"market:atr".into(), event_time_ms:4_900, available_at_ms:4_900,
+                source:"market:atr".into(), event_time_ms:event_time_ms - 100, available_at_ms:event_time_ms - 100,
                 status:FeederStatus::Available },
             FeederMeasurement { key:"depth".into(), raw_value:Some(0.5), quality:1.0,
-                source:"book:depth".into(), event_time_ms:4_900, available_at_ms:4_900,
+                source:"book:depth".into(), event_time_ms:event_time_ms - 100, available_at_ms:event_time_ms - 100,
                 status:FeederStatus::Available },
         ];
-        learner.observe(&s, 4_000, &available()).unwrap();
-        learner.observe(&s, 5_000, &available()).unwrap();
+        learner.observe(&s, 4_000, &available(4_000)).unwrap();
+        learner.observe(&s, 5_000, &available(5_000)).unwrap();
         assert_eq!(learner.feeder_relationships["ewma->atr"].status, "candidate");
         assert_eq!(learner.feeder_relationships["ewma->atr"].weight, 0.0);
     }
