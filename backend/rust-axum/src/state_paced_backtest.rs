@@ -1442,6 +1442,7 @@ fn decision_from_boundary(
                         hierarchy_learner.queue_edge_outcome_with_source_snapshot(
                             &next_edge.edge_id, event.ts_ms, feeder_values, mainstream_values,
                             market_value, hierarchy.source_layer_values.clone(),
+                            hierarchy.source_event_time_ms,
                         )?;
                     }
                 }
