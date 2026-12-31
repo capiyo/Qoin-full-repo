@@ -262,9 +262,37 @@ impl AlpacaBrokerAdapter {
     fn receipt(account_id: &str, client_order_id: &str, value: &Value) -> Result<BrokerOrderReceipt, ContractError> {
         let order_id = Self::text(value, &["id"])
             .ok_or_else(|| ContractError::ExistingOrder("Alpaca response omitted order ID; reconcile by client_order_id".into()))?;
+        let native_status = Self::text(value, &["status"]);
+        let canonical_status = Self::canonical_order_status(native_status.as_deref());
+        let filled_quantity = Self::decimal(value, &["filled_qty"]);
+        let order_quantity = Self::decimal(value, &["qty"]);
+        match canonical_status {
+            "accepted" | "pending" if filled_quantity.is_some_and(|quantity| quantity > Decimal::ZERO) => {
+                return Err(ContractError::Broker("Alpaca order status contradicts a nonzero filled_qty".into()));
+            }
+            "partially_filled" => {
+                let filled = filled_quantity.filter(|quantity| *quantity > Decimal::ZERO)
+                    .ok_or_else(|| ContractError::Broker("Alpaca partially_filled status omitted positive filled_qty".into()))?;
+                let total = order_quantity.filter(|quantity| *quantity > Decimal::ZERO)
+                    .ok_or_else(|| ContractError::Broker("Alpaca partially_filled status omitted positive order qty".into()))?;
+                if filled >= total {
+                    return Err(ContractError::Broker("Alpaca partially_filled status contradicts filled_qty >= qty".into()));
+                }
+            }
+            "filled" => {
+                let filled = filled_quantity.filter(|quantity| *quantity > Decimal::ZERO)
+                    .ok_or_else(|| ContractError::Broker("Alpaca filled status omitted positive filled_qty".into()))?;
+                let total = order_quantity.filter(|quantity| *quantity > Decimal::ZERO)
+                    .ok_or_else(|| ContractError::Broker("Alpaca filled status omitted positive order qty".into()))?;
+                if filled != total {
+                    return Err(ContractError::Broker("Alpaca filled status contradicts filled_qty and qty".into()));
+                }
+            }
+            _ => {}
+        }
         Ok(BrokerOrderReceipt {
             broker_id:"alpaca".into(), account_id:account_id.into(), client_order_id:client_order_id.into(),
-            broker_order_id:order_id, status:Self::canonical_order_status(Self::text(value, &["status"]).as_deref()).into(),
+            broker_order_id:order_id, status:canonical_status.into(),
             accepted_at_ms:Self::time_ms(value, &["submitted_at","created_at"]).filter(|value| *value > 0)
                 .ok_or_else(||ContractError::Broker("Alpaca order response omitted its native submission timestamp".into()))?,
             raw_status:Self::text(value, &["status"]),
@@ -927,6 +955,31 @@ mod tests {
         for unknown in [None, Some("replaced"), Some("stopped"), Some("suspended"), Some("calculated"), Some("mystery")] {
             assert_eq!(AlpacaBrokerAdapter::canonical_order_status(unknown), "unknown");
         }
+    }
+
+    #[test]
+    fn alpaca_receipt_rejects_status_and_fill_quantity_contradictions() {
+        let timestamp = "2026-12-30T12:00:00Z";
+        let partial_without_fill = serde_json::json!({
+            "id":"order-partial","status":"partially_filled","qty":"2","filled_qty":"0",
+            "submitted_at":timestamp
+        });
+        assert!(AlpacaBrokerAdapter::receipt("account-1","client-1",&partial_without_fill).is_err());
+        let partial_full_quantity = serde_json::json!({
+            "id":"order-partial-full","status":"partially_filled","qty":"2","filled_qty":"2",
+            "submitted_at":timestamp
+        });
+        assert!(AlpacaBrokerAdapter::receipt("account-1","client-2",&partial_full_quantity).is_err());
+        let filled_short = serde_json::json!({
+            "id":"order-filled-short","status":"filled","qty":"2","filled_qty":"1",
+            "submitted_at":timestamp
+        });
+        assert!(AlpacaBrokerAdapter::receipt("account-1","client-3",&filled_short).is_err());
+        let new_with_fill = serde_json::json!({
+            "id":"order-new-filled","status":"new","qty":"2","filled_qty":"1",
+            "submitted_at":timestamp
+        });
+        assert!(AlpacaBrokerAdapter::receipt("account-1","client-4",&new_with_fill).is_err());
     }
 
     #[test]
