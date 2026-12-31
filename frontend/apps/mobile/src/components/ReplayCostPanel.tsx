@@ -68,7 +68,7 @@ export default function ReplayCostPanel({ visible, authenticated }: Props) {
     <Text style={styles.description}>Immutable cost snapshot from the original run. Replay never silently recalculates changed provider defaults.</Text>
     {runs.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.runList}>
       {runs.map((run) => <Pressable key={run.run_id} onPress={() => setSelectedId(run.run_id)} style={[styles.runChip, selectedId === run.run_id && styles.runChipSelected]}>
-        <Text style={[styles.runChipText, selectedId === run.run_id && styles.runChipTextSelected]}>{run.provider || "Provider"} · {run.symbol || run.run_id.slice(0, 12)}</Text>
+        <Text style={[styles.runChipText, selectedId === run.run_id && styles.runChipTextSelected]}>{run.provider || run.config?.provider || run.config?.broker_id || "Replay"} · {run.symbol || run.run_id.slice(0, 12)}</Text>
       </Pressable>)}
     </ScrollView> : null}
     {status ? <Text accessibilityLiveRegion="polite" style={styles.status}>{status}</Text> : null}
