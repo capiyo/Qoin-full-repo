@@ -327,7 +327,9 @@ pub(crate) async fn queue_edge_outcome_for_observed_workflows(
                 || (!existing.mainstream_values.is_empty() && existing.mainstream_values != mainstream_values)
                 || (existing.market_value.is_some() && existing.market_value != market_value)
                 || (!existing.source_layer_values.is_empty()
-                    && existing.source_layer_values != snapshot.source_layer_values) {
+                    && existing.source_layer_values != snapshot.source_layer_values)
+                || (existing.source_event_time_ms.is_some()
+                    && existing.source_event_time_ms != snapshot.source_event_time_ms) {
                 return Err("edge decision already queued with a different hierarchical vector".into());
             }
             // A pre-mainstream-network checkpoint may contain the original
@@ -340,7 +342,7 @@ pub(crate) async fn queue_edge_outcome_for_observed_workflows(
         }
         learner.queue_edge_outcome_with_source_snapshot(
             edge_id, decision_ts_ms, feeder_values, mainstream_values, market_value,
-            snapshot.source_layer_values.clone(),
+            snapshot.source_layer_values.clone(), snapshot.source_event_time_ms,
         )?;
         let learner_doc = mongodb::bson::to_document(&learner)
             .map_err(|e| format!("hierarchy learner encode failed after queue: {e}"))?;
