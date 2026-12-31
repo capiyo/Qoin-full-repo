@@ -621,6 +621,76 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
         Ok(BrokerQuote{broker_id:"alpaca".into(),account_id:account_id.into(),instrument_id:symbol,bid,ask,observed_at_ms})
     }
 
+    async fn authenticated_fx_quote(
+        &self, owner_uid: &str, account_id: &str,
+        base_currency: &str, quote_currency: &str,
+    ) -> Result<crate::broker_contract::BrokerFxQuote, ContractError> {
+        let normalize = |currency: &str| -> Result<String, ContractError> {
+            let value = currency.trim().to_ascii_uppercase();
+            if value.len() != 3 || !value.bytes().all(|byte| byte.is_ascii_uppercase()) {
+                return Err(ContractError::InvalidInstrument(
+                    "FX currencies must be exact three-letter ISO-style codes".into()
+                ));
+            }
+            Ok(value)
+        };
+        let base = normalize(base_currency)?;
+        let quote_currency = normalize(quote_currency)?;
+        if base == quote_currency {
+            return Err(ContractError::InvalidInstrument(
+                "same-currency identity conversion does not require a provider FX quote".into()
+            ));
+        }
+
+        // session() loads the encrypted credentials for this owner/account and
+        // verifies the active broker connection and its paper/live environment.
+        let session = self.session(owner_uid, account_id).await?;
+        let account = self.account(&session).await?;
+        if Self::text(&account, &["id"]).as_deref() != Some(account_id) {
+            return Err(ContractError::InvalidAccount(
+                "Alpaca FX credentials resolved to a different account".into()
+            ));
+        }
+
+        // Alpaca's authenticated market-data API exposes the exact forex pair.
+        // Preserve the endpoint's observation timestamp and use the midpoint
+        // of its bid/ask as quote-currency units per base-currency unit.
+        let pair = format!("{base}/{quote_currency}");
+        let value = self.request(
+            &session, Method::GET, "/v1beta1/forex/latest/quotes",
+            &[("currency_pairs", pair.clone())], None, true,
+        ).await?;
+        let quote = value.get("quotes")
+            .and_then(|quotes| quotes.get(&pair))
+            .ok_or_else(|| ContractError::Broker(
+                "Alpaca authenticated FX response omitted the exact requested currency pair".into()
+            ))?;
+        let bid = Self::decimal(quote, &["bp"])
+            .filter(|rate| *rate > Decimal::ZERO)
+            .ok_or_else(|| ContractError::Broker("Alpaca FX bid is missing or invalid".into()))?;
+        let ask = Self::decimal(quote, &["ap"])
+            .filter(|rate| *rate >= bid)
+            .ok_or_else(|| ContractError::Broker("Alpaca FX ask is missing or crossed".into()))?;
+        let rate = bid.checked_add(ask)
+            .and_then(|value| value.checked_div(Decimal::from(2)))
+            .filter(|value| *value > Decimal::ZERO)
+            .ok_or_else(|| ContractError::Broker("Alpaca FX midpoint arithmetic failed".into()))?;
+        let observed_at_ms = Self::time_ms(quote, &["t"])
+            .filter(|timestamp| *timestamp > 0)
+            .ok_or_else(|| ContractError::Broker("Alpaca FX observation timestamp is missing".into()))?;
+
+        Ok(crate::broker_contract::BrokerFxQuote {
+            owner_uid: owner_uid.to_owned(),
+            broker_id: "alpaca".into(),
+            account_id: account_id.to_owned(),
+            base_currency: base,
+            quote_currency,
+            source_id: "alpaca:data:v1beta1:forex:latest_quotes".into(),
+            rate,
+            observed_at_ms,
+        })
+    }
+
     async fn ensure_quote_streams(&self,owner_uid:&str,account_id:&str,instruments:&[String])
         ->Result<(),ContractError>{
         // Alpaca's REST quote endpoint is the adapter's supported quote source;
