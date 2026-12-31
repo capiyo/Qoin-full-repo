@@ -131,7 +131,6 @@ export function DashboardScreen() {
         }
       } else {
         await stopQoinPoke();
-        await stopQoinScanner();
       }
       await refreshPoke();
     } catch (error) {
