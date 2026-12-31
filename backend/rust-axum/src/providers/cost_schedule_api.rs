@@ -45,20 +45,14 @@ async fn linked_account(
     })
 }
 
-/// Load the durable owner-scoped account override used by provider replay handlers.
-/// A caller-supplied account ID is never trusted without resolving the linked account.
-pub(crate) async fn load_account_cost_overrides(
-    state: &AppState,
+/// Load a stored override from an already owner-scoped broker account collection.
+async fn load_account_cost_overrides_from_collection(
+    accounts: &mongodb::Collection<mongodb::bson::Document>,
     owner: &str,
     broker_id: &str,
-    account_id: Option<&str>,
+    account_id: &str,
 ) -> Result<Option<ProviderCostOverrides>, StatusCode> {
-    let Some(account_id) = account_id else { return Ok(None); };
-    if !valid_identity(broker_id, account_id)
-        || !descriptor(broker_id).is_some_and(|provider| provider.historical) {
-        return Err(StatusCode::BAD_REQUEST);
-    }
-    let account = state.broker_accounts.find_one(doc! {
+    let account = accounts.find_one(doc! {
         "owner_uid": owner,
         "broker_id": broker_id,
         "account_id": account_id,
@@ -79,6 +73,50 @@ pub(crate) async fn load_account_cost_overrides(
         }
         Err(_) => Ok(None),
     }
+}
+
+/// Persist a complete validated account override without changing provider defaults.
+async fn persist_account_cost_overrides_to_collection(
+    accounts: &mongodb::Collection<mongodb::bson::Document>,
+    owner: &str,
+    broker_id: &str,
+    account_id: &str,
+    overrides: &ProviderCostOverrides,
+) -> Result<bool, StatusCode> {
+    let document = mongodb::bson::to_document(overrides).map_err(|error| {
+        tracing::error!(%error, "account cost override serialization failed");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+    let result = accounts.update_one(
+        doc! {
+            "owner_uid": owner,
+            "broker_id": broker_id,
+            "account_id": account_id,
+            "status": { "$in": ["active", "pending_verification"] }
+        },
+        doc! { "$set": { "cost_overrides": document, "cost_overrides_updated_at": mongodb::bson::DateTime::now() } },
+        None,
+    ).await.map_err(|error| {
+        tracing::error!(%error, broker_id, account_id, "account cost override persistence failed");
+        StatusCode::SERVICE_UNAVAILABLE
+    })?;
+    Ok(result.matched_count == 1)
+}
+
+/// Load the durable owner-scoped account override used by provider replay handlers.
+/// A caller-supplied account ID is never trusted without resolving the linked account.
+pub(crate) async fn load_account_cost_overrides(
+    state: &AppState,
+    owner: &str,
+    broker_id: &str,
+    account_id: Option<&str>,
+) -> Result<Option<ProviderCostOverrides>, StatusCode> {
+    let Some(account_id) = account_id else { return Ok(None); };
+    if !valid_identity(broker_id, account_id)
+        || !descriptor(broker_id).is_some_and(|provider| provider.historical) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    load_account_cost_overrides_from_collection(&state.broker_accounts, owner, broker_id, account_id).await
 }
 
 pub(crate) async fn get_account_cost_overrides(
@@ -156,32 +194,14 @@ pub(crate) async fn put_account_cost_overrides(
     if let Err(error) = resolve_schedule(baseline, Some(&overrides), None) {
         return (StatusCode::BAD_REQUEST, Json(json!({"error":error})));
     }
-    let bson = match mongodb::bson::to_bson(&overrides) {
-        Ok(Bson::Document(document)) => document,
-        Ok(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":"cost override serialization failed"}))),
-        Err(error) => {
-            tracing::error!(%error, "account cost override serialization failed");
-            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":"cost override serialization failed"})));
-        }
-    };
-    match state.broker_accounts.update_one(
-        doc! {
-            "owner_uid": &owner,
-            "broker_id": &broker_id,
-            "account_id": &account_id,
-            "status": { "$in": ["active", "pending_verification"] }
-        },
-        doc! { "$set": { "cost_overrides": bson, "cost_overrides_updated_at": mongodb::bson::DateTime::now() } },
-        None,
+    match persist_account_cost_overrides_to_collection(
+        &state.broker_accounts, &owner, &broker_id, &account_id, &overrides,
     ).await {
-        Ok(result) if result.matched_count == 1 => (StatusCode::OK, Json(json!({
+        Ok(true) => (StatusCode::OK, Json(json!({
             "saved":true,"broker_id":broker_id,"account_id":account_id,"cost_overrides":overrides
         }))),
-        Ok(_) => (StatusCode::NOT_FOUND, Json(json!({"error":"linked broker account not found"}))),
-        Err(error) => {
-            tracing::error!(%error, broker_id, account_id, "account cost override persistence failed");
-            (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error":"account cost overrides could not be saved"})))
-        }
+        Ok(false) => (StatusCode::NOT_FOUND, Json(json!({"error":"linked broker account not found"}))),
+        Err(status) => (status, Json(json!({"error":"account cost overrides could not be saved"}))),
     }
 }
 
