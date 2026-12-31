@@ -2018,6 +2018,13 @@ pub(crate) async fn run(){
             .build(),
         None,
     ).await.expect("idempotent edge lifecycle transition identity index");
+    let adaptive_live_position_outcomes: Collection<Document> = db.collection("adaptive_live_position_outcomes");
+    adaptive_live_position_outcomes.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc! { "record_type": 1_i32, "consumption_state": 1_i32, "finalized_at_ms": 1_i32 })
+            .build(),
+        None,
+    ).await.expect("pending finalized Live learning outbox scan index");
     let adaptive_directional_outcomes: Collection<Document> = db.collection("adaptive_directional_outcomes");
     adaptive_directional_outcomes.create_index(
         mongodb::IndexModel::builder()
