@@ -389,21 +389,6 @@ impl PaperAccount {
         let Some(learner) = self.adaptive_learner.as_mut() else { return; };
         let mut remaining = Vec::new();
         for pending in self.pending_adaptive_execution_outcomes.drain(..) {
-            let sample_pending = learner.pending_directional_outcomes.iter()
-                .any(|sample| sample.decision_id == pending.decision_id);
-            if !sample_pending {
-                // A persisted learner marker proves this exact decision was
-                // already applied before a crash interrupted paper-state
-                // acknowledgement. Otherwise retain it for exact checkpoint
-                // restoration; never guess that an absent sample was consumed.
-                if learner.matured_live_position_outcomes.iter()
-                    .any(|applied| applied.decision_id == pending.decision_id)
-                {
-                    continue;
-                }
-                remaining.push(pending);
-                continue;
-            }
             if !pending.risk_budget.is_finite() || pending.risk_budget <= 0.0
                 || !pending.realized_net_pnl.is_finite()
                 || pending.available_at_ms <= pending.entry_ts_ms
@@ -412,6 +397,22 @@ impl PaperAccount {
                 continue;
             }
             let target = (pending.realized_net_pnl / pending.risk_budget).clamp(-1.0, 1.0);
+            let sample_pending = learner.pending_directional_outcomes.iter()
+                .any(|sample| sample.decision_id == pending.decision_id);
+            if !sample_pending {
+                // A persisted learner marker proves this exact decision was
+                // already applied before a crash interrupted paper-state
+                // acknowledgement. Its normalized result must also match;
+                // conflicting economics stay pending for reconciliation.
+                if learner.matured_live_position_outcomes.iter().any(|applied|
+                    applied.decision_id == pending.decision_id
+                        && (applied.signed_net_outcome - target).abs() <= f64::EPSILON
+                ) {
+                    continue;
+                }
+                remaining.push(pending);
+                continue;
+            }
             match learner.mature_live_position_outcome(
                 &schema, &pending.decision_id, pending.available_at_ms, target,
             ) {
