@@ -13,3 +13,5 @@ export * from "./backtestActivity";
 
 export * from "./qoinPayments";
 export * from "./decisionExecution";
+
+export * from "./costSchedulePresentation";
