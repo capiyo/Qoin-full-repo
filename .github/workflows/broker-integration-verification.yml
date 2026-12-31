@@ -51,6 +51,11 @@ jobs:
           cargo test --manifest-path backend/rust-axum/Cargo.toml
           mongodb_scanner_account_filter_isolates_owner_broker_and_exact_subaccount
           -- --ignored
+      - name: Run MongoDB-backed cost override persistence and isolation test
+        run: >-
+          cargo test --manifest-path backend/rust-axum/Cargo.toml
+          mongodb_account_cost_overrides_persist_and_isolate_owner_provider_and_account
+          -- --ignored
 
   frontend-build:
     name: Frontend typecheck and production build
