@@ -36,11 +36,14 @@ test("archive does not fabricate demo instruments, profile activity or social co
   assert.match(source, /Discussion is unavailable/);
 });
 
-test("backtests use provider-backed simulated sessions, not the retired generic replay endpoint", () => {
+test("instrument cards use their own durable Poke lifecycle, not the global supervisor", () => {
   const source = read("src/screens/ArchiveExploreScreen.tsx");
-  assert.match(source, /startQoinBacktestSession/);
-  assert.match(source, /cancelQoinBacktestSession/);
-  assert.match(source, /getQoinBacktestSession/);
+  assert.match(source, /getQoinInstrumentPoke/);
+  assert.match(source, /startQoinInstrumentPoke/);
+  assert.match(source, /pauseQoinInstrumentPoke/);
+  assert.match(source, /resumeQoinInstrumentPoke/);
+  assert.match(source, /stopQoinInstrumentPoke/);
+  assert.match(source, /cardPokeKey/);
   assert.doesNotMatch(source, /runQoinStatePacedBacktest/);
 });
 
@@ -49,19 +52,17 @@ test("Android package identity matches the Firebase application identity", () =>
   assert.equal(config.expo.android.package, "com.tech.funzy");
 });
 
-test("backtest diagnostics and replay use existing owner-scoped API contracts", () => {
-  const source = read("src/screens/ArchiveExploreScreen.tsx");
-  assert.match(source, /getQoinBacktestRunSummary/);
-  assert.match(source, /getQoinBacktestEquity/);
-  assert.match(source, /getQoinBacktestTrades/);
-  assert.match(source, /getQoinBacktestDecisions/);
-  assert.match(source, /\.points/);
-  assert.match(source, /\.trades/);
-  assert.match(source, /\.decisions/);
-  assert.match(source, /startQoinBacktestWalkForward/);
-  assert.match(source, /runQoinBacktestFeeSweep/);
-  assert.match(source, /holdout_start_ms/);
-  assert.match(source, /live promotion/);
+test("global Poke uses persisted simulated session, trade history and configurable costs", () => {
+  const source = read("src/components/PokeScreen.tsx");
+  assert.match(source, /getQoinPokeSession\(\)/);
+  assert.match(source, /getQoinPokeSessionHistory/);
+  assert.match(source, /startQoinPoke/);
+  assert.match(source, /pauseQoinPoke/);
+  assert.match(source, /resumeQoinPoke/);
+  assert.match(source, /stopQoinPoke/);
+  assert.match(source, /fee_bps/);
+  assert.match(source, /slippage_bps/);
+  assert.match(source, /execution_latency_ms/);
 });
 
 test("scanner long-press exposes global coverage and per-instrument freshness diagnostics", () => {
@@ -98,12 +99,13 @@ test("broker quick modal renders only backend catalogue results and links accoun
   assert.match(source, /Manage linked accounts, discovery & credentials/);
 });
 
-test("walk-forward and fee sweep preserve the full request range and a separate holdout boundary", () => {
+test("instrument Poke card state is keyed by exact venue and instrument identity", () => {
   const source = read("src/screens/ArchiveExploreScreen.tsx");
-  assert.match(source, /from_ms: startMs, to_ms: endMs/);
-  assert.match(source, /config: \{ from_ms: startMs, to_ms: endMs/);
-  assert.match(source, /holdout_start_ms: holdoutStart/);
-  assert.match(source, /to_ms: endMs/);
+  assert.match(source, /const cardPokeKey/);
+  assert.match(source, /item\.engineVenue\.toLowerCase\(\)/);
+  assert.match(source, /item\.engineSymbol\.toUpperCase\(\)/);
+  assert.match(source, /startQoinInstrumentPoke\(item\.engineSymbol, item\.engineVenue\)/);
+  assert.match(source, /stopQoinInstrumentPoke\(item\.engineSymbol, item\.engineVenue\)/);
 });
 
 test("mobile exposes authenticated server-owned live session start and resume", () => {
@@ -119,14 +121,13 @@ test("mobile exposes authenticated server-owned live session start and resume", 
   assert.match(source, /sendSessionCommand\("emergency_stop"\)/);
 });
 
-test("persisted backtest decisions open native historical Mechanics without inventing replay frames", () => {
-  const archive = read("src/screens/ArchiveExploreScreen.tsx");
+test("native Mechanics replay uses persisted decision snapshots without inventing frame streams", () => {
   const mechanics = read("src/components/MobileMechanicsScreen.tsx");
-  assert.match(archive, /getQoinBacktestDecision/);
-  assert.match(archive, /onOpenDecision=\{/);
-  assert.match(archive, /historicalReplay symbol=\{selected\.engineSymbol\}/);
+  assert.match(mechanics, /historicalReplay\?: boolean/);
+  assert.match(mechanics, /replayFrames\?: QoinReplayFrame\[\]/);
   assert.match(mechanics, /Snapshot only · no stored frame stream/);
   assert.match(mechanics, /visibleDecision\?\.window_end_ms/);
+  assert.match(mechanics, /getQoinHistoricalCandles/);
 });
 
 test("native chart matches live TradingView and historical event-chart modes", () => {
