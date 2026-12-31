@@ -1737,3 +1737,18 @@ Trace every actual pending-edge queue call site and pass the exact decision snap
 ### Exact next implementation action
 
 Finish full account/workflow consumer integration and evidence. Confirm every live-account, AppHeader Poke, instrument-card Poke, scanner-paper and backtest hierarchy path captures the same exact snapshot features, queues and matures only its own edge outcome, restores the same account/workflow checkpoint after restart, and consumes the learned cross-layer outputs in its next decision. Then inspect every provider adapter's real reducer fields against the canonical feeder source inventory and fail closed for unsupported mappings. Do not run builds, tests, compilers, formatters, scripts or CI.
+
+
+## Adaptive Mechanics workflow outcome integration — 2026-12-30 — UNTESTED
+
+- `4bfe2e78ecb7e9d17d1c85ceabbd1c60f11ad18c` updates state-paced backtests to queue the exact hierarchy feeder values, base mainstream directional values and market aggregate with `queue_edge_outcome_with_market`. It no longer queues feeder-only labels. The feeder eligibility predicate is source-available and positive-quality, matching the provider workflow path.
+- `adcf8dbef16af85556774805fdedb1659a90df32` removes the now-unused hierarchy-schema binding in that backtest queue path.
+- `256af859e1769a3335c2321a4882a54f505a35ea` fixes account-live outcome scaling: raw net directional basis points are converted to the learner's bounded signed reward `tanh(net_bps / 20)` before maturity. The separate live event path already used this bounded reward; Poke outcomes also emit the bounded reward.
+- `924d01b12a8a1b26e05d804cfc4ef5b4e6abef89` aligns backtest feeder-quality eligibility with live hierarchy outcome capture.
+- Confirmed current consumer paths: account live uses owner/broker/account/instrument-derived workflow IDs; AppHeader Poke, instrument-card Poke and scanner-paper use their own workflow IDs through `sync_poke_workflow_outcomes`; provider queueing captures exact feeder/mainstream/market features from each workflow's persisted hierarchy snapshot; state-paced backtest owns an isolated in-memory learner and now captures the same feature layers. Live account, Poke and scanner workflows persist separate MongoDB hierarchy checkpoints.
+- The hierarchy's feeder and mainstream relationship maps now apply learned cross-layer influence to the actual hierarchy snapshot consumed by Adaptive Mechanics. Prior sources use the captured base feeder/mainstream coordinates; market source uses the exact quality-weighted aggregate. Missing endpoints suppress influence and transition active/candidate links to stale after three completed observations. Compatible schema migrations preserve weights; removed/incompatible links remain as zero-weight deactivated history within the same collections.
+- No build, compiler, formatter, test, script or CI was run. All code and regression fixtures remain **UNTESTED**. No deployment or real broker order was performed.
+
+### Exact next implementation action
+
+Inspect the complete provider adapter/reducer inventory and all remaining backtest/report persistence consumers. Confirm the canonical feeder source mappings are actually populated by each supported provider reducer and that schema migrations, stale/deactivated relationship history, and workflow checkpoints survive MongoDB restart/restore without cross-account or cross-workflow leakage. Do not run builds, tests, compilers, formatters, scripts or CI.
