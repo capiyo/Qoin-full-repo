@@ -249,7 +249,7 @@ impl AlpacaBrokerAdapter {
             .ok_or_else(|| ContractError::ExistingOrder("Alpaca response omitted order ID; reconcile by client_order_id".into()))?;
         Ok(BrokerOrderReceipt {
             broker_id:"alpaca".into(), account_id:account_id.into(), client_order_id:client_order_id.into(),
-            broker_order_id:order_id, status:Self::text(value, &["status"]).unwrap_or_else(||"accepted".into()),
+            broker_order_id:order_id, status:Self::text(value, &["status"]).unwrap_or_else(||"unknown".into()),
             accepted_at_ms:Self::time_ms(value, &["submitted_at","created_at"]).unwrap_or_else(||chrono::Utc::now().timestamp_millis()),
             raw_status:Self::text(value, &["status"]),
         })
