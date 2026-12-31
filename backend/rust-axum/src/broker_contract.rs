@@ -483,6 +483,28 @@ impl BrokerCapabilities {
         if !idempotency_guaranteed { gaps.push("idempotency_guarantee"); }
         gaps
     }
+
+    /// Exit conformance is intentionally independent from entry-only protections.
+    /// A kill switch or missing entry cost/protection capability must not strand
+    /// an existing position, but exits still require authoritative inventory,
+    /// reconciliation and idempotent broker dispatch.
+    pub fn live_exit_conformance_gaps(&self, idempotency_guaranteed: bool) -> Vec<&'static str> {
+        let mut gaps = Vec::new();
+        for (available, name) in [
+            (self.market_orders, "market_orders"),
+            (self.position_inventory, "position_inventory"),
+            (self.close_positions, "close_positions"),
+            (self.execution_history, "execution_history"),
+            (self.order_reconciliation, "order_reconciliation"),
+            (self.position_reconciliation, "position_reconciliation"),
+            (self.account_snapshots, "account_snapshots"),
+            (self.instrument_specifications, "instrument_specifications"),
+        ] {
+            if !available { gaps.push(name); }
+        }
+        if !idempotency_guaranteed { gaps.push("idempotency_guarantee"); }
+        gaps
+    }
 }
 
 /// Provider-published commission schedule for one account/instrument pair.
