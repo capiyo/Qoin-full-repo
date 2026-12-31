@@ -1023,7 +1023,7 @@ pub(crate) async fn modify_live_position_protection(
         Ok(None)=>return (StatusCode::FORBIDDEN,Json(serde_json::json!({"error":"selected live broker account is not mapped and enabled for this user"}))).into_response(),
         Err(error)=>{tracing::error!(error=%error,"live position protection account lookup failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker account could not be verified"}))).into_response();}
     }
-    let authorized = broker_account_authorized(&state, &owner_uid, &broker_id, account_id).await;
+    let authorized = broker_account_authorized(&state, &owner_uid, &broker_id, &account_id).await;
     if !authorized{return (StatusCode::FORBIDDEN,Json(serde_json::json!({"error":"selected broker account has no active credential connection for this user"}))).into_response();}
     let operations=state.database.collection::<Document>("broker_position_operations");
     let index=IndexModel::builder().keys(doc!{"owner_uid":1,"idempotency_key":1})
@@ -2010,7 +2010,7 @@ pub(crate) async fn get_position_operation(
                                         );
                                         let current_by_id = positions.iter().find(|position|position.position_id==position_id);
                                         let operation_instrument = operation.get_str("instrument_id").ok()
-                                            .or_else(|| operation.get_document("pre_close_position")
+                                            .or_else(|| operation.get_document("pre_close_position").ok()
                                                 .and_then(|position| position.get_str("instrument_id").ok()))
                                             .unwrap_or_default();
                                         let current = current_by_id.filter(|position|
@@ -2916,19 +2916,19 @@ pub(crate) async fn dispatch_state_paced_order(
             "model_version": &edge.model_version,
             "direction": &edge.direction,
             "schema_fingerprint": &checkpoint.schema.schema_fingerprint,
-            "account_equity": account_snapshot.equity,
+            "account_equity": account_snapshot.equity.to_string(),
             "risk_fraction": account_local_risk_fraction(&portfolio_policy),
-            "risk_budget_account_currency": risk_budget,
+            "risk_budget_account_currency": risk_budget.to_string(),
             "expected_move_bps": calibration.expected_move_bps,
-            "expected_move_distance": expected_distance,
-            "estimated_stop_loss_account_currency": estimated_stop_loss,
-            "quantity": submission.order.quantity,
-            "protective_stop_price": protective_stop_price,
-            "quote_bid": quote.bid,
-            "quote_ask": quote.ask,
+            "expected_move_distance": expected_distance.to_string(),
+            "estimated_stop_loss_account_currency": estimated_stop_loss.to_string(),
+            "quantity": i64::try_from(submission.order.quantity).unwrap_or(i64::MAX),
+            "protective_stop_price": protective_stop_price.to_string(),
+            "quote_bid": quote.bid.to_string(),
+            "quote_ask": quote.ask.to_string(),
             "quote_observed_at_ms": quote.observed_at_ms,
             "account_snapshot_observed_at_ms": account_snapshot.observed_at_ms,
-            "timing_validation_pass_id": &calibration.validation_pass_id,
+            "timing_validation_pass_id": i32::from(calibration.validation_pass_id),
             "updated_at_ms": now_ms,
         };
         let plans = state.database.collection::<Document>("account_live_execution_risk_plans");
