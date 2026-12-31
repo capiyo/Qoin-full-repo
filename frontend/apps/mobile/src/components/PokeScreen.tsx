@@ -17,6 +17,8 @@ import {
   pauseQoinPoke,
   resumeQoinPoke,
   stopQoinPoke,
+  startQoinScanner,
+  stopQoinScanner,
   type QoinOperatingCycleConfig,
   type QoinOperatingCycleSnapshot,
   type QoinPaperAccountConfig,
@@ -284,15 +286,39 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
       } else if (action === "start") {
         await saveQoinPokeConfig(config);
         await startQoinPoke();
-      } else if (action === "pause") await pauseQoinPoke();
-      else if (action === "resume") await resumeQoinPoke();
-      else await stopQoinPoke();
+        try {
+          await startQoinScanner();
+        } catch (scannerError) {
+          try { await stopQoinPoke(); }
+          catch (rollbackError) {
+            throw new Error(`Scanner could not start (${scannerError instanceof Error ? scannerError.message : "unknown error"}); Poke rollback could not be confirmed (${rollbackError instanceof Error ? rollbackError.message : "unknown error"}).`);
+          }
+          throw scannerError;
+        }
+      } else if (action === "pause") {
+        await pauseQoinPoke();
+      } else if (action === "resume") {
+        await resumeQoinPoke();
+        try {
+          await startQoinScanner();
+        } catch (scannerError) {
+          try { await pauseQoinPoke(); }
+          catch (rollbackError) {
+            throw new Error(`Scanner could not resume (${scannerError instanceof Error ? scannerError.message : "unknown error"}); Poke pause rollback could not be confirmed (${rollbackError instanceof Error ? rollbackError.message : "unknown error"}).`);
+          }
+          throw scannerError;
+        }
+      } else {
+        await stopQoinPoke();
+        await stopQoinScanner();
+      }
       await refresh(true);
       authRequested.current = false;
-      setStatus(action === "stop" ? "Poke stopped." : action === "start" ? "Poke started." : action === "pause" ? "Poke paused." : action === "resume" ? "Poke resumed." : "Poke configuration saved.");
+      setStatus(action === "stop" ? "Poke and Scanner stopped." : action === "start" ? "Poke started with Scanner." : action === "pause" ? "Poke paused." : action === "resume" ? "Poke resumed with Scanner." : "Poke configuration saved.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Poke action failed.";
       setStatus(message);
+      await refresh(true).catch(() => undefined);
       if (/unauthori[sz]ed|sign.?in|session expired/i.test(message)) requestAuth();
     } finally {
       setBusy(false);
