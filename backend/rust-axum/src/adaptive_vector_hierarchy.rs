@@ -1124,14 +1124,21 @@ impl HierarchicalVectorLearner {
             sample.edge_id == edge_id && sample.decision_ts_ms == decision_ts_ms) else {
             return Ok(false);
         };
-        let sample = self.pending_outcomes.remove(index);
-        self.learn_outcome(schema, &sample.feeder_values, signed_outcome, 0.01)?;
-        self.learn_feeder_relationships(schema, &sample.source_layer_values,
+
+        // Apply the entire matured label to a candidate checkpoint first. If any
+        // target relationship is missing/corrupt or a learner invariant fails,
+        // retain the pending sample and leave every weight/counter unchanged so
+        // the caller can repair/retry without losing the only causal evidence.
+        let mut candidate = self.clone();
+        let sample = candidate.pending_outcomes.remove(index);
+        candidate.learn_outcome(schema, &sample.feeder_values, signed_outcome, 0.01)?;
+        candidate.learn_feeder_relationships(schema, &sample.source_layer_values,
             &sample.feeder_values, &sample.mainstream_values, sample.market_value,
             edge_id, decision_ts_ms, signed_outcome)?;
-        self.learn_mainstream_relationships(schema, &sample.source_layer_values,
+        candidate.learn_mainstream_relationships(schema, &sample.source_layer_values,
             &sample.feeder_values, &sample.mainstream_values, sample.market_value,
             edge_id, decision_ts_ms, signed_outcome)?;
+        *self = candidate;
         Ok(true)
     }
 
@@ -1792,6 +1799,56 @@ mod tests {
         let relationship = &restored.feeder_relationships["mainstream:liquidity->feeder:ewma"];
         assert_eq!(relationship.source_layer, "mainstream");
         assert_eq!(relationship.target_layer, "feeder");
+    }
+
+    #[test]
+    fn failed_matured_outcome_learning_retains_pending_sample_atomically() {
+        let schema = schema();
+        let mut learner = HierarchicalVectorLearner::new(&schema).unwrap();
+        learner.queue_edge_outcome_with_source_snapshot(
+            "atomic-maturity", 1_000,
+            BTreeMap::from([("ewma".to_owned(), 0.8), ("atr".to_owned(), 0.7)]),
+            BTreeMap::from([("volatility".to_owned(), 0.4), ("liquidity".to_owned(), -0.2)]),
+            Some(0.1),
+            BTreeMap::from([("feeder:ewma".to_owned(), 0.3)]),
+            Some(900),
+        ).unwrap();
+        let before = learner.clone();
+        learner.feeder_relationships.remove("feeder:ewma->feeder:atr");
+        let before_failed_attempt = learner.clone();
+
+        assert!(learner.mature_edge_outcome(
+            &schema, "atomic-maturity", 1_000, 1_100, 0.7,
+        ).is_err());
+        assert_eq!(learner.pending_outcomes.len(), 1);
+        assert_eq!(learner.feeder_influence, before_failed_attempt.feeder_influence);
+        assert_eq!(learner.feeder_outcome_counts, before_failed_attempt.feeder_outcome_counts);
+        assert_eq!(learner.mainstream_relationships, before_failed_attempt.mainstream_relationships);
+        assert_eq!(learner.feeder_relationships, before_failed_attempt.feeder_relationships);
+
+        // Repair the missing relationship and retry the same immutable label.
+        let mut repaired = before;
+        repaired.feeder_relationships.remove("feeder:ewma->feeder:atr");
+        repaired.feeder_relationships.insert(
+            "feeder:ewma->feeder:atr".to_owned(),
+            before_failed_attempt.feeder_relationships.values()
+                .find(|relationship| relationship.target_key == "atr"
+                    && relationship.source_layer == "feeder").cloned().unwrap(),
+        );
+        // The exact key is restored from the schema-derived initial checkpoint.
+        let mut clean = HierarchicalVectorLearner::new(&schema).unwrap();
+        clean.queue_edge_outcome_with_source_snapshot(
+            "atomic-maturity", 1_000,
+            BTreeMap::from([("ewma".to_owned(), 0.8), ("atr".to_owned(), 0.7)]),
+            BTreeMap::from([("volatility".to_owned(), 0.4), ("liquidity".to_owned(), -0.2)]),
+            Some(0.1),
+            BTreeMap::from([("feeder:ewma".to_owned(), 0.3)]),
+            Some(900),
+        ).unwrap();
+        assert!(clean.mature_edge_outcome(
+            &schema, "atomic-maturity", 1_000, 1_100, 0.7,
+        ).unwrap());
+        assert!(clean.pending_outcomes.is_empty());
     }
 
     #[test] fn checkpoints_preserve_hierarchical_learning() {
