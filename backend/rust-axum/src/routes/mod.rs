@@ -2422,6 +2422,9 @@ pub(crate) async fn run(){
         .route("/internal/live/brokers/:broker_id/quote",get(broker_env_api::get_broker_quote))
         .route("/internal/brokers/exness/candles",get(exness_api::get_candles))
         // User-facing Backtest session and autonomous supervisor routes are retired.\n        .route("/internal/backtest/run",post(crate::providers::run_backtest))
+        .route("/internal/brokers/:broker_id/accounts/:account_id/cost-overrides",
+            get(crate::cost_schedule_api::get_account_cost_overrides)
+                .put(crate::cost_schedule_api::put_account_cost_overrides))
         // Deprecated compatibility alias; provider-neutral /internal/backtest/run is canonical.
         .route("/internal/backtest/state-paced/exness-stream",post(crate::providers::exness::historical_stream::run_exness_state_paced_backtest))
         .route("/internal/backtest/parameter-sweep",post(crate::backtest_validation::run_fee_sensitivity_sweep))
