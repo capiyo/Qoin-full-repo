@@ -2125,3 +2125,6 @@ Implement a restart-discoverable consumer for `adaptive_live_position_outcomes` 
 - No Rust build, formatter, tests, MongoDB integration test, frontend check, Android build or CI result has been observed for these exact commits. Changes remain **UNTESTED**. No deployment or real broker order was performed.
 
 - `e8b41aca16ba05a1922ca398f1c3d2b2e1652014` extends the Poke session regression test to replay a stale paper checkpoint after learner maturity and verify the pending outcome is acknowledged without a second weight update.
+
+- `c72bb50d3acdbd02977c721a6ae933deb5ce28ef` strengthens the learner idempotency marker to retain the exact normalized execution result; identical replays are acknowledged, while a conflicting result for the same decision is rejected.
+- `5a6645fa1c86631db7c54c02a0f4adbd7d756e4a` updates Poke retry acknowledgement to use the persisted exact-decision marker.
