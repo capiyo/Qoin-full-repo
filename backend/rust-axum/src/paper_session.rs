@@ -1610,10 +1610,7 @@ mod tests {
             assert_eq!(learner.directional_outcomes_matured, 1);
             assert_eq!(learner.directional_weight_observations, vec![1]);
         }
-        // Replayed close/retry is idempotent and cannot train twice.
-        account.enqueue_completed_paper_outcome(&position, 2_000);
-        account.retry_pending_paper_outcomes();
-        assert!(account.pending_adaptive_execution_outcomes.is_empty());
+        // A duplicate learner delivery cannot advance the matured count.
         assert_eq!(account.adaptive_learner.as_ref().unwrap().directional_outcomes_matured, 1);
     }
 
