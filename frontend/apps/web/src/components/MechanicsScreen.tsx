@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { formatMechanicsMeasure, mechanicsMeasure, getQoinDecisionExecutionAttempts, formatDecisionExecutionOutcome, getQoinAdaptiveTemporalHistory, type QoinAdaptiveTemporalEvent, type QoinTemporalCalibration, type QoinEdgeLifecycleObservation, type QoinDecisionExecutionAttempt, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
+import { formatMechanicsMeasure, mechanicsMeasure, getQoinDecisionExecutionAttempts, formatDecisionExecutionOutcome, getQoinAdaptiveTemporalHistory, type QoinAdaptiveTemporalEvent, type QoinTemporalCalibration, type QoinEdgeLifecycleObservation, type QoinDecisionExecutionAttempt, type QoinVectorDecision, type QoinMarketState, type QoinReplayFrame } from "@qoin/core";
 import TradingChart from "./TradingChart";
 import "./VectorFieldMechanics.css";
 
@@ -33,9 +33,6 @@ type Vec3 = [number, number, number];
 type Domain = { key: string; name: string; short: string; feeders: string[] };
 type SceneNode = { id: string; label: string; point: Vec3; kind: "main" | "center" | "feeder"; radius: number; measure?: number | null; sign?: number };
 type SceneEdge = { from: number; to: number; strength?: number; terminal?: boolean };
-type QoinReplayFrame = {
-  mechanics_3d?: Array<{ id: string; x: number; y: number; z: number }>;
-};
 function terminalOutcome(decision: QoinVectorDecision | null, marketProfile: string): string | null {
   const adaptive = decision as AdaptiveReplayDecision | null;
   const action = adaptive?.action ?? adaptive?.decision
