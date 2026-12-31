@@ -258,6 +258,15 @@ pub struct PaperOrderLifecycle {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+struct PendingPaperAdaptiveExecutionOutcome {
+    decision_id: String,
+    entry_ts_ms: i64,
+    available_at_ms: i64,
+    risk_budget: f64,
+    realized_net_pnl: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct PaperAccount {
     config: PaperAccountConfig,
     cash: f64,
@@ -293,6 +302,10 @@ struct PaperAccount {
     #[serde(default)]
     last_event_id: Option<String>,
     /// Poke owns a distinct adaptive learner for this owner-scoped instrument account.
+    /// Closed-position outcomes survive transient learner/checkpoint failures.
+    /// They are retried against the exact pending decision after restart.
+    #[serde(default)]
+    pending_adaptive_execution_outcomes: Vec<PendingPaperAdaptiveExecutionOutcome>,
     #[serde(default)]
     adaptive_schema: Option<crate::adaptive_mechanics::AdaptiveVariableSchema>,
     #[serde(default)]
@@ -325,6 +338,7 @@ impl PaperAccount {
             entries: 0, exits: 0, wins: 0, losses: 0, net_winning_pnl: 0.0, net_losing_pnl: 0.0,
             skipped_entries: 0, max_drawdown_pct: 0.0, last_bid: None,
             last_event_ts_ms: None, last_event_id: None,
+            pending_adaptive_execution_outcomes: Vec::new(),
             adaptive_schema: None, adaptive_learner: None, adaptive_edge: None,
             adaptive_edge_history: Vec::new(), latest_adaptive_summary: None,
             latest_adaptive_decision: None, latest_adaptive_decision_ts_ms: None,
@@ -337,35 +351,70 @@ impl PaperAccount {
     /// position, using the cumulative realized result after all partial exits.
     /// The normalized target is net P&L divided by the immutable opening
     /// notional; the learner enforces decision identity and one-time maturity.
-    fn mature_completed_paper_outcome(
+    fn enqueue_completed_paper_outcome(
         &mut self,
         position: &OpenPosition,
         available_at_ms: i64,
-    ) -> bool {
-        let (Some(decision_id), Some(schema)) = (
-            position.adaptive_decision_id.as_deref(),
-            self.adaptive_schema.as_ref(),
-        ) else {
-            return false;
-        };
-        if !position.adaptive_risk_budget.is_finite()
+    ) {
+        let Some(decision_id) = position.adaptive_decision_id.as_deref() else { return; };
+        if decision_id.trim().is_empty()
+            || !position.adaptive_risk_budget.is_finite()
             || position.adaptive_risk_budget <= 0.0
             || !position.adaptive_realized_net_pnl.is_finite()
             || available_at_ms <= position.entry_ts_ms
         {
-            return false;
+            return;
         }
-        let normalized_net_outcome =
-            (position.adaptive_realized_net_pnl / position.adaptive_risk_budget).clamp(-1.0, 1.0);
-        let Some(learner) = self.adaptive_learner.as_mut() else {
-            return false;
-        };
-        learner.mature_live_position_outcome(
-            schema,
-            decision_id,
+        let outcome = PendingPaperAdaptiveExecutionOutcome {
+            decision_id: decision_id.to_owned(),
+            entry_ts_ms: position.entry_ts_ms,
             available_at_ms,
-            normalized_net_outcome,
-        ).unwrap_or(false)
+            risk_budget: position.adaptive_risk_budget,
+            realized_net_pnl: position.adaptive_realized_net_pnl,
+        };
+        if !self.pending_adaptive_execution_outcomes.iter().any(|pending|
+            pending.decision_id == outcome.decision_id
+                && pending.available_at_ms == outcome.available_at_ms
+        ) {
+            self.pending_adaptive_execution_outcomes.push(outcome);
+        }
+    }
+
+    /// Retry durable execution outcomes until the exact learner sample is
+    /// matured. A transient learner/schema failure never discards the label.
+    /// Missing samples are treated as already consumed (idempotent replay).
+    fn retry_pending_paper_outcomes(&mut self) {
+        if self.pending_adaptive_execution_outcomes.is_empty() { return; }
+        let Some(schema) = self.adaptive_schema.clone() else { return; };
+        let Some(learner) = self.adaptive_learner.as_mut() else { return; };
+        let mut remaining = Vec::new();
+        for pending in self.pending_adaptive_execution_outcomes.drain(..) {
+            let sample_pending = learner.pending_directional_outcomes.iter()
+                .any(|sample| sample.decision_id == pending.decision_id);
+            if !sample_pending {
+                // Already matured or this legacy checkpoint never had the
+                // exact prediction. Do not synthesize a replacement sample.
+                continue;
+            }
+            if !pending.risk_budget.is_finite() || pending.risk_budget <= 0.0
+                || !pending.realized_net_pnl.is_finite()
+                || pending.available_at_ms <= pending.entry_ts_ms
+            {
+                remaining.push(pending);
+                continue;
+            }
+            let target = (pending.realized_net_pnl / pending.risk_budget).clamp(-1.0, 1.0);
+            match learner.mature_live_position_outcome(
+                &schema, &pending.decision_id, pending.available_at_ms, target,
+            ) {
+                Ok(true) => {}
+                Ok(false) | Err(_) => {
+                    // Keep the exact immutable outcome for a later retry.
+                    remaining.push(pending);
+                }
+            }
+        }
+        self.pending_adaptive_execution_outcomes = remaining;
     }
 
     fn record_order(&mut self, mut order: PaperOrderLifecycle) {
@@ -839,7 +888,8 @@ impl PaperAccount {
                             // A false result means this exact label was already
                             // matured by the causal forward-price path or the
                             // position predates execution-linked Mechanics labels.
-                            let _ = self.mature_completed_paper_outcome(&open, event.ts_ms);
+                            self.enqueue_completed_paper_outcome(&open, event.ts_ms);
+                            self.retry_pending_paper_outcomes();
                             execution = exit_reason.map(str::to_owned).unwrap_or_else(|| if action.signal_ts_ms == event.ts_ms { "exited_long" } else { "filled_pending_sell" }.into());
                         }
                     } else {
