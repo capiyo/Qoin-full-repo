@@ -1425,7 +1425,7 @@ fn decision_from_boundary(
                         hierarchy_snapshot.as_ref(),
                     ) {
                         let feeder_values = hierarchy.feeders.iter()
-                            .filter(|feeder| feeder.quality >= 0.25
+                            .filter(|feeder| feeder.quality > 0.0
                                 && feeder.status == crate::adaptive_vector_hierarchy::FeederStatus::Available)
                             .filter_map(|feeder| feeder.normalized_value
                                 .map(|value| (feeder.key.clone(), value)))
