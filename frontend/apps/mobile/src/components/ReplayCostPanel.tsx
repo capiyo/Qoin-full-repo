@@ -140,6 +140,7 @@ export default function ReplayCostPanel({ visible, authenticated }: Props) {
     </ScrollView> : null}
     {status ? <Text accessibilityLiveRegion="polite" style={styles.status}>{status}</Text> : null}
     {loading ? <Text style={styles.status}>Loading saved cost snapshot…</Text> : null}
+    {summary && !schedule ? <Text accessibilityLiveRegion="polite" style={styles.status}>This saved run predates persisted provider cost snapshots; its effective cost schedule cannot be reconstructed safely.</Text> : null}
     {schedule ? <>
       <Text style={styles.meta}>{schedule.provider_id} · {schedule.instrument_id}</Text>
       {getQoinCostScheduleRows(schedule).map((row) => <View key={row.key} style={styles.costRow}>
