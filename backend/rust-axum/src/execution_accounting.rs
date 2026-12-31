@@ -865,6 +865,7 @@ mod tests {
             filled_quantity:d("1"), remaining_quantity:Decimal::ZERO,
             gross_realized_pnl:d("2"), fees_paid:d("0.1"), net_realized_pnl:d("1.9"),
             contract_multiplier:Decimal::ONE,
+            fee_reconciliation_pending:false,
             fills:vec![FillJournal {
                 execution_id:"execution-a".into(), account_id:"account-a".into(),
                 instrument_id:"EURUSD".into(), signed_quantity:d("-1"),
