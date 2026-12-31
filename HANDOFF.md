@@ -1699,3 +1699,21 @@ Extend the existing persisted relationship state so source-backed feeder, mainst
 5. Add the remaining isolated fixtures for stale/source-mismatched FX, interrupted summary advancement, restart recovery, multiple partial closes, late fills, stale fencing and cross-account isolation.
 
 Continue on `master` only. Do not run builds, tests, compilers, formatters, scripts or CI.
+
+
+## Adaptive Mechanics unified cross-layer relationship expansion — 2026-12-30 — UNTESTED
+
+- `2b595bd79b9ddd62001320ebaf097c3c0408efdc` expands the existing feeder-target relationship collection from same-parent feeder pairs to feeder pairs across all mainstream families.
+- `b60eb4af4412de5053e37f6f442e39fba645bcf0` expands legacy feeder-only checkpoints in place, preserving compatible learned coefficients and validation evidence while initializing new candidates.
+- `75228f910173aadac7f90194b130fde777f4c8e3` extends the existing two relationship collections to represent the single directed feeder/mainstream/market node network, partitioned by target layer. Feeder targets can receive feeder, mainstream and market sources; mainstream and market targets can receive feeder, mainstream and market sources. Self-links are excluded. Relationship candidates are trained from the exact endpoint values captured with the matured edge sample.
+- `96b2e0a4a447c28d311138173b5a3b785f35aa53` adds cross-layer identity validation, incoming-weight validation for the market target, and legacy checkpoint expansion.
+- `8cee9d2736a11b4a5a864852d938e60ae11b7452` adds a cross-layer candidate/training regression fixture.
+- `7b2485cb2ec413a92e0f80c38f3c7684f3947065` adds a prior-bar cross-layer application regression fixture and schema-migration fingerprint safeguards.
+- `fd42f6c082e21979d53e923d612eca43491bee93` adds an optional exact market aggregate coordinate to pending edge outcomes. The previous approximation from an unweighted mainstream mean was removed: market-target relationships are trained only when the exact market coordinate is supplied. Existing queue APIs remain backward-compatible and do not fabricate this value.
+- The unified candidate graph is represented by the existing persisted `feeder_relationships` and `mainstream_relationships` collections, not a parallel relationship graph. Active incoming weights are normalized independently for each target. The current source vector is advanced only after all current targets are calculated; all learned link application reads the previous completed observation.
+- Remaining integration: update the real account/workflow outcome-queue call sites to supply the exact `market_directional_value` through `queue_edge_outcome_with_market`, and verify every live, paper, Poke and backtest checkpoint uses the same isolated learner instance. Inspect provider source coverage and outcome attribution before claiming end-to-end completion.
+- No build, compiler, formatter, test, script or CI was run. All code and added regression fixtures remain **UNTESTED**. No deployment or real broker order was performed.
+
+### Exact next implementation action
+
+Trace every actual pending-edge queue call site and pass the exact decision snapshot's feeder values, mainstream directional values and `market_directional_value` into the same workflow/account-scoped hierarchy checkpoint. Ensure the outcome is matured only against that exact captured decision, then verify the resulting cross-layer weights are restored and consumed by the matching live, paper, Poke or backtest worker. Continue provider feeder source inventory and real consumer integration. Do not run builds, tests, compilers, formatters, scripts or CI.
