@@ -1524,3 +1524,7 @@ Inspect every active provider adapter's `order_status` implementation and map it
 - Current provider capability boundaries inspected: Binance COIN-M order status is explicitly disabled; Binance Spot status reconciliation is explicitly disabled; neither adapter claims terminal states. Binance USD-M reads native `status` from the signed order response and uses `UNKNOWN` when absent. Exness reads native operation status and retains unknown when absent; its asynchronous acknowledgement wait does not promote a timeout to a terminal status.
 - UNTESTED: no build, test, compiler, formatter, script or CI was run, as required. No broker order was submitted.
 - Remaining work: add adapter-local native response parsing and contradictory fill/status evidence validation for active Alpaca, Exness and Binance USD-M paths; do not enable the currently fail-closed Binance Spot or COIN-M order-status paths without authenticated native order-history evidence. Then complete delayed fee reconciliation and remaining-position association lifecycle in the existing accounting and Live recovery paths.
+
+
+- Follow-up regression: `AlpacaBrokerAdapter::receipt` now has an isolated fixture proving that a response with provider order/client IDs and fill quantity but no native status remains canonical `unknown` and nonterminal. This deliberately does not infer `partially_filled` from quantity alone; status/fill contradictions require a separate authoritative conformance check.
+- Test commit: `3eafdf920e44d89f451962afe78dbc5719793735`. The fixture is source-added but UNTESTED.
