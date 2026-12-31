@@ -458,6 +458,54 @@ int main() {
         else proxyGet(req, std::move(cb), "/internal/trading/preferences");
     }, {drogon::Get, drogon::Put});
 
+    // Owner-scoped immutable historical replay results and effective cost snapshots.
+    drogon::app().registerHandler("/api/v1/backtest/runs", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        std::string path = "/internal/backtest/runs";
+        std::vector<std::string> query;
+        for (const auto& key : {"limit", "cursor", "symbol"}) {
+            const auto value = req->getParameter(key);
+            if (!value.empty()) query.push_back(std::string(key) + "=" + drogon::utils::urlEncode(value));
+        }
+        if (!query.empty()) {
+            path += "?";
+            for (size_t index = 0; index < query.size(); ++index) {
+                if (index) path += "&";
+                path += query[index];
+            }
+        }
+        proxyGet(req, std::move(cb), path);
+    }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/backtest/runs/{1}/summary", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& runId) {
+        if (runId.empty() || runId.size() > 160
+            || !std::all_of(runId.begin(), runId.end(), [](unsigned char ch) {
+                return std::isalnum(ch) || ch == '-' || ch == '_';
+            })) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "valid run_id is required"}});
+            error->setStatusCode(drogon::k400BadRequest);
+            cb(error);
+            return;
+        }
+        proxyGet(req, std::move(cb), "/internal/backtest/runs/" + drogon::utils::urlEncode(runId) + "/summary");
+    }, {drogon::Get});
+
+    // Account cost overrides are owner-authenticated and persisted by Axum in MongoDB.
+    drogon::app().registerHandler("/api/v1/brokers/{1}/accounts/{2}/cost-overrides", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb,
+        const std::string& brokerId, const std::string& accountId) {
+        if (brokerId.empty() || brokerId.size() > 64 || accountId.empty() || accountId.size() > 256) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "valid broker_id and account_id are required"}});
+            error->setStatusCode(drogon::k400BadRequest);
+            cb(error);
+            return;
+        }
+        const auto path = "/internal/brokers/" + drogon::utils::urlEncode(brokerId)
+            + "/accounts/" + drogon::utils::urlEncode(accountId) + "/cost-overrides";
+        if (req->method() == drogon::Put) proxyPutJson(req, std::move(cb), path);
+        else proxyGet(req, std::move(cb), path);
+    }, {drogon::Get, drogon::Put});
+
     // Owner-authenticated scanner controls and validated opportunity archive.
     drogon::app().registerHandler("/api/v1/scanner", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
