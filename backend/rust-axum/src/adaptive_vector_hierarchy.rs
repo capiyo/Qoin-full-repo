@@ -243,6 +243,9 @@ pub struct HierarchicalVectorSnapshot {
     pub instrument_id: String,
     pub venue_id: String,
     pub event_time_ms: i64,
+    /// Completed-bar identity of the source vector used for this decision.
+    #[serde(default)]
+    pub source_event_time_ms: Option<i64>,
     /// Exact prior-completed-bar source vector used to calculate this snapshot.
     #[serde(default)]
     pub source_layer_values: BTreeMap<String, f64>,
@@ -428,6 +431,8 @@ pub struct PendingFeederOutcome {
     /// Exact prior-completed-bar source vector used by learned links for this decision.
     #[serde(default)]
     pub source_layer_values: BTreeMap<String, f64>,
+    #[serde(default)]
+    pub source_event_time_ms: Option<i64>,
     /// Exact quality-weighted market coordinate captured with the decision.
     #[serde(default)]
     pub market_value: Option<f64>,
@@ -577,6 +582,7 @@ impl HierarchicalVectorLearner {
         }
         // Capture the exact completed-bar source vector before advancing it at
         // the end of this observation. It must accompany the resulting decision.
+        let source_event_time_ms = self.last_event_time_ms;
         let source_layer_values = self.previous_layer_values.clone();
         let mut direct_seen = BTreeSet::new();
         for direct in direct_measurements {
@@ -837,7 +843,8 @@ impl HierarchicalVectorLearner {
         let normalized_market_vector = mainstreams.iter().map(|mainstream| mainstream.normalized_value).collect::<Vec<_>>();
         let market_normalized_value = market_value.map(|value| ((value + 1.0) * 0.5).clamp(0.0, 1.0));
         Ok(HierarchicalVectorSnapshot { instrument_id:schema.instrument_id.clone(), venue_id:schema.venue_id.clone(),
-            event_time_ms, source_layer_values, feeders:normalized, mainstreams, market_vector:values,
+            event_time_ms, source_event_time_ms, source_layer_values,
+            feeders:normalized, mainstreams, market_vector:values,
             normalized_market_vector, market_normalized_value, market_directional_value:market_value,
             cross_mainstream_relationships:relationships, layer_keys:self.layer_keys.clone(),
             all_layer_relationships,
