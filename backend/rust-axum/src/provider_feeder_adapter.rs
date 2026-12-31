@@ -572,9 +572,9 @@ pub(crate) async fn mature_finalized_live_position(
         session.get_document("hierarchy_schema")
             .map_err(|_| "account hierarchy schema is missing")?.clone())
         .map_err(|error| format!("account hierarchy schema decode failed: {error}"))?;
-    let hierarchy_document = session.get_document("hierarchy_state")
+    let original_hierarchy_document = session.get_document("hierarchy_state")
         .map_err(|_| "account hierarchy learner checkpoint is missing")?.clone();
-    let hierarchy_bytes = mongodb::bson::to_vec(&hierarchy_document)
+    let hierarchy_bytes = mongodb::bson::to_vec(&original_hierarchy_document)
         .map_err(|error| format!("account hierarchy checkpoint encoding failed: {error}"))?;
     let mut hierarchy = HierarchicalVectorLearner::restore(&hierarchy_schema, &hierarchy_bytes)?;
     if !hierarchy.pending_outcomes.iter().any(|sample|
@@ -604,7 +604,7 @@ pub(crate) async fn mature_finalized_live_position(
         "checkpoint_revision": revision,
         "relationship_state": session.get_document("relationship_state")
             .map_err(|_| "account directional learner checkpoint disappeared")?.clone(),
-        "hierarchy_state": hierarchy_document.clone().into(),
+        "hierarchy_state": original_hierarchy_document,
         "applied_live_position_outcome_ids": { "$ne": &outcome_id },
     }, doc! {
         "$set": {
