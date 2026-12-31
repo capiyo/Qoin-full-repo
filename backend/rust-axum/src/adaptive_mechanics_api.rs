@@ -211,7 +211,6 @@ async fn live_executed_edge_ids(
         "account_id": account_id,
         "instrument_id": instrument_id,
         "opening_edge_id": { "$in": edge_ids },
-        "account_mechanics_decision_id": { "$exists": true, "$nin": ["", null] },
     }, None).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let mut executed = std::collections::BTreeSet::new();
     while let Some(document) = cursor.try_next().await
