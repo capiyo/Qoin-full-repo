@@ -2091,3 +2091,8 @@ Implement a restart-discoverable consumer for `adaptive_live_position_outcomes` 
 - The timing draft still carries `transaction_cost_verified=false`; this is intentional. Spread-only costs remain research calibration evidence and cannot authorize Live entries or be promoted as verified Live timing evidence.
 - No build, formatter, Rust test, frontend typecheck, MongoDB integration test, Android build, or CI run was performed. These source changes remain **UNTESTED**. No deployment or real broker order was performed.
 - Remaining acceptance: run exact-head Rust/frontend/Axum-Drogon-MongoDB and Android workflows when authorized; verify provider event recovery and multi-replica lease fencing; verify card and AppHeader Poke decision → simulated order → persisted fill/fee/P&L → matured directional and hierarchy outcome → next decision/visible weight update after restart. Do not claim Poke fully verified until those exact-head checks pass.
+
+
+- `2d3e61fa9c005576efd7437933c2ec3c83d04468` connects the React Native Poke screen's start/resume/stop controls to the authenticated Scanner lifecycle. A failed Scanner start/resume rolls back the corresponding Poke start/resume; stopping Poke stops Scanner only after the Poke stop succeeds.
+- `e238c8ffa0d8ac206adcdeae23561c6b61ff2611` applies the same lifecycle contract to the legacy React Native Dashboard Poke controls, so neither mobile surface can start a Poke session while silently omitting Scanner startup.
+- These are source-level changes only. No frontend typecheck, React Native bundle, Android build, Rust tests, MongoDB integration test, or CI run was performed.
