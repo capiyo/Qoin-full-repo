@@ -1889,3 +1889,24 @@ Continue on `master` only. Do not run builds, tests, compilers, formatters, scri
 - The hierarchy schema, latest snapshot, learner state and provider event cursor remain in the same MongoDB checkpoint document. Each successful write replaces the learner only if the exact prior learner and expected event identity still match.
 - Conflicts fail closed and require the caller to retry from the latest checkpoint. No cross-document transaction is needed for these learner mutations because the causal sample and all hierarchy learner state share one document.
 - No build, compiler, formatter, test, script or CI was run. Source remains **UNTESTED**. No deployment or real broker order was performed.
+
+
+## Immutable fee FX persistence freshness enforcement — 2026-12-30 — PARTIAL / UNTESTED
+
+- `5922d5e3f427089ed297dbfe8e36561c3e705edc` adds `persist_execution_fee_conversion_evidence_at` to the existing immutable fee-conversion persistence path. The existing public persistence function now delegates with the current UTC timestamp.
+- Foreign-currency FX evidence is rejected at the persistence boundary when its observation is in the future or older than `MAX_ACCOUNT_FEE_FX_AGE_MS` (30 seconds). Same-currency identity evidence remains rate-one and does not depend on a market quote freshness window.
+- The persistence fixture now exercises accepted fresh evidence, exact replay, conflicting rate evidence, stale evidence and future evidence through the deterministic timestamped entry point. These fixtures are **UNTESTED**; no test command was run.
+- The exact fee record is still verified by owner, broker, account, instrument, provider position, execution ID and fee currency before append. Unique identity and exact-document replay comparison remain in place.
+- No actual authenticated FX retrieval source was found in the inspected provider adapter interfaces. The Alpaca data API requests are credential-authenticated but its existing adapter does not expose a verified FX-pair quote endpoint. Exness exposes authenticated instrument quotes, but no verified generic currency-pair lookup/catalogue contract has been established. Binance USD-M's public ticker is not an authenticated account-scoped FX source. None is relabelled as arbitrary fee FX.
+- Consequently, this stage strengthens immutable persistence but does **not** connect foreign fee recovery to a real FX source. Foreign-currency commissions remain pending; no guessed rates or fabricated source identifiers are introduced.
+- No build, test, compiler, formatter, script or CI was run. No deployment or real broker order was performed.
+
+### Remaining work — overall fee recovery task remains incomplete
+
+1. Establish a documented authenticated exact-pair FX source for each supported provider/account, or integrate a separately credentialed FX data provider only after its real account ownership, source identity, exact pair and observation metadata are represented in Qoin's account model.
+2. Connect provider FX retrieval to the resolver and delayed commission reconciliation without substituting instrument conversion.
+3. Reconstruct fee totals and net realized P&L from immutable journals; advance settlement summaries with guarded monotonic CAS and recover each append/advance interruption independently.
+4. Add restart-discoverable bounded retry/backoff in an existing durable worker, with owner/broker/account/lease/fencing validation before every mutation.
+5. Complete partial-close association, inventory convergence, late-fill/cancellation recovery, close idempotency and the remaining isolated fixtures.
+
+Continue on `master` only. Do not run builds, tests, compilers, formatters, scripts or CI.
