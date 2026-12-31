@@ -37,14 +37,14 @@ fn stored_relationship_source(source_node: &str, target_node: &str) -> String {
 
 fn previous_relationship_source_key(source_key: &str, feeder_keys: &[String], mainstream_keys: &[String]) -> Option<String> {
     if let Some(key) = source_key.strip_prefix("feeder:") {
-        feeder_keys.iter().any(|candidate| candidate == key).then(|| source_key.to_owned())
+        feeder_keys.iter().any(|candidate| candidate.as_str() == key).then(|| source_key.to_owned())
     } else if let Some(key) = source_key.strip_prefix("mainstream:") {
-        mainstream_keys.iter().any(|candidate| candidate == key).then(|| source_key.to_owned())
+        mainstream_keys.iter().any(|candidate| candidate.as_str() == key).then(|| source_key.to_owned())
     } else if source_key == "market:aggregate" {
         Some(source_key.to_owned())
-    } else if feeder_keys.iter().any(|candidate| candidate == source_key) {
+    } else if feeder_keys.iter().any(|candidate| candidate.as_str() == source_key) {
         Some(format!("feeder:{source_key}"))
-    } else if mainstream_keys.iter().any(|candidate| candidate == source_key) {
+    } else if mainstream_keys.iter().any(|candidate| candidate.as_str() == source_key) {
         Some(format!("mainstream:{source_key}"))
     } else {
         None
@@ -133,7 +133,7 @@ impl HierarchicalVectorSchema {
         let mainstream_count = self.mainstreams.len();
         let layer_count = count.saturating_add(mainstream_count).saturating_add(1);
         let relationship_count = layer_count.saturating_mul(layer_count.saturating_sub(1));
-        if main_keys.iter().any(|key| feeder_keys.contains(key)) {
+        if main_keys.iter().any(|key| feeder_keys.contains(*key)) {
             return Err("feeder and mainstream keys must be globally unique".into());
         }
         if relationship_count > MAX_HIERARCHY_RELATIONSHIPS {
@@ -1153,7 +1153,8 @@ impl HierarchicalVectorLearner {
             })
             || state.pending_outcomes.len() > 512
             || state.pending_outcomes.iter().any(|sample| sample.edge_id.trim().is_empty()
-                || sample.decision_ts_ms <= 0 || (sample.feeder_values.is_empty() && sample.mainstream_values.is_empty())
+                || sample.decision_ts_ms <= 0 || (sample.feeder_values.is_empty() && sample.mainstream_values.is_empty()
+                    && sample.market_value.is_none())
                 || sample.feeder_values.iter().any(|(key,value)| !expected.feeder_keys.contains(key)
                     || !value.is_finite() || !(0.0..=1.0).contains(value))
                 || sample.mainstream_values.iter().any(|(key,value)| !expected.mainstream_keys.contains(key)
@@ -1338,7 +1339,7 @@ mod tests {
         legacy.as_object_mut().unwrap().remove("mainstream_relationships");
         let legacy_bytes = serde_json::to_vec(&legacy).unwrap();
         let migrated = HierarchicalVectorLearner::restore(&s, &legacy_bytes).unwrap();
-        assert_eq!(migrated.feeder_relationships.len(), 6);
+        assert_eq!(migrated.feeder_relationships.len(), HierarchicalVectorLearner::new(&s).unwrap().feeder_relationships.len());
         assert_eq!(migrated.mainstream_relationships.len(), HierarchicalVectorLearner::new(&s).unwrap().mainstream_relationships.len());
         assert!(migrated.feeder_relationships.values()
             .chain(migrated.mainstream_relationships.values())
