@@ -387,6 +387,37 @@ pub(crate) async fn dispatch_backtest_provider(
    }
   }
  }
+ // Account overrides are never accepted from the caller. They are loaded from the
+ // owner-linked Mongo account record and inserted into this request only.
+ if let Some(object) = input.as_object_mut() {
+  object.remove("account_cost_overrides");
+ }
+ if let Some(account_id) = input.get("account_id").and_then(serde_json::Value::as_str)
+  .map(str::trim).filter(|value| !value.is_empty()).map(str::to_owned) {
+  let owner_uid = match crate::handlers::authenticated_owner_uid_or_backtest_worker(&state, &headers).await {
+   Ok(uid) => uid,
+   Err(status) => return (status, Json(serde_json::json!({"error":"valid sign-in is required for account cost overrides"}))).into_response(),
+  };
+  let account = match state.broker_accounts.find_one(mongodb::bson::doc!{
+   "owner_uid":&owner_uid,
+   "broker_id":&provider_id,
+   "account_id":&account_id,
+   "status":{"$in":["active","pending_verification"]}
+  }, None).await {
+   Ok(Some(account)) => account,
+   Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"cost overrides require an account linked to this user and provider"}))).into_response(),
+   Err(error) => {
+    tracing::error!(%error, owner_uid, provider=%provider_id, account_id, "account cost override lookup failed");
+    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"account cost overrides could not be loaded"}))).into_response()
+   }
+  };
+  let overrides = account.get_document("cost_overrides").ok()
+   .and_then(|document| mongodb::bson::from_document::<crate::providers::cost_schedule::ProviderCostOverrides>(document.clone()).ok())
+   .unwrap_or_default();
+  if let Some(object) = input.as_object_mut() {
+   object.insert("account_cost_overrides".into(), serde_json::to_value(overrides).unwrap_or(serde_json::Value::Null));
+  }
+ }
  (registration.handler)(state,headers,input).await
 }
 
