@@ -639,9 +639,15 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
         open_interest:event.open_interest, liquidation_side:event.liquidation_side,
     }).collect::<Vec<_>>();
     let initial_capital = request.initial_capital.unwrap_or(1.0);
+    let durable_account_cost_overrides = match crate::cost_schedule_api::load_account_cost_overrides(
+        &state, &owner_uid, "binance_coinm", request.account_id.as_deref(),
+    ).await {
+        Ok(value) => value,
+        Err(status) => return (status, Json(serde_json::json!({"error":"durable account cost overrides unavailable or invalid"}))),
+    };
     let mut cost_schedule = match crate::providers::cost_schedule::resolve_for_run_with_account(
         crate::providers::binance_coinm::cost_schedule::default_schedule(&canonical.instrument_id, request.account_id.as_deref()),
-        request.account_cost_overrides.as_ref(), request.cost_overrides.as_ref(), request.fee_bps, request.slippage_bps,
+        durable_account_cost_overrides.as_ref(), request.cost_overrides.as_ref(), request.fee_bps, request.slippage_bps,
     ) {
         Ok(schedule) => schedule,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
