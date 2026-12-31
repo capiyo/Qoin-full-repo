@@ -752,6 +752,17 @@ pub async fn persist_position_close_settlement(
                     Some(mut existing) => {
                         existing.remove("_id");
                         row.remove("_id");
+                        // The execution economics and identity are immutable. Fee
+                        // fields are reconciled through the separate append-only
+                        // evidence collections and may legitimately arrive later.
+                        for field in [
+                            "fee_account", "fee_amount", "fee_currency",
+                            "fee_evidence_observed_at_ms", "fee_conversion_rate",
+                            "fee_conversion_observed_at_ms", "net_realized_pnl_account",
+                        ] {
+                            existing.remove(field);
+                            row.remove(field);
+                        }
                         if existing != row {
                             return Err(AccountingError::DuplicateExecution);
                         }
@@ -806,18 +817,37 @@ pub async fn persist_position_close_settlement(
             if &existing_settlement == settlement {
                 return Ok(());
             }
-            if !position_close_settlement_is_monotonic_extension(&existing_settlement, settlement) {
+            let same_execution_set = existing_settlement.fills.len() == settlement.fills.len()
+                && existing_settlement.fills.iter().all(|prior| settlement.fills.iter().any(|next| {
+                    prior.execution_id == next.execution_id
+                        && prior.signed_quantity == next.signed_quantity
+                        && prior.fill_price == next.fill_price
+                        && prior.gross_realized_pnl_account == next.gross_realized_pnl_account
+                        && prior.observed_at_ms == next.observed_at_ms
+                }));
+            let fee_only_advancement = same_execution_set
+                && existing_settlement.filled_quantity == settlement.filled_quantity
+                && existing_settlement.remaining_quantity == settlement.remaining_quantity
+                && existing_settlement.gross_realized_pnl == settlement.gross_realized_pnl
+                && existing_settlement.fee_reconciliation_pending
+                && !settlement.fee_reconciliation_pending
+                && settlement.fees_paid >= existing_settlement.fees_paid;
+            if !fee_only_advancement
+                && !position_close_settlement_is_monotonic_extension(&existing_settlement, settlement) {
                 return Err(AccountingError::DuplicateExecution);
             }
 
-            // Compare-and-swap the aggregate only if the previous cumulative
-            // quantity is still current. The immutable per-execution rows above
-            // are the recovery source if this update is interrupted or races.
+            // Compare-and-swap the aggregate only if the prior revision remains
+            // current. This permits fee-only advancement without rewriting any
+            // immutable per-execution economics rows.
             let previous_quantity = existing_document.get("filled_quantity")
+                .cloned().unwrap_or(mongodb::bson::Bson::Null);
+            let previous_fees = existing_document.get("fees_paid")
                 .cloned().unwrap_or(mongodb::bson::Bson::Null);
             let replacement = settlement_collection.replace_one(doc! {
                 "_id": existing_document.get("_id").cloned().unwrap_or(mongodb::bson::Bson::Null),
                 "filled_quantity": previous_quantity,
+                "fees_paid": previous_fees,
             }, summary, None).await
                 .map_err(|error| AccountingError::Persistence(error.to_string()))?;
             if replacement.matched_count == 1 {
