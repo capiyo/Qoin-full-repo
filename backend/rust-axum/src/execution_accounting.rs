@@ -1273,6 +1273,7 @@ pub async fn persist_finalized_position_outcome_outbox(
         settlement_ids.push(key.clone());
     }
     let net = gross.checked_sub(fees).ok_or(AccountingError::Arithmetic)?;
+    settlement_ids.sort();
     let outcome = FinalizedPositionOutcome {
         owner_uid: owner_uid.to_owned(), broker_id: broker_id.to_owned(),
         account_id: account_id.to_owned(), instrument_id: instrument_id.to_owned(),
@@ -1283,8 +1284,10 @@ pub async fn persist_finalized_position_outcome_outbox(
         fees_paid: fees, net_realized_pnl: net, execution_ids: execution_ids.into_iter().collect(),
         settlement_ids, finalized_at_ms: now_ms,
     };
-    let outcome_id = format!("live-position-outcome|{}|{}|{}|{}|{}",
-        owner_uid.len(), owner_uid, broker_id.len(), broker_id, position_id);
+    let outcome_id = format!("live-position-outcome|{}:{}|{}:{}|{}:{}|{}:{}|{}:{}",
+        owner_uid.len(), owner_uid, broker_id.len(), broker_id,
+        account_id.len(), account_id, instrument_id.len(), instrument_id,
+        position_id.len(), position_id);
     let index = IndexModel::builder().keys(doc! {
         "owner_uid": 1, "broker_id": 1, "account_id": 1, "instrument_id": 1, "position_id": 1,
     }).options(IndexOptions::builder().unique(true).name(Some("uq_live_position_learning_outbox".into())).build()).build();
@@ -1305,10 +1308,18 @@ pub async fn persist_finalized_position_outcome_outbox(
                 .map_err(|lookup| AccountingError::Persistence(lookup.to_string()))?
                 .ok_or_else(|| AccountingError::Persistence(error.to_string()))?;
             if existing.get("outcome_id") == document.get("outcome_id")
+                && existing.get("gross_realized_pnl") == document.get("gross_realized_pnl")
+                && existing.get("fees_paid") == document.get("fees_paid")
                 && existing.get("net_realized_pnl") == document.get("net_realized_pnl")
                 && existing.get("execution_ids") == document.get("execution_ids")
                 && existing.get("settlement_ids") == document.get("settlement_ids")
-                && existing.get("opening_account_mechanics_decision_id") == document.get("opening_account_mechanics_decision_id") {
+                && existing.get("opening_account_mechanics_decision_id") == document.get("opening_account_mechanics_decision_id")
+                && existing.get("opening_edge_id") == document.get("opening_edge_id")
+                && existing.get("opening_edge_generation") == document.get("opening_edge_generation")
+                && existing.get("opening_schema_fingerprint") == document.get("opening_schema_fingerprint")
+                && existing.get("opening_session_generation") == document.get("opening_session_generation")
+                && existing.get("opening_worker_fencing_generation") == document.get("opening_worker_fencing_generation")
+                && existing.get("association_fencing_generation") == document.get("association_fencing_generation") {
                 Ok(Some(outcome))
             } else {
                 Err(AccountingError::DuplicateExecution)
