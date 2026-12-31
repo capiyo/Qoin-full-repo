@@ -460,8 +460,25 @@ impl PaperAccount {
                     price, event.ts_ms, Some(previous_price), Some(previous_at), 30_000,
                 )
             {
-                learner.mature_directional_outcomes(schema, label_available_at_ms, label_price)
-                    .map_err(|error| format!("Poke forward outcome maturation failed: {error}"))?;
+                // While a paper position is open, its exact decision must be
+                // trained from the completed fee-inclusive execution, not from
+                // a proxy forward-price label that could mature before exit.
+                let held_decision_id = self.position.as_ref()
+                    .and_then(|position| position.adaptive_decision_id.as_deref())
+                    .map(str::to_owned);
+                let held_sample = held_decision_id.as_deref().and_then(|decision_id| {
+                    learner.pending_directional_outcomes.iter()
+                        .position(|sample| sample.decision_id == decision_id)
+                        .map(|index| learner.pending_directional_outcomes.remove(index))
+                });
+                let maturity = learner.mature_directional_outcomes(
+                    schema, label_available_at_ms, label_price,
+                );
+                if let Some(sample) = held_sample {
+                    learner.pending_directional_outcomes.push(sample);
+                    learner.pending_directional_outcomes.sort_by_key(|sample| sample.decision_ts_ms);
+                }
+                maturity.map_err(|error| format!("Poke forward outcome maturation failed: {error}"))?;
             }
         }
         let mut decision = crate::adaptive_mechanics::evaluate_adaptive_tick_snapshot(
@@ -1512,12 +1529,14 @@ mod tests {
         };
 
         assert!(account.mature_completed_paper_outcome(&position, 2_000));
-        let learner = account.adaptive_learner.as_ref().unwrap();
-        assert!(learner.pending_directional_outcomes.is_empty());
-        assert_eq!(learner.directional_outcomes_matured, 1);
-        assert_eq!(learner.directional_weight_observations, vec![1]);
+        {
+            let learner = account.adaptive_learner.as_ref().unwrap();
+            assert!(learner.pending_directional_outcomes.is_empty());
+            assert_eq!(learner.directional_outcomes_matured, 1);
+            assert_eq!(learner.directional_weight_observations, vec![1]);
+        }
         assert!(!account.mature_completed_paper_outcome(&position, 2_001));
-        assert_eq!(learner.directional_outcomes_matured, 1);
+        assert_eq!(account.adaptive_learner.as_ref().unwrap().directional_outcomes_matured, 1);
     }
 
     #[test]
