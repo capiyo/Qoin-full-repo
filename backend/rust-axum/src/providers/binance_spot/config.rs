@@ -20,4 +20,5 @@ pub(crate) struct BinanceSpotStatePacedBacktestRequest {
     pub latency_ms: Option<i64>,
     pub max_participation_rate: Option<f64>,
     pub market_impact_bps: Option<f64>,
+    pub cost_overrides: Option<crate::providers::cost_schedule::ProviderCostOverrides>,
 }
