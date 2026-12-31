@@ -204,6 +204,19 @@ impl ExnessBrokerAdapter {
         client.get_account_details().await.map_err(ContractError::Broker)
     }
 
+    // Native states documented by the existing Exness operation polling contract.
+    // Unknown provider values deliberately remain unknown; do not use shared aliases.
+    fn canonical_operation_state(value: Option<&str>) -> &'static str {
+        match value.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
+            Some("accepted") => "accepted",
+            Some("pending" | "processing" | "in_progress") => "pending",
+            Some("confirmed" | "completed" | "executed" | "filled") => "filled",
+            Some("rejected" | "failed") => "rejected",
+            Some("cancelled" | "canceled") => "cancelled",
+            _ => "unknown",
+        }
+    }
+
     fn reports_from_deals(
         account_id:&str, broker_order_id:&str, deals:Vec<Value>,
     )->Result<Vec<BrokerExecutionReport>,ContractError>{
@@ -580,7 +593,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         Ok(Some(BrokerOrderReceipt {
             broker_id:"exness".into(), account_id:account_id.into(), client_order_id:client_order_id.into(),
             broker_order_id:operation_id.into(),
-            status:Self::text(Self::data(&status), &["status"]).unwrap_or_else(||"unknown".into()),
+            status:Self::canonical_operation_state(Self::text(Self::data(&status), &["status"]).as_deref()).into(),
             accepted_at_ms: record.get_i64("created_at_ms").unwrap_or_else(|_|chrono::Utc::now().timestamp_millis()),
             raw_status:Self::text(Self::data(&status), &["status"]),
         }))
@@ -608,7 +621,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             broker_id:"exness".into(), account_id:account_id.into(),
             client_order_id:operation.get_str("idempotency_key").unwrap_or_default().into(),
             broker_order_id:broker_order_id.into(),
-            status:Self::text(Self::data(&status), &["status"]).unwrap_or_else(||"unknown".into()),
+            status:Self::canonical_operation_state(Self::text(Self::data(&status), &["status"]).as_deref()).into(),
             accepted_at_ms:operation.get_i64("created_at_ms").unwrap_or_else(|_|chrono::Utc::now().timestamp_millis()),
             raw_status:Self::text(Self::data(&status), &["status"]),
         })
@@ -789,5 +802,35 @@ mod tests {
             ExnessBrokerAdapter::timestamp(&epoch, &["timestamp"]),
             Some(1_800_000_000_000_i64)
         );
+    }
+}
+
+
+#[cfg(test)]
+mod exness_native_operation_state_tests {
+    use super::ExnessBrokerAdapter;
+
+    #[test]
+    fn only_documented_native_operation_states_are_normalized() {
+        for (native, expected) in [
+            ("accepted", "accepted"),
+            ("pending", "pending"),
+            ("processing", "pending"),
+            ("in_progress", "pending"),
+            ("confirmed", "filled"),
+            ("completed", "filled"),
+            ("executed", "filled"),
+            ("filled", "filled"),
+            ("rejected", "rejected"),
+            ("failed", "rejected"),
+            ("cancelled", "cancelled"),
+            ("canceled", "cancelled"),
+        ] {
+            assert_eq!(ExnessBrokerAdapter::canonical_operation_state(Some(native)), expected);
+        }
+        assert_eq!(ExnessBrokerAdapter::canonical_operation_state(None), "unknown");
+        assert_eq!(ExnessBrokerAdapter::canonical_operation_state(Some("")), "unknown");
+        assert_eq!(ExnessBrokerAdapter::canonical_operation_state(Some("expired")), "unknown");
+        assert_eq!(ExnessBrokerAdapter::canonical_operation_state(Some("complete-ish")), "unknown");
     }
 }
