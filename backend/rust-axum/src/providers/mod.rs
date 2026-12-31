@@ -30,12 +30,6 @@ struct AdaptiveCapabilityRegistration {
     feature_keys: std::collections::BTreeSet<String>,
 }
 
-fn oanda_adaptive_feature_keys() -> &'static [&'static str] {
-    // OANDA's public pricing stream supplies bid/ask and timestamps only.
-    // It does not expose aggressor flow, depth, funding or macro inputs here.
-    &["liquidity_spread", "realized_volatility"]
-}
-
 fn adaptive_capability_registry(
 ) -> &'static std::sync::RwLock<std::collections::BTreeMap<String, AdaptiveCapabilityRegistration>> {
     static REGISTRY: std::sync::OnceLock<
@@ -51,7 +45,6 @@ fn adaptive_capability_registry(
         let builtins: &[BuiltinAdaptiveRegistration] = &[
             ("exness", &["forex"], exness::adaptive_feature_keys),
             ("alpaca", &["stocks"], alpaca::adaptive_feature_keys),
-            ("oanda", &["forex"], oanda_adaptive_feature_keys),
             ("binance_usdm", &["derivatives"], binance_usdm::adaptive_feature_keys),
             ("binance_coinm", &["derivatives"], binance_coinm::adaptive_feature_keys),
             ("binance_options", &["derivatives"], binance_options::adaptive_feature_keys),
@@ -569,8 +562,10 @@ mod adaptive_capability_registry_tests {
             "realized_volatility".to_owned(),
         ]);
         assert!(adaptive_feature_keys("binance_options","forex").is_empty());
-        let oanda=adaptive_feature_keys("oanda","forex");
-        assert_eq!(oanda,vec!["liquidity_spread".to_owned(),"realized_volatility".to_owned()]);
+        // OANDA currently exposes broker quote snapshots but has no adapter
+        // that feeds accepted MarketEvent values into the canonical SymbolState reducer.
+        // Do not advertise hierarchy feeders until that event-ingestion path exists.
+        assert!(adaptive_feature_keys("oanda","forex").is_empty());
         assert!(adaptive_feature_keys("oanda","stocks").is_empty());
         assert_eq!(adaptive_feature_keys("alpaca","stocks"),vec!["realized_volatility".to_owned()]);
         assert!(adaptive_feature_keys("exness", "stocks").is_empty());
