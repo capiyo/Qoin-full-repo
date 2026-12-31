@@ -2007,7 +2007,7 @@ mod tests {
             Some(0.27), source_layers.clone(), Some(19_999),
         ).unwrap();
         assert_eq!(restored.pending_outcomes.len(), 1);
-        let pending = &restored.pending_outcomes[0];
+        let pending = restored.pending_outcomes[0].clone();
         assert_eq!(pending.feeder_values, feeders);
         assert_eq!(pending.mainstream_values, adjusted_mainstreams);
         assert_eq!(pending.source_layer_values, source_layers);
