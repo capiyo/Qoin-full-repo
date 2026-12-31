@@ -1681,3 +1681,21 @@ Latest branch head after this HANDOFF update is the commit returned by the HANDO
 ### Exact next implementation action
 
 Extend the existing persisted relationship state so source-backed feeder, mainstream and market-aggregate nodes can form validated cross-layer relationships, while preserving legacy checkpoint migration. Train candidates only from matured edge samples containing both endpoints, apply signed influence from the prior completed layer vector to the current target, normalize active incoming weights per target, and keep unsupported/missing endpoints unavailable. Then integrate and persist the resulting links through account/workflow-scoped live, paper and backtest hierarchy checkpoints. Do not run builds, tests, compilers, formatters, scripts or CI.
+
+
+## Exact fee-to-FX journal identity binding — 2026-12-30 — PARTIAL / UNTESTED
+
+- `597063b324e91d14a6b89b318a84325f2da1d2d0` initially introduced a fee-to-FX identity check but used an invalid attempt to derive the fee collection from the FX collection. This intermediate commit was immediately superseded; do not treat it as a valid implementation.
+- `6802f37555a50a5f0c02759ee4cd443f47994325` corrects the API to receive the existing immutable fee-evidence collection explicitly. Before appending FX evidence, it now requires a fee record matching the exact owner, broker, account, instrument, provider-position association, execution ID and fee currency. It normalizes the fee/account currency pair before writing the immutable FX row and retains exact-replay/conflict rejection.
+- The MongoDB integration fixture now uses a separately persisted EUR fee record for the FX idempotency/conflict case, rather than attaching EUR conversion evidence to an unrelated USD fee record.
+- No builds, tests, compilers, formatters, scripts or CI were run. This code and fixture are **UNTESTED**. No deployment or broker order was performed.
+
+### Remaining work — overall task is not complete
+
+1. Add a trustworthy source identifier to immutable FX evidence and implement the actual account-scoped resolver for the exact fee-currency/account-currency pair. Current instrument-spec quote conversion is not sufficient provenance and must not be substituted for an unrelated fee currency.
+2. Connect delayed FX retrieval and immutable conversion append to summary recomputation/monotonic CAS. Recover fee append, FX append and summary advancement independently after interruption.
+3. Connect pending fee/FX records to an existing autonomous durable worker with restart discovery, bounded backoff, owner/account checks and lease/fencing checks before every mutation.
+4. Complete provider-specific late fee retrieval, exact remaining-position association quantity lifecycle, partial-close/timing-exit recovery, close dispatch idempotency and late-fill extension.
+5. Add the remaining isolated fixtures for stale/source-mismatched FX, interrupted summary advancement, restart recovery, multiple partial closes, late fills, stale fencing and cross-account isolation.
+
+Continue on `master` only. Do not run builds, tests, compilers, formatters, scripts or CI.
