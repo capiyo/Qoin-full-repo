@@ -10,7 +10,7 @@ use serde_json::json;
 use crate::{
     handlers::{ensure_user_record, qoin_uid_from_headers},
     models::AppState,
-    providers::{cost_schedule::{resolve_schedule, ProviderCostOverrides, ProviderCostSchedule}, descriptor},
+    providers::{cost_schedule::{resolve_schedule, ProviderCostOverrides}, descriptor},
 };
 
 fn valid_identity(broker_id: &str, account_id: &str) -> bool {
@@ -112,7 +112,11 @@ pub(crate) async fn put_account_cost_overrides(
         Err(status) => return (status, Json(json!({"error":"broker account lookup unavailable"}))),
     }
     // Validate the complete account override against the same shared rules used by replay.
-    let baseline = ProviderCostSchedule::conservative_assumed(&broker_id, "ACCOUNT_DEFAULT", Some(&account_id), true);
+    let Some(baseline) = crate::providers::default_cost_schedule(
+        &broker_id, "ACCOUNT_DEFAULT", Some(&account_id),
+    ) else {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({"error":"provider has no historical cost schedule"})));
+    };
     if let Err(error) = resolve_schedule(baseline, Some(&overrides), None) {
         return (StatusCode::BAD_REQUEST, Json(json!({"error":error})));
     }
