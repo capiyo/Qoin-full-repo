@@ -876,6 +876,8 @@ impl PokeAdaptiveDecisionReplay {
             learned_relationships: Vec::new(),
             attended_features: self.attended_features,
             directional_contributions: self.directional_contributions,
+            cross_variable_contributions: Vec::new(),
+            active_cross_variable_dependencies: Vec::new(),
             directional_weights: Vec::new(),
             directional_weight_observations: Vec::new(),
             directional_outcomes_matured: self.directional_outcomes_matured,
