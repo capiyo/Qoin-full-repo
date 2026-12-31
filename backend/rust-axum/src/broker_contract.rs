@@ -83,6 +83,21 @@ pub struct BrokerQuote {
     pub observed_at_ms: i64,
 }
 
+/// Authenticated provider FX quote for one exact currency pair. The adapter
+/// must bind this result to the requested owner's linked account credentials.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BrokerFxQuote {
+    pub owner_uid: String,
+    pub broker_id: String,
+    pub account_id: String,
+    pub base_currency: String,
+    pub quote_currency: String,
+    pub source_id: String,
+    /// Quote-currency units per one base-currency unit.
+    pub rate: Decimal,
+    pub observed_at_ms: i64,
+}
+
 impl BrokerQuote {
     pub fn spread_bps(&self) -> Result<Decimal, ContractError> {
         if self.bid <= Decimal::ZERO || self.ask < self.bid {
@@ -1389,6 +1404,17 @@ pub trait BrokerAdapter: Send + Sync {
     async fn instrument_spec(&self, owner_uid: &str, account_id: &str, instrument_id: &str) -> Result<InstrumentSpec, ContractError>;
     /// Fresh provider quote for the authenticated user's connected account.
     async fn latest_quote(&self, owner_uid: &str, account_id: &str, instrument_id: &str) -> Result<BrokerQuote, ContractError>;
+    /// Authenticated FX quote for the exact requested currency pair. The
+    /// default is fail-closed: adapters must explicitly implement a documented
+    /// provider endpoint before their data can be used for fee conversion.
+    async fn authenticated_fx_quote(
+        &self, _owner_uid: &str, _account_id: &str,
+        _base_currency: &str, _quote_currency: &str,
+    ) -> Result<BrokerFxQuote, ContractError> {
+        Err(ContractError::Unsupported(
+            "authenticated exact-pair FX quotes are not implemented by this adapter".into()
+        ))
+    }
     /// Refresh provider-native batched quote snapshots when a venue exposes a
     /// REST batch market-data endpoint instead of a streaming subscription.
     async fn refresh_quote_batch(
