@@ -674,6 +674,7 @@ pub async fn persist_position_close_settlement(
     fill_collection: &mongodb::Collection<mongodb::bson::Document>,
     settlement_collection: &mongodb::Collection<mongodb::bson::Document>,
     fee_evidence_collection: &mongodb::Collection<mongodb::bson::Document>,
+    fee_conversion_evidence_collection: &mongodb::Collection<mongodb::bson::Document>,
     identity: &PositionCloseIdentity,
     idempotency_key: &str,
     settlement: &PositionCloseSettlement,
@@ -724,7 +725,7 @@ pub async fn persist_position_close_settlement(
             if !currency.eq_ignore_ascii_case(&settlement.account_currency) {
                 let rate = fill.fee_conversion_rate.ok_or(AccountingError::InvalidFee)?;
                 let conversion_time = fill.fee_conversion_observed_at_ms.ok_or(AccountingError::InvalidFee)?;
-                persist_execution_fee_conversion_evidence(&fee_evidence_collection, &ExecutionFeeConversionEvidence {
+                persist_execution_fee_conversion_evidence(&fee_conversion_evidence_collection, &ExecutionFeeConversionEvidence {
                     owner_uid: identity.owner_uid.clone(), broker_id: settlement.broker_id.clone(),
                     account_id: settlement.account_id.clone(), instrument_id: settlement.instrument_id.clone(),
                     provider_position_id: settlement.position_id.clone(), execution_id: fill.execution_id.clone(),
@@ -888,6 +889,7 @@ mod tests {
         let fills = database.collection::<mongodb::bson::Document>("broker_execution_ledger");
         let settlements = database.collection::<mongodb::bson::Document>("broker_position_settlements");
         let fee_evidence = database.collection::<mongodb::bson::Document>("broker_execution_fee_evidence");
+        let fee_conversions = database.collection::<mongodb::bson::Document>("broker_execution_fee_conversion_evidence");
 
         let identity_a = close_identity();
         let mut partial_a = close_settlement();
@@ -903,7 +905,7 @@ mod tests {
         partial_a.fills[0].fee_account = d("0.05");
         partial_a.fills[0].net_realized_pnl_account = d("0.95");
         partial_a.fills[0].resulting_position_quantity = d("0.5");
-        persist_position_close_settlement(&fills, &settlements, &fee_evidence, &identity_a, "close-key-account-a", &partial_a)
+        persist_position_close_settlement(&fills, &settlements, &fee_evidence, &fee_conversions, &identity_a, "close-key-account-a", &partial_a)
             .await.unwrap();
 
         let mut settlement_a = partial_a.clone();
@@ -917,13 +919,13 @@ mod tests {
         late_fill.resulting_position_quantity = Decimal::ZERO;
         settlement_a.fills.push(late_fill);
         // Advance a previously settled partial close without rewriting its first fill.
-        persist_position_close_settlement(&fills, &settlements, &fee_evidence, &identity_a, "close-key-account-a", &settlement_a)
+        persist_position_close_settlement(&fills, &settlements, &fee_evidence, &fee_conversions, &identity_a, "close-key-account-a", &settlement_a)
             .await.unwrap();
         // Simulate a crash after immutable fill rows are durable but before the
         // summary write: replay must reconstruct the summary from the same rows.
         settlements.delete_one(doc! {"owner_uid":"owner-1","idempotency_key":"close-key-account-a"}, None)
             .await.unwrap();
-        persist_position_close_settlement(&fills, &settlements, &fee_evidence, &identity_a, "close-key-account-a", &settlement_a)
+        persist_position_close_settlement(&fills, &settlements, &fee_evidence, &fee_conversions, &identity_a, "close-key-account-a", &settlement_a)
             .await.unwrap();
 
         let mut identity_b = identity_a.clone();
@@ -937,14 +939,14 @@ mod tests {
         for fill in &mut settlement_b.fills {
             fill.account_id = "account-b".into();
         }
-        persist_position_close_settlement(&fills, &settlements, &fee_evidence, &identity_b, "close-key-account-b", &settlement_b)
+        persist_position_close_settlement(&fills, &settlements, &fee_evidence, &fee_conversions, &identity_b, "close-key-account-b", &settlement_b)
             .await.unwrap();
 
         assert_eq!(fills.count_documents(doc! {"owner_uid":"owner-1","broker_id":"exness","account_id":"account-a"}, None).await.unwrap(), 2);
         assert_eq!(fills.count_documents(doc! {"owner_uid":"owner-1","broker_id":"exness","account_id":"account-b"}, None).await.unwrap(), 2);
         assert_eq!(settlements.count_documents(doc! {"owner_uid":"owner-1","account_id":"account-a"}, None).await.unwrap(), 1);
         assert_eq!(settlements.count_documents(doc! {"owner_uid":"owner-1","account_id":"account-b"}, None).await.unwrap(), 1);
-        assert!(persist_position_close_settlement(&fills, &settlements, &fee_evidence, &identity_b, "close-key-account-a", &settlement_b)
+        assert!(persist_position_close_settlement(&fills, &settlements, &fee_evidence, &fee_conversions, &identity_b, "close-key-account-a", &settlement_b)
             .await.is_err());
         let _ = client.database(&database_name).drop(None).await;
     }
