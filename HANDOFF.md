@@ -2096,3 +2096,6 @@ Implement a restart-discoverable consumer for `adaptive_live_position_outcomes` 
 - `2d3e61fa9c005576efd7437933c2ec3c83d04468` connects the React Native Poke screen's start/resume/stop controls to the authenticated Scanner lifecycle. A failed Scanner start/resume rolls back the corresponding Poke start/resume; stopping Poke stops Scanner only after the Poke stop succeeds.
 - `e238c8ffa0d8ac206adcdeae23561c6b61ff2611` applies the same lifecycle contract to the legacy React Native Dashboard Poke controls, so neither mobile surface can start a Poke session while silently omitting Scanner startup.
 - These are source-level changes only. No frontend typecheck, React Native bundle, Android build, Rust tests, MongoDB integration test, or CI run was performed.
+
+- `7c5d42e8838d4ad2bd2ba37abdcd7c37b30cbe3b` makes web AppHeader Poke resume re-establish Scanner before reporting success; if Scanner cannot resume, it pauses the Poke session again and refreshes both authorities.
+- `cfa0a7905c17558eee37de64cb6af121191a76d8` makes the card Poke timing-draft worker identity an owned value before attaching it to the exact virtual worker checkpoint.
