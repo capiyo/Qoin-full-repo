@@ -22,5 +22,4 @@ pub(crate) struct BinanceCoinMStatePacedBacktestRequest {
     pub max_participation_rate: Option<f64>,
     pub market_impact_bps: Option<f64>,
     pub account_id: Option<String>,
-    pub account_cost_overrides: Option<crate::providers::cost_schedule::ProviderCostOverrides>,
 }
