@@ -339,6 +339,34 @@ mod tests {
     }
 
     #[test]
+    fn schedule_bson_round_trip_preserves_published_provenance_and_account_identity() {
+        let mut schedule = crate::providers::binance_usdm::cost_schedule::default_schedule("BTCUSDT", Some("acct-1"));
+        schedule.apply_published_funding_observations(
+            &[0.0001, -0.0001],
+            "https://fapi.binance.com/fapi/v1/fundingRate",
+        ).unwrap();
+        let document = mongodb::bson::to_document(&schedule).unwrap();
+        let restored: ProviderCostSchedule = mongodb::bson::from_document(document).unwrap();
+        assert_eq!(restored, schedule);
+        assert_eq!(restored.account_id.as_deref(), Some("acct-1"));
+        assert_eq!(restored.funding.source, Some(CostSource::Published));
+    }
+
+    #[test]
+    fn account_override_bson_round_trip_preserves_signed_funding_and_null_inheritance() {
+        let overrides = ProviderCostOverrides {
+            commission_bps: Some(2.5),
+            funding_bps_per_interval: Some(-1.25),
+            ..Default::default()
+        };
+        let document = mongodb::bson::to_document(&overrides).unwrap();
+        let restored: ProviderCostOverrides = mongodb::bson::from_document(document).unwrap();
+        assert_eq!(restored, overrides);
+        assert_eq!(restored.spread_bps, None);
+        assert_eq!(restored.funding_bps_per_interval, Some(-1.25));
+    }
+
+    #[test]
     fn published_funding_series_is_provenanced_and_summarized() {
         let mut schedule = ProviderCostSchedule::conservative_assumed("binance_usdm", "BTCUSDT", None, true);
         schedule.apply_published_funding_observations(
