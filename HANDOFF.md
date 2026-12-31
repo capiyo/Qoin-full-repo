@@ -1667,3 +1667,17 @@ Latest branch head after this HANDOFF update is the commit returned by the HANDO
 2. Connect a real account-scoped FX resolver to delayed-fee recovery; persist conversion evidence after fee evidence and monotonically advance the existing settlement summary.
 3. Ensure restart recovery reconstructs pending fee/FX status from immutable journals and does not require a new close request to trigger retry. Existing owner-authenticated operation retrieval retries native execution history; a dedicated durable recovery worker remains unconnected.
 4. Complete late-fill, association remaining-quantity lifecycle, close idempotency/fencing and timing-exit recovery.
+
+
+## Adaptive Mechanics prior-bar relationship application — 2026-12-30 — UNTESTED
+
+- Commit: `d1e26ea94da440d39c7cc38ba277b347c102cfaf` — `Enforce previous-completed-bar hierarchy relationship inputs`.
+- `backend/rust-axum/src/adaptive_vector_hierarchy.rs` now persists a compact `previous_layer_values` directional vector in the existing hierarchy learner checkpoint.
+- Feeder-to-feeder and mainstream-to-mainstream learned relationship application now reads source coordinates from the previous completed observation, while target coordinates come from the current observation. The source vector is advanced only after current targets and the current market aggregate are calculated, preventing same-pass order-dependent propagation.
+- Missing prior source coordinates remain absent and contribute no influence. The prior vector is schema-validated during checkpoint restoration and retained selectively during schema migration.
+- This is a causal-ordering correction for the currently implemented feeder and mainstream relationship categories. It does **not** complete the remaining cross-layer relationship categories or provider/consumer integration.
+- No build, compiler, formatter, test, script or CI was run. The change is **UNTESTED**. No deployment or real broker order was performed.
+
+### Exact next implementation action
+
+Extend the existing persisted relationship state so source-backed feeder, mainstream and market-aggregate nodes can form validated cross-layer relationships, while preserving legacy checkpoint migration. Train candidates only from matured edge samples containing both endpoints, apply signed influence from the prior completed layer vector to the current target, normalize active incoming weights per target, and keep unsupported/missing endpoints unavailable. Then integrate and persist the resulting links through account/workflow-scoped live, paper and backtest hierarchy checkpoints. Do not run builds, tests, compilers, formatters, scripts or CI.
