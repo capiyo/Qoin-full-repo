@@ -5,6 +5,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text as NativeText, type Text
 import Svg, { Circle, Line, Polygon, Polyline, Rect, Text as SvgText } from "react-native-svg";
 import MobileMechanicsScreen from "../components/MobileMechanicsScreen";
 import PokeScreen from "../components/PokeScreen";
+import ReplayCostPanel from "../components/ReplayCostPanel";
 import { MarketCoveragePanel } from "../components/MarketCoveragePanel";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { subscribeQoinAuth, signOutQoinUser, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerAccountPurposeSelections, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinInstrumentPoke, startQoinInstrumentPoke, pauseQoinInstrumentPoke, resumeQoinInstrumentPoke, stopQoinInstrumentPoke, type QoinInstrumentPokeSnapshot, getQoinScannerState, getQoinValidatedOpportunities, getQoinMarketDataCoverage, getQoinMarketProviderHealth, type QoinMarketDataCoverage, type QoinMarketProviderHealth, type QoinScannerSnapshot, startQoinScanner, stopQoinScanner, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
@@ -303,7 +304,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
   const [profileOpen, setProfileOpen] = useState(false);
   const [qoinUser, setQoinUser] = useState<QoinUser | null>(null);
 
-  const handleAutonomousBacktest=()=>Alert.alert("Backtest","Autonomous backtesting is unavailable in this mobile build.");
+  const [replayCostsOpen, setReplayCostsOpen] = useState(false);
+  const handleAutonomousBacktest=()=>setReplayCostsOpen(value=>!value);
   const [commentsTarget, setCommentsTarget] = useState<Instrument | null>(null);
   const [algorithmBySymbol, setAlgorithmBySymbol] = useState<Record<string, 0 | 1>>({});
   const [selectedAlgorithmBySymbol, setSelectedAlgorithmBySymbol] = useState<Record<string,string>>({});
@@ -843,7 +845,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
         </View>
         <View style={styles.mobileQuickActions}>
           <Pressable accessibilityRole="button" onPress={() => setBrokerListOpen(true)} style={styles.mobileQuickAction}><Text style={styles.mobileQuickActionText}>Brokers</Text></Pressable>
-          <Pressable accessibilityRole="button" onPress={() => void handleAutonomousBacktest()} style={styles.mobileQuickAction}><Text style={styles.mobileQuickActionText}>backtest</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: replayCostsOpen }} onPress={() => handleAutonomousBacktest()} style={styles.mobileQuickAction}><Text style={styles.mobileQuickActionText}>replay costs</Text></Pressable>
           <Pressable accessibilityRole="button" onPress={() => { const item=selected || filteredData[0]; if(item){setSelected(item);setViewModeBySymbol(current=>({...current,[item.symbol]:"live"}));} else Alert.alert("Live","Choose an instrument from the market list first."); }} style={styles.mobileQuickAction}><Text style={styles.mobileQuickActionText}>Live</Text></Pressable>
           <Pressable accessibilityRole="button" accessibilityState={{disabled:scannerBusy||scannerStopping}} disabled={scannerBusy||scannerStopping} onLongPress={() => setScannerDetailsOpen(true)} delayLongPress={500} onPress={() => void toggleMarketScanner()} style={[styles.mobileQuickAction,(marketScanning||scannerStarting||scannerRecovering)&&styles.mobileQuickActionActive]}>
             <Text style={[styles.mobileQuickActionText,(marketScanning||scannerStarting||scannerRecovering)&&styles.mobileQuickActionTextActive]}>{scannerSyncStatus==="offline"?"Scanner offline":scannerRecovering?"Recovering":scannerStarting?"Starting":scannerStopping?"Stopping":marketScanning?"Scanner on":"Scanner"}</Text>
@@ -851,6 +853,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
         </View>
       </View>
       <ScrollView style={{ flex: 1, minHeight: 0, display: selected ? "none" : "flex" }} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" onScroll={handleWorkspaceScroll} scrollEventThrottle={16}>
+        <ReplayCostPanel visible={replayCostsOpen && mode === "Archive"} authenticated={Boolean(qoinUser)} />
         {mode !== "Archive" && registryError ? <Text accessibilityRole="alert" style={styles.disclaimer}>Instrument registry unavailable: {registryError}. No sample instruments are being substituted.</Text> : null}
          {filteredData.length ? <View style={styles.instrumentList}>
           {filteredData.map((item) => {
