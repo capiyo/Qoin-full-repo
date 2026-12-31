@@ -1210,15 +1210,18 @@ mod tests {
     }
 
     #[test]
-    fn close_settlement_does_not_infer_zero_fee_from_missing_provider_fields() {
+    fn close_settlement_preserves_fill_and_marks_missing_fee_pending() {
         let reports = vec![close_report("deal-missing-fee", "0.5", "12", None, None, "0.5")];
-        assert_eq!(
-            settle_position_close(
-                &close_position(crate::broker_contract::OrderSide::Buy), "USD", &reports,
-                &std::collections::HashMap::new(), 1_150, "USD", Decimal::ONE, Decimal::ONE, 1_200,
-            ),
-            Err(AccountingError::InvalidFee),
-        );
+        let settlement = settle_position_close(
+            &close_position(crate::broker_contract::OrderSide::Buy), "USD", &reports,
+            &std::collections::HashMap::new(), 1_150, "USD", Decimal::ONE, Decimal::ONE, 1_200,
+        ).unwrap();
+        assert_eq!(settlement.filled_quantity, d("0.5"));
+        assert_eq!(settlement.remaining_quantity, d("0.5"));
+        assert_eq!(settlement.fees_paid, Decimal::ZERO);
+        assert!(settlement.fee_reconciliation_pending);
+        assert_eq!(settlement.fills[0].fee_amount, None);
+        assert_eq!(settlement.fills[0].fee_currency, None);
     }
 
     #[test]
