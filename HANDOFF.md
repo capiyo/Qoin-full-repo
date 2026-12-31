@@ -2061,3 +2061,12 @@ Implement a restart-discoverable consumer for `adaptive_live_position_outcomes` 
 - Never-executed edges retain the existing forward-market research maturity path. This does not yet implement the live outcome consumer or transfer finalized settlement outcomes into both learners. A crash-safe dual-learner consumer, exact decision/vector validation, and shared outcome identity/acknowledgement remain outstanding.
 - `d71355d544143d0fd6346c9d4b968d275522facd` removes a MongoDB null-literal predicate from the association query; malformed association rows are rejected during result validation.
 - No tests, builds, compilers, formatters, scripts or CI were run. This source change is **UNTESTED**. No deployment or real broker order was performed.
+
+
+## Exact live-edge research-label fence — 2026-12-31 — PARTIAL / UNTESTED
+
+- `cc729c4c32778d7d6682591497efb031ec188cf3` strengthens the executed-edge guard: an association now suppresses forward-price maturity only after its opening `account_mechanics_decision_id` resolves to the exact owner/broker/account/instrument/venue decision record, with matching schema fingerprint, edge ID, edge generation and decision event timestamp. Missing or conflicting association/decision evidence returns a conflict or service-unavailable response rather than silently training from market prices.
+- `4ad3deb321e5eb0a336fd09747c202d605a8f710` supports repeated pending observations of the same edge by retaining all candidate decision timestamps and handles BSON int32/int64 edge generations.
+- The earlier `6e975dfa3de351161ad3caf72a74068c90c3dcf0` change retains executed samples in the directional pending queue and excludes executed-edge forward evidence from hierarchy maturity. Never-executed edges continue through the existing research label path.
+- This closes the premature-forward-label guard only. The durable finalized-position outbox still needs its restart-safe consumer, account-currency return normalization grounded in opening risk/notional, directional learner update, hierarchy learner update, dual-write replay identity and fenced acknowledgement. Do not claim live outcome learning is complete.
+- No tests/builds/compilers/formatters/scripts/CI were run. Changes remain **UNTESTED**; no deployment or real broker order was performed.
