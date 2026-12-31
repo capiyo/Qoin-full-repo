@@ -466,7 +466,7 @@ impl HierarchicalVectorLearner {
         }
         source_nodes.push(("market:aggregate".to_owned(),
             "derived:quality_weighted_market_aggregate".to_owned(),
-            "signed-market-coordinate-v1".to_owned()));
+            format!("signed-market-coordinate-v1:{}", schema.fingerprint)));
 
         // The existing two relationship collections are partitioned by target
         // layer, but together cover the one canonical directed layer network.
@@ -495,7 +495,7 @@ impl HierarchicalVectorLearner {
             .collect::<Vec<_>>();
         target_nodes.push(("market:aggregate".to_owned(),
             "derived:quality_weighted_market_aggregate".to_owned(),
-            "signed-market-coordinate-v1".to_owned()));
+            format!("signed-market-coordinate-v1:{}", schema.fingerprint)));
         for (source_node, source_provenance, source_normalization) in &source_nodes {
             for (target_node, target_provenance, target_normalization) in &target_nodes {
                 if source_node == target_node { continue; }
@@ -575,9 +575,9 @@ impl HierarchicalVectorLearner {
         }
         let mut normalized = Vec::new();
         let mut mainstreams = Vec::new();
-        // Preserve raw normalized feeder coordinates first. All active incoming
-        // interactions are then evaluated from this immutable same-bar vector,
-        // preventing order-dependent propagation or circular same-bar feedback.
+        // Preserve raw normalized feeder coordinates first. Each current target
+        // is evaluated against the persisted previous-completed-bar source vector;
+        // no newly calculated target can become a same-pass source.
         let mut base_feeder_values = BTreeMap::<String, (f64, f64, f64, FeederStatus, String, i64, i64)>::new();
         for mainstream in &schema.mainstreams {
             for feeder in &mainstream.feeders {
@@ -687,8 +687,8 @@ impl HierarchicalVectorLearner {
                 direct_source: None, event_time_ms: aggregate_event_time_ms,
                 available_at_ms: aggregate_available_at_ms });
         }
-        // Apply validated mainstream links from the immutable base vector. This
-        // includes direct-only variables and avoids order-dependent propagation.
+        // Apply validated mainstream links using current base targets and only
+        // prior-completed-bar source coordinates. Direct-only targets remain eligible.
         let base_mainstream_values = mainstreams.iter().filter_map(|mainstream|
             mainstream.base_directional_value.map(|value| (mainstream.key.clone(), value)))
             .collect::<BTreeMap<_, _>>();
@@ -846,8 +846,8 @@ impl HierarchicalVectorLearner {
     }
 
     /// Project a validated checkpoint onto a newly discovered hierarchy schema.
-    /// Shared feeder/mainstream pairs and pending edge labels survive; removed
-    /// coordinates are discarded and new coordinates begin from declared priors.
+    /// Compatible relationships and pending labels survive; incompatible or
+    /// removed relationship evidence is retained as zero-weight deactivated history.
     pub fn migrate_to_schema(&self, old_schema: &HierarchicalVectorSchema,
         schema: &HierarchicalVectorSchema) -> Result<Self, String> {
         old_schema.validate()?;
@@ -1027,7 +1027,8 @@ impl HierarchicalVectorLearner {
         Ok(())
     }
 
-    /// Train the feeder influence weights from the matching matured edge label only.
+    /// Train feeder influence and all eligible cross-layer links from the matching
+    /// matured edge label and the exact feature snapshot captured for that decision.
     pub fn mature_edge_outcome(&mut self, schema: &HierarchicalVectorSchema, edge_id: &str,
         decision_ts_ms: i64, available_at_ms: i64, signed_outcome: f64) -> Result<bool, String> {
         if available_at_ms <= decision_ts_ms || !signed_outcome.is_finite()
@@ -1047,9 +1048,9 @@ impl HierarchicalVectorLearner {
         Ok(true)
     }
 
-    /// Train directed within-mainstream links only when the corresponding
-    /// edge outcome matures. A deterministic edge-key/time partition keeps held-out
-    /// samples out of coefficient fitting. Active links are applied on later bars.
+    /// Train directed feeder-target links across all supported source layers only
+    /// when the corresponding edge outcome matures. A deterministic edge-key/time
+    /// partition keeps held-out samples out of fitting; active links apply on later bars.
     fn learn_feeder_relationships(&mut self, schema: &HierarchicalVectorSchema,
         feeder_values: &BTreeMap<String, f64>, mainstream_values: &BTreeMap<String, f64>,
         market_value: Option<f64>, edge_id: &str, decision_ts_ms: i64, signed_outcome: f64) -> Result<(), String> {
