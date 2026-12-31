@@ -543,8 +543,15 @@ pub(crate) async fn mature_finalized_live_position(
         "schema_version": 4_i32,
     }, None).await.map_err(|error| format!("account learning checkpoint lookup failed: {error}"))?
         .ok_or_else(|| "account-local learning checkpoint is missing".to_owned())?;
+    let decision_marker = format!("{}|{}|{}", outcome.opening_account_mechanics_decision_id,
+        outcome.opening_edge_id, decision.get_i64("event_time_ms")
+            .or_else(|_| decision.get_i32("event_time_ms").map(i64::from)
+                .map_err(|_| mongodb::bson::document::ValueAccessError::NotPresent))
+            .unwrap_or_default());
     if session.get_array("applied_live_position_outcome_ids").ok()
-        .is_some_and(|ids| ids.iter().any(|value| value.as_str() == Some(outcome_id.as_str()))) {
+        .is_some_and(|ids| ids.iter().any(|value| value.as_str() == Some(outcome_id.as_str())))
+        || session.get_array("applied_live_position_decision_ids").ok()
+            .is_some_and(|ids| ids.iter().any(|value| value.as_str() == Some(decision_marker.as_str()))) {
         return Ok(false);
     }
     let revision = session.get_i64("checkpoint_revision")
@@ -614,7 +621,10 @@ pub(crate) async fn mature_finalized_live_position(
             "checkpoint_revision": revision.saturating_add(1),
             "updated_at_ms": chrono::Utc::now().timestamp_millis(),
         },
-        "$addToSet": { "applied_live_position_outcome_ids": &outcome_id },
+        "$addToSet": {
+            "applied_live_position_outcome_ids": &outcome_id,
+            "applied_live_position_decision_ids": &decision_marker,
+        },
     }, None).await.map_err(|error| format!("atomic account learner checkpoint update failed: {error}"))?;
     if result.matched_count != 1 {
         return Err("account learner checkpoint changed concurrently; retry finalized Live outcome".into());
