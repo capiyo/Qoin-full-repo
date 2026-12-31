@@ -2093,7 +2093,7 @@ Implement a restart-discoverable consumer for `adaptive_live_position_outcomes` 
 - Remaining acceptance: run exact-head Rust/frontend/Axum-Drogon-MongoDB and Android workflows when authorized; verify provider event recovery and multi-replica lease fencing; verify card and AppHeader Poke decision → simulated order → persisted fill/fee/P&L → matured directional and hierarchy outcome → next decision/visible weight update after restart. Do not claim Poke fully verified until those exact-head checks pass.
 
 
-- `2d3e61fa9c005576efd7437933c2ec3c83d04468` connects the React Native Poke screen's start/resume/stop controls to the authenticated Scanner lifecycle. A failed Scanner start/resume rolls back the corresponding Poke start/resume; stopping Poke stops Scanner only after the Poke stop succeeds.
+- `2d3e61fa9c005576efd7437933c2ec3c83d04468` connects the React Native Poke screen's start/resume/stop controls to the authenticated Scanner lifecycle. A failed Scanner start/resume rolls back the corresponding Poke start/resume; stopping Poke leaves Scanner running because Scanner is independently controlled.
 - `e238c8ffa0d8ac206adcdeae23561c6b61ff2611` applies the same lifecycle contract to the legacy React Native Dashboard Poke controls, so neither mobile surface can start a Poke session while silently omitting Scanner startup.
 - These are source-level changes only. No frontend typecheck, React Native bundle, Android build, Rust tests, MongoDB integration test, or CI run was performed.
 
@@ -2101,3 +2101,5 @@ Implement a restart-discoverable consumer for `adaptive_live_position_outcomes` 
 - `cfa0a7905c17558eee37de64cb6af121191a76d8` makes the card Poke timing-draft worker identity an owned value before attaching it to the exact virtual worker checkpoint.
 
 - `ff541cd04e4dd946ee73322f3fd5f9a7ee73016f` keeps the web AppHeader Poke popover synchronized with Scanner status, instrument coverage, active opportunities and lease-expiry state on the same five-second refresh cadence as Poke status.
+
+- `db5a202056a846585aec8c67e8ee507616f929da`, `1d468e115b9cf987a165bd08fc44097977a46717`, `5f69b210744063a89ed7dc65bc2f90bd11944619` and `42607ab5ebba038b2afba4c2ca05c8eb9a2d1375` preserve Scanner as an independently controlled service when Poke stops. Web/mobile Poke start and resume ensure Scanner is running; stopping Poke only stops its own paper lifecycle.
