@@ -2131,3 +2131,15 @@ Implement a restart-discoverable consumer for `adaptive_live_position_outcomes` 
 
 - `7cdc405e7f72fce2e39baccbd86e2c0af82f914d` requires the retry's normalized realized result to match the learner's persisted outcome marker before clearing a missing-sample pending record; conflicting economics remain pending.
 - `cfd307d0fa7b6d4943a9a0cc2520970ac4a1c41c` adds a regression case proving a conflicting stale paper outcome is retained and does not retrain the learner.
+
+
+## Provider-neutral historical replay cost schedules — 2026-12-31 — PARTIAL / UNTESTED
+
+- Added the shared providers::cost_schedule model with normalized units, Published/Assumed provenance, availability states, source references, override-level metadata, validation, deterministic run-over-account-over-provider resolution, and finite/non-negative input checks.
+- Added provider-owned default schedule modules for the five currently registered historical replay handlers: Alpaca, Exness, Binance USD-M, Binance Spot and Binance COIN-M. These conservative baseline values are explicitly Assumed; no account-tier fee values are represented as provider-published facts.
+- Added cost_overrides to all five historical replay request contracts. Legacy fee_bps and slippage_bps inputs are folded into the per-run override precedence.
+- Integrated the resolved commission, spread, slippage and leverage/margin assumptions into the existing Decimal replay execution path where the current execution model supports them. Exness spread uses the median observed bid/ask quote spread when present, falling back to the conservative assumed schedule when no quote spread is available.
+- Persisted the resolved schedule snapshot in each historical run's existing config.provider_cost_schedule record and exposed it from the existing owner-scoped replay summary response.
+- Added unit coverage for all five provider modules, assumed provenance, run/account/default precedence, invalid/non-finite overrides and non-applicable funding on cash/spot models.
+- This is not complete Step 3 acceptance. Account-level overrides are supported by the resolver but are not yet loaded from a durable account settings record or wired into provider handlers. The frontend web and React Native replay surfaces have not yet been updated to render source labels, source references, override levels and unavailable/inapplicable fields. Funding schedule fallback and exact provider-specific funding persistence still require integration; derivative execution continues to consume provider timestamped funding events where supplied. Published provider/account-tier rates have not been verified, so defaults remain Assumed.
+- No Rust formatting, compilation, unit/integration tests, MongoDB tests, frontend type checks, React Native checks, Android build, or CI run was performed. These commits remain UNTESTED. No deployment or real broker order was performed.
