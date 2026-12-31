@@ -2121,7 +2121,54 @@ pub(crate) async fn get_position_operation(
                                                                         // not provenance for an arbitrary provider commission currency.
                                                                         // Until an exact fee-currency resolver supplies source-backed FX,
                                                                         // all foreign-currency commissions remain durably fee-pending.
-                                                                        let fee_conversion_rates = std::collections::HashMap::new();
+                                                                        let mut fee_conversion_rates: std::collections::HashMap<
+                                                                            String, (Decimal, String, i64)
+                                                                        > = std::collections::HashMap::new();
+                                                                        for report in &reports {
+                                                                            let (Some(_fee_amount), Some(fee_currency)) =
+                                                                                (report.fee_amount, report.fee_currency.as_deref())
+                                                                            else { continue };
+                                                                            let fee_currency = fee_currency.trim().to_ascii_uppercase();
+                                                                            if fee_currency.is_empty()
+                                                                                || fee_currency.eq_ignore_ascii_case(&account_currency)
+                                                                                || fee_conversion_rates.contains_key(&fee_currency)
+                                                                            {
+                                                                                continue;
+                                                                            }
+                                                                            match adapter.authenticated_fx_quote(
+                                                                                &owner_uid, &account_id, &fee_currency, &account_currency,
+                                                                            ).await {
+                                                                                Ok(quote) => {
+                                                                                    match crate::execution_accounting::resolve_broker_fee_fx_quote(
+                                                                                        &owner_uid, &broker_id, &account_id,
+                                                                                        &fee_currency, &account_currency,
+                                                                                        Some(&quote), to_ms,
+                                                                                    ) {
+                                                                                        Ok((rate, source_id, observed_at_ms)) => {
+                                                                                            fee_conversion_rates.insert(
+                                                                                                fee_currency, (rate, source_id, observed_at_ms),
+                                                                                            );
+                                                                                        }
+                                                                                        Err(error) => {
+                                                                                            tracing::warn!(
+                                                                                                error=?error, owner_uid=%owner_uid,
+                                                                                                broker_id=%broker_id, account_id=%account_id,
+                                                                                                fee_currency=%fee_currency,
+                                                                                                "authenticated fee FX quote failed strict accounting validation; fee remains pending"
+                                                                                            );
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                                Err(error) => {
+                                                                                    tracing::warn!(
+                                                                                        error=?error, owner_uid=%owner_uid,
+                                                                                        broker_id=%broker_id, account_id=%account_id,
+                                                                                        fee_currency=%fee_currency,
+                                                                                        "broker does not provide an authenticated exact-pair fee FX quote; fee remains pending"
+                                                                                    );
+                                                                                }
+                                                                            }
+                                                                        }
                                                                         match crate::execution_accounting::settle_position_close(
                                                                             &pre_close_position,&account_currency,&reports,
                                                                             &fee_conversion_rates,instrument_spec.conversion_rate_observed_at_ms,
