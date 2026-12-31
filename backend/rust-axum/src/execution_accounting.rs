@@ -626,7 +626,7 @@ pub async fn persist_position_close_settlement(
             let existing_settlement: PositionCloseSettlement =
                 mongodb::bson::from_document(existing_document.clone())
                     .map_err(|_| AccountingError::DuplicateExecution)?;
-            if existing_settlement == *settlement {
+            if &existing_settlement == settlement {
                 return Ok(());
             }
             if !position_close_settlement_is_monotonic_extension(&existing_settlement, settlement) {
