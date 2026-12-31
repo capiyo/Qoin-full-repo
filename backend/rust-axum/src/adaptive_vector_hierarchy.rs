@@ -1503,7 +1503,12 @@ mod tests {
                 ("ewma".to_owned(), a),
                 ("atr".to_owned(), b),
             ]);
-            learner.queue_edge_outcome(&format!("causal-{index}"), decision, values).unwrap();
+            let source_values = BTreeMap::from([
+                ("feeder:ewma".to_owned(), 2.0 * a - 1.0),
+                ("feeder:atr".to_owned(), 2.0 * b - 1.0),
+            ]);
+            learner.queue_edge_outcome_with_source_snapshot(&format!("causal-{index}"), decision,
+                values, BTreeMap::new(), None, source_values).unwrap();
             assert!(learner.mature_edge_outcome(&s, &format!("causal-{index}"), decision,
                 decision + 1, outcome).unwrap());
         }
@@ -1611,8 +1616,13 @@ mod tests {
         let mainstream_values = BTreeMap::from([
             ("volatility".to_owned(), 0.4), ("liquidity".to_owned(), -0.2),
         ]);
-        learner.queue_edge_outcome_with_market("cross-layer-edge", 100,
-            feeder_values, mainstream_values, Some(0.1)).unwrap();
+        let source_values = BTreeMap::from([
+            ("feeder:ewma".to_owned(), 0.8), ("feeder:atr".to_owned(), 0.4),
+            ("feeder:depth".to_owned(), 0.2), ("mainstream:volatility".to_owned(), 0.3),
+            ("mainstream:liquidity".to_owned(), -0.1), ("market:aggregate".to_owned(), 0.05),
+        ]);
+        learner.queue_edge_outcome_with_source_snapshot("cross-layer-edge", 100,
+            feeder_values, mainstream_values, Some(0.1), source_values).unwrap();
         assert!(learner.mature_edge_outcome(&s, "cross-layer-edge", 100, 200, 0.8).unwrap());
         assert_eq!(learner.feeder_relationships["ewma->depth"].training.count, 1);
         assert_eq!(learner.feeder_relationships["mainstream:liquidity->feeder:ewma"].training.count, 1);
@@ -1928,8 +1938,13 @@ mod tests {
                 ("liquidity".to_owned(), 0.0),
                 ("macro_regime".to_owned(), right),
             ]);
-            learner.queue_edge_outcome_with_mainstreams(
-                &edge_id, 10_000 + index, BTreeMap::new(), values,
+            let source_values = BTreeMap::from([
+                ("mainstream:volatility".to_owned(), left),
+                ("mainstream:liquidity".to_owned(), 0.0),
+                ("mainstream:macro_regime".to_owned(), right),
+            ]);
+            learner.queue_edge_outcome_with_source_snapshot(
+                &edge_id, 10_000 + index, BTreeMap::new(), values, None, source_values,
             ).unwrap();
             assert!(learner.mature_edge_outcome(
                 &s, &edge_id, 10_000 + index, 10_001 + index, outcome,
