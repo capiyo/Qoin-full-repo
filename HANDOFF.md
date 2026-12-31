@@ -2099,3 +2099,5 @@ Implement a restart-discoverable consumer for `adaptive_live_position_outcomes` 
 
 - `7c5d42e8838d4ad2bd2ba37abdcd7c37b30cbe3b` makes web AppHeader Poke resume re-establish Scanner before reporting success; if Scanner cannot resume, it pauses the Poke session again and refreshes both authorities.
 - `cfa0a7905c17558eee37de64cb6af121191a76d8` makes the card Poke timing-draft worker identity an owned value before attaching it to the exact virtual worker checkpoint.
+
+- `ff541cd04e4dd946ee73322f3fd5f9a7ee73016f` keeps the web AppHeader Poke popover synchronized with Scanner status, instrument coverage, active opportunities and lease-expiry state on the same five-second refresh cadence as Poke status.
