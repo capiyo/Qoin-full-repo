@@ -68,6 +68,17 @@ pub struct FillJournal {
     pub cash_delta_account: Decimal,
     pub gross_realized_pnl_account: Decimal,
     pub fee_account: Decimal,
+    /// Original provider-reported fee; None means unresolved, never an explicit zero.
+    #[serde(default)]
+    pub fee_amount: Option<Decimal>,
+    #[serde(default)]
+    pub fee_currency: Option<String>,
+    /// Timestamp of the provider execution report carrying the original fee evidence.
+    #[serde(default)]
+    pub fee_evidence_observed_at_ms: Option<i64>,
+    /// Conversion used for the original calculation, retained for audit only.
+    #[serde(default)]
+    pub fee_conversion_rate: Option<Decimal>,
     pub net_realized_pnl_account: Decimal,
     pub resulting_position_quantity: Decimal,
     pub account_currency: String,
@@ -189,6 +200,10 @@ impl PositionBook {
             cash_delta_account: cash_delta,
             gross_realized_pnl_account: gross_realized,
             fee_account,
+            fee_amount: fill.fee.as_ref().map(|fee| fee.amount),
+            fee_currency: fill.fee.as_ref().map(|fee| fee.currency.to_ascii_uppercase()),
+            fee_evidence_observed_at_ms: fill.fee.as_ref().map(|_| fill.observed_at_ms),
+            fee_conversion_rate: fill.fee.as_ref().map(|fee| fee.to_account_rate),
             net_realized_pnl_account: net_realized,
             resulting_position_quantity: resulting_quantity,
             account_currency: self.account_currency.clone(),
@@ -444,6 +459,36 @@ pub fn settle_position_close(
 }
 
 
+/// Immutable provider-reported fee evidence tied to one exact close execution.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ExecutionFeeEvidence {
+    pub owner_uid: String,
+    pub broker_id: String,
+    pub account_id: String,
+    pub instrument_id: String,
+    pub provider_position_id: String,
+    pub execution_id: String,
+    pub amount: Decimal,
+    pub currency: String,
+    pub observed_at_ms: i64,
+}
+
+/// Immutable, explicit FX evidence for converting one execution fee.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ExecutionFeeConversionEvidence {
+    pub owner_uid: String,
+    pub broker_id: String,
+    pub account_id: String,
+    pub instrument_id: String,
+    pub provider_position_id: String,
+    pub execution_id: String,
+    pub fee_currency: String,
+    pub account_currency: String,
+    /// Account-currency units per one fee-currency unit.
+    pub rate: Decimal,
+    pub observed_at_ms: i64,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PositionCloseIdentity {
     pub owner_uid: String,
@@ -496,6 +541,99 @@ fn validate_position_close_identity(
             || identity.opening_worker_fencing_generation.is_some())
     { return Err(AccountingError::InvalidIdentity); }
     Ok(())
+}
+
+/// Append fee evidence without modifying the immutable fill row. Exact replays
+/// are idempotent; a different amount/currency/timestamp for the same execution
+/// is a conflict and must be investigated rather than overwritten.
+pub async fn persist_execution_fee_evidence(
+    collection: &mongodb::Collection<mongodb::bson::Document>,
+    evidence: &ExecutionFeeEvidence,
+) -> Result<(), AccountingError> {
+    use mongodb::bson::doc;
+    use mongodb::options::IndexOptions;
+    use mongodb::IndexModel;
+    if evidence.owner_uid.trim().is_empty() || evidence.broker_id.trim().is_empty()
+        || evidence.account_id.trim().is_empty() || evidence.instrument_id.trim().is_empty()
+        || evidence.provider_position_id.trim().is_empty() || evidence.execution_id.trim().is_empty()
+        || evidence.amount < Decimal::ZERO || evidence.currency.trim().is_empty()
+        || evidence.observed_at_ms <= 0
+    { return Err(AccountingError::InvalidFee); }
+    let index = IndexModel::builder()
+        .keys(doc! { "owner_uid": 1, "broker_id": 1, "account_id": 1, "provider_position_id": 1, "execution_id": 1 })
+        .options(IndexOptions::builder().unique(true).name(Some("uq_execution_fee_evidence_identity".to_string())).build())
+        .build();
+    collection.create_index(index, None).await
+        .map_err(|error| AccountingError::Persistence(error.to_string()))?;
+    let mut document = mongodb::bson::to_document(evidence)
+        .map_err(|error| AccountingError::Persistence(error.to_string()))?;
+    document.insert("_id", format!("{}|{}|{}|{}|{}", evidence.owner_uid, evidence.broker_id, evidence.account_id, evidence.provider_position_id, evidence.execution_id));
+    document.insert("record_type", "execution_fee_evidence");
+    match collection.insert_one(document.clone(), None).await {
+        Ok(_) => Ok(()),
+        Err(insert_error) => {
+            let existing = collection.find_one(doc! {
+                "owner_uid": &evidence.owner_uid, "broker_id": &evidence.broker_id,
+                "account_id": &evidence.account_id, "provider_position_id": &evidence.provider_position_id,
+                "execution_id": &evidence.execution_id,
+            }, None).await.map_err(|error| AccountingError::Persistence(error.to_string()))?;
+            match existing {
+                Some(mut existing) => {
+                    existing.remove("_id");
+                    document.remove("_id");
+                    if existing == document { Ok(()) } else { Err(AccountingError::InvalidFee) }
+                }
+                None => Err(AccountingError::Persistence(insert_error.to_string())),
+            }
+        }
+    }
+}
+
+/// Append explicit timestamped FX evidence. Same-currency conversion is exactly
+/// one; all other rates must be positive and provider/account scoped.
+pub async fn persist_execution_fee_conversion_evidence(
+    collection: &mongodb::Collection<mongodb::bson::Document>,
+    evidence: &ExecutionFeeConversionEvidence,
+) -> Result<(), AccountingError> {
+    use mongodb::bson::doc;
+    use mongodb::options::IndexOptions;
+    use mongodb::IndexModel;
+    if evidence.owner_uid.trim().is_empty() || evidence.broker_id.trim().is_empty()
+        || evidence.account_id.trim().is_empty() || evidence.instrument_id.trim().is_empty()
+        || evidence.provider_position_id.trim().is_empty() || evidence.execution_id.trim().is_empty()
+        || evidence.fee_currency.trim().is_empty() || evidence.account_currency.trim().is_empty()
+        || evidence.rate <= Decimal::ZERO || evidence.observed_at_ms <= 0
+        || (evidence.fee_currency.eq_ignore_ascii_case(&evidence.account_currency) && evidence.rate != Decimal::ONE)
+    { return Err(AccountingError::InvalidFee); }
+    let index = IndexModel::builder()
+        .keys(doc! { "owner_uid": 1, "broker_id": 1, "account_id": 1, "provider_position_id": 1, "execution_id": 1, "fee_currency": 1, "account_currency": 1 })
+        .options(IndexOptions::builder().unique(true).name(Some("uq_execution_fee_conversion_identity".to_string())).build())
+        .build();
+    collection.create_index(index, None).await
+        .map_err(|error| AccountingError::Persistence(error.to_string()))?;
+    let mut document = mongodb::bson::to_document(evidence)
+        .map_err(|error| AccountingError::Persistence(error.to_string()))?;
+    document.insert("_id", format!("{}|{}|{}|{}|{}|{}|{}", evidence.owner_uid, evidence.broker_id, evidence.account_id, evidence.provider_position_id, evidence.execution_id, evidence.fee_currency.to_ascii_uppercase(), evidence.account_currency.to_ascii_uppercase()));
+    document.insert("record_type", "execution_fee_conversion_evidence");
+    match collection.insert_one(document.clone(), None).await {
+        Ok(_) => Ok(()),
+        Err(insert_error) => {
+            let existing = collection.find_one(doc! {
+                "owner_uid": &evidence.owner_uid, "broker_id": &evidence.broker_id,
+                "account_id": &evidence.account_id, "provider_position_id": &evidence.provider_position_id,
+                "execution_id": &evidence.execution_id, "fee_currency": &evidence.fee_currency,
+                "account_currency": &evidence.account_currency,
+            }, None).await.map_err(|error| AccountingError::Persistence(error.to_string()))?;
+            match existing {
+                Some(mut existing) => {
+                    existing.remove("_id");
+                    document.remove("_id");
+                    if existing == document { Ok(()) } else { Err(AccountingError::InvalidFee) }
+                }
+                None => Err(AccountingError::Persistence(insert_error.to_string())),
+            }
+        }
+    }
 }
 
 /// A later provider reconciliation may reveal another execution after an
@@ -694,6 +832,9 @@ mod tests {
                 fill_price:d("1.1"), fill_notional_account:d("1.1"),
                 contract_multiplier:Decimal::ONE, cash_delta_account:d("1.0"),
                 gross_realized_pnl_account:d("2"), fee_account:d("0.1"),
+                fee_amount:Some(d("0.1")), fee_currency:Some("USD".into()),
+                fee_evidence_observed_at_ms:Some(1_700_000_000_000),
+                fee_conversion_rate:Some(Decimal::ONE),
                 net_realized_pnl_account:d("1.9"), resulting_position_quantity:Decimal::ZERO,
                 account_currency:"USD".into(), observed_at_ms:1_700_000_000_000,
             }]
