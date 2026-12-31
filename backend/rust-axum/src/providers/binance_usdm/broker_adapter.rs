@@ -535,6 +535,20 @@ impl BinanceUsdmBrokerAdapter {
         Ok(())
     }
 
+    // Binance USD-M order.status enum values from the native order response.
+    // PENDING_CANCEL is an execution type, not a terminal order status.
+    fn canonical_order_status(value: Option<&str>) -> &'static str {
+        match value {
+            Some("NEW") => "accepted",
+            Some("PARTIALLY_FILLED") => "partially_filled",
+            Some("FILLED") => "filled",
+            Some("CANCELED") => "cancelled",
+            Some("REJECTED") => "rejected",
+            Some("EXPIRED" | "EXPIRED_IN_MATCH") => "expired",
+            _ => "unknown",
+        }
+    }
+
     fn receipt(payload: &Value, account_id: &str) -> Result<BrokerOrderReceipt, ContractError> {
         let order_id = payload.get("orderId").and_then(Value::as_i64)
             .map(|value| value.to_string())
@@ -548,7 +562,7 @@ impl BinanceUsdmBrokerAdapter {
             account_id: account_id.into(),
             client_order_id: client_order_id.into(),
             broker_order_id: order_id,
-            status: payload.get("status").and_then(Value::as_str).unwrap_or("UNKNOWN").to_ascii_lowercase(),
+            status: Self::canonical_order_status(payload.get("status").and_then(Value::as_str)).into(),
             accepted_at_ms: payload.get("updateTime").and_then(Value::as_i64)
                 .or_else(|| payload.get("time").and_then(Value::as_i64))
                 .filter(|value| *value > 0)
@@ -1640,6 +1654,24 @@ mod tests {
         let cancelled = adapter.cancel_order("test-owner", "test-account", "123").await.unwrap();
         assert_eq!(cancelled.broker_order_id, "123");
         server.await.expect("mock server task");
+    }
+
+    #[test]
+    fn native_order_status_enum_is_normalized_without_guessing() {
+        for (native, expected) in [
+            ("NEW", "accepted"),
+            ("PARTIALLY_FILLED", "partially_filled"),
+            ("FILLED", "filled"),
+            ("CANCELED", "cancelled"),
+            ("REJECTED", "rejected"),
+            ("EXPIRED", "expired"),
+            ("EXPIRED_IN_MATCH", "expired"),
+        ] {
+            assert_eq!(BinanceUsdmBrokerAdapter::canonical_order_status(Some(native)), expected);
+        }
+        assert_eq!(BinanceUsdmBrokerAdapter::canonical_order_status(None), "unknown");
+        assert_eq!(BinanceUsdmBrokerAdapter::canonical_order_status(Some("PENDING_CANCEL")), "unknown");
+        assert_eq!(BinanceUsdmBrokerAdapter::canonical_order_status(Some("SOMETHING_NEW")), "unknown");
     }
 
     #[test]
