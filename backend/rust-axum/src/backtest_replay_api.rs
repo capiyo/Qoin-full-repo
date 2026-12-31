@@ -114,6 +114,7 @@ pub(crate) async fn summary(State(state):State<AppState>,headers:HeaderMap,Path(
  let value=match mongodb::bson::from_document::<serde_json::Value>(document){Ok(v)=>v,Err(_)=>return(StatusCode::UNPROCESSABLE_ENTITY,Json(serde_json::json!({"error":"stored backtest run is invalid"})))};
  (StatusCode::OK,Json(serde_json::json!({
   "run_id":value.get("run_id"),"model_version":value.get("model_version"),
+  "provider":value.pointer("/config/provider").or_else(||value.pointer("/config/broker_id")),
   "symbol":value.get("symbol"),"range_start_ms":value.get("range_start_ms"),
   "range_end_ms":value.get("range_end_ms"),"data_mode":value.get("data_mode"),
   "aggregate_metrics":value.get("aggregate_metrics"),
