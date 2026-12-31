@@ -1979,6 +1979,53 @@ mod tests {
     }
 
     #[test]
+    fn decision_time_mainstream_and_layer_vectors_survive_checkpoint_and_duplicate_queue() {
+        let schema = schema();
+        let mut learner = HierarchicalVectorLearner::new(&schema).unwrap();
+        let feeders = BTreeMap::from([
+            ("ewma".to_owned(), 0.72),
+            ("atr".to_owned(), 0.61),
+        ]);
+        let adjusted_mainstreams = BTreeMap::from([
+            ("volatility".to_owned(), 0.44),
+            ("liquidity".to_owned(), -0.31),
+        ]);
+        let source_layers = BTreeMap::from([
+            ("feeder:ewma".to_owned(), -0.22),
+            ("feeder:atr".to_owned(), 0.18),
+            ("mainstream:volatility".to_owned(), 0.44),
+            ("mainstream:liquidity".to_owned(), -0.31),
+        ]);
+        learner.queue_edge_outcome_with_source_snapshot(
+            "decision-vector", 20_000, feeders.clone(), adjusted_mainstreams.clone(),
+            Some(0.27), source_layers.clone(), Some(19_999),
+        ).unwrap();
+        let checkpoint = learner.checkpoint().unwrap();
+        let mut restored = HierarchicalVectorLearner::restore(&schema, &checkpoint).unwrap();
+        restored.queue_edge_outcome_with_source_snapshot(
+            "decision-vector", 20_000, feeders.clone(), adjusted_mainstreams.clone(),
+            Some(0.27), source_layers.clone(), Some(19_999),
+        ).unwrap();
+        assert_eq!(restored.pending_outcomes.len(), 1);
+        let pending = &restored.pending_outcomes[0];
+        assert_eq!(pending.feeder_values, feeders);
+        assert_eq!(pending.mainstream_values, adjusted_mainstreams);
+        assert_eq!(pending.source_layer_values, source_layers);
+        assert_eq!(pending.market_value, Some(0.27));
+        assert_eq!(pending.source_event_time_ms, Some(19_999));
+        let conflicting_base_values = BTreeMap::from([
+            ("volatility".to_owned(), 0.12),
+            ("liquidity".to_owned(), -0.31),
+        ]);
+        assert!(restored.queue_edge_outcome_with_source_snapshot(
+            "decision-vector", 20_000, pending.feeder_values.clone(),
+            conflicting_base_values, Some(0.27), pending.source_layer_values.clone(),
+            pending.source_event_time_ms,
+        ).is_err());
+        assert_eq!(restored.pending_outcomes.len(), 1);
+    }
+
+    #[test]
     fn relationship_updates_only_affect_the_next_completed_bar() {
         let s = schema();
         let mut learner = HierarchicalVectorLearner::new(&s).unwrap();
