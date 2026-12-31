@@ -680,7 +680,13 @@ pub(crate) fn replay_with_decimal_provider_execution_with_funding_assumption(
         slippage_bps:to_f64(assumptions.slippage_bps),latency_ms:assumptions.latency_ms,
         max_participation_rate:to_f64(assumptions.max_participation),market_impact_bps:0.0,market_impact_paid:0.0,
         fills,last_decision,unfilled_pending_order,execution_stress_scenarios:Vec::new(),adaptive_v2_state:None,
-        assumptions:vec![serde_json::to_string(&simulation.assumptions).unwrap_or_else(|_|"Decimal provider execution assumptions".into())],
+        assumptions:{
+            let mut notes=vec![serde_json::to_string(&simulation.assumptions).unwrap_or_else(|_|"Decimal provider execution assumptions".into())];
+            if assumed_funding_settlements > 0 {
+                notes.push(format!("Assumed funding schedule applied at {} inferred interval settlements; provider funding events were absent.", assumed_funding_settlements));
+            }
+            notes
+        },
     })
 }
 
