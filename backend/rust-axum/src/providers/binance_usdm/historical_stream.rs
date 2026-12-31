@@ -396,7 +396,8 @@ pub(crate) struct BinanceUsdMStatePacedBacktestRequest {
     pub latency_ms: Option<i64>,
     pub max_participation_rate: Option<f64>,
     pub market_impact_bps: Option<f64>,
-    pub cost_overrides: Option<crate::providers::cost_schedule::ProviderCostOverrides>,
+    pub account_id: Option<String>,
+    pub account_cost_overrides: Option<crate::providers::cost_schedule::ProviderCostOverrides>,
 }
 
 #[derive(Debug, Clone, Copy)]
