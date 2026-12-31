@@ -653,6 +653,31 @@ impl BrokerFinancialReceipt {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BrokerOrderState {
+    Accepted,
+    Pending,
+    PartiallyFilled,
+    Cancelled,
+    Expired,
+    Rejected,
+    Filled,
+    Unknown,
+}
+
+fn normalized_order_state(value: &str) -> BrokerOrderState {
+    match value.trim().to_ascii_lowercase().replace([' ', '-'], "_").as_str() {
+        "accepted" | "new" | "open" => BrokerOrderState::Accepted,
+        "pending" | "working" | "submitted" | "processing" | "cancel_requested" | "cancellation_pending" => BrokerOrderState::Pending,
+        "partially_filled" | "partial_fill" | "partiallyfilled" | "partial" => BrokerOrderState::PartiallyFilled,
+        "cancelled" | "canceled" => BrokerOrderState::Cancelled,
+        "expired" | "order_expired" => BrokerOrderState::Expired,
+        "rejected" | "failed" | "declined" => BrokerOrderState::Rejected,
+        "filled" | "fully_filled" | "complete" | "completed" | "confirmed" => BrokerOrderState::Filled,
+        _ => BrokerOrderState::Unknown,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BrokerOrderReceipt {
     pub broker_id: String,
@@ -662,6 +687,24 @@ pub struct BrokerOrderReceipt {
     pub status: String,
     pub accepted_at_ms: i64,
     pub raw_status: Option<String>,
+}
+
+impl BrokerOrderReceipt {
+    /// Normalize only explicit provider states. Missing or unfamiliar states
+    /// remain Unknown and can never authorize settlement.
+    pub fn normalized_state(&self) -> BrokerOrderState {
+        let primary = normalized_order_state(&self.status);
+        if primary != BrokerOrderState::Unknown { return primary; }
+        self.raw_status.as_deref().map(normalized_order_state).unwrap_or(BrokerOrderState::Unknown)
+    }
+
+    /// True only when the provider's normalized receipt explicitly says that
+    /// no more executions can be attached to this order.
+    pub fn is_terminal(&self) -> bool {
+        matches!(self.normalized_state(),
+            BrokerOrderState::Cancelled | BrokerOrderState::Expired |
+            BrokerOrderState::Rejected | BrokerOrderState::Filled)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
