@@ -948,6 +948,18 @@ mod tests {
         assert_eq!(settlements.count_documents(doc! {"owner_uid":"owner-1","account_id":"account-b"}, None).await.unwrap(), 1);
         assert_eq!(fee_evidence.count_documents(doc! {"owner_uid":"owner-1","account_id":"account-a"}, None).await.unwrap(), 2);
         assert_eq!(fee_evidence.count_documents(doc! {"owner_uid":"owner-1","account_id":"account-b"}, None).await.unwrap(), 2);
+        let fx_evidence = ExecutionFeeConversionEvidence {
+            owner_uid:"owner-1".into(), broker_id:"exness".into(), account_id:"account-a".into(),
+            instrument_id:"EURUSD".into(), provider_position_id:"position-a".into(),
+            execution_id:"execution-a".into(), fee_currency:"EUR".into(),
+            account_currency:"USD".into(), rate:d("1.1"), observed_at_ms:1_700_000_000_100,
+        };
+        persist_execution_fee_conversion_evidence(&fee_conversions, &fx_evidence).await.unwrap();
+        persist_execution_fee_conversion_evidence(&fee_conversions, &fx_evidence).await.unwrap();
+        let mut conflicting_fx = fx_evidence.clone();
+        conflicting_fx.rate = d("1.2");
+        assert!(persist_execution_fee_conversion_evidence(&fee_conversions, &conflicting_fx).await.is_err());
+        assert_eq!(fee_conversions.count_documents(doc! {"owner_uid":"owner-1","account_id":"account-a"}, None).await.unwrap(), 1);
         let conflicting_fee = ExecutionFeeEvidence {
             owner_uid:"owner-1".into(), broker_id:"exness".into(), account_id:"account-a".into(),
             instrument_id:"EURUSD".into(), provider_position_id:"position-a".into(),
