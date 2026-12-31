@@ -712,7 +712,39 @@ mod tests {
         let settlements = database.collection::<mongodb::bson::Document>("broker_position_settlements");
 
         let identity_a = close_identity();
-        let settlement_a = close_settlement();
+        let mut partial_a = close_settlement();
+        partial_a.filled_quantity = d("0.5");
+        partial_a.remaining_quantity = d("0.5");
+        partial_a.gross_realized_pnl = d("1");
+        partial_a.fees_paid = d("0.05");
+        partial_a.net_realized_pnl = d("0.95");
+        partial_a.fills[0].signed_quantity = d("-0.5");
+        partial_a.fills[0].fill_notional_account = d("0.55");
+        partial_a.fills[0].cash_delta_account = d("0.5");
+        partial_a.fills[0].gross_realized_pnl_account = d("1");
+        partial_a.fills[0].fee_account = d("0.05");
+        partial_a.fills[0].net_realized_pnl_account = d("0.95");
+        partial_a.fills[0].resulting_position_quantity = d("0.5");
+        persist_position_close_settlement(&fills, &settlements, &identity_a, "close-key-account-a", &partial_a)
+            .await.unwrap();
+
+        let mut settlement_a = partial_a.clone();
+        settlement_a.filled_quantity = d("1");
+        settlement_a.remaining_quantity = Decimal::ZERO;
+        settlement_a.gross_realized_pnl = d("2");
+        settlement_a.fees_paid = d("0.1");
+        settlement_a.net_realized_pnl = d("1.9");
+        let mut late_fill = partial_a.fills[0].clone();
+        late_fill.execution_id = "execution-b".into();
+        late_fill.resulting_position_quantity = Decimal::ZERO;
+        settlement_a.fills.push(late_fill);
+        // Advance a previously settled partial close without rewriting its first fill.
+        persist_position_close_settlement(&fills, &settlements, &identity_a, "close-key-account-a", &settlement_a)
+            .await.unwrap();
+        // Simulate a crash after immutable fill rows are durable but before the
+        // summary write: replay must reconstruct the summary from the same rows.
+        settlements.delete_one(doc! {"owner_uid":"owner-1","idempotency_key":"close-key-account-a"}, None)
+            .await.unwrap();
         persist_position_close_settlement(&fills, &settlements, &identity_a, "close-key-account-a", &settlement_a)
             .await.unwrap();
 
@@ -730,8 +762,8 @@ mod tests {
         persist_position_close_settlement(&fills, &settlements, &identity_b, "close-key-account-b", &settlement_b)
             .await.unwrap();
 
-        assert_eq!(fills.count_documents(doc! {"owner_uid":"owner-1","broker_id":"exness","account_id":"account-a"}, None).await.unwrap(), 1);
-        assert_eq!(fills.count_documents(doc! {"owner_uid":"owner-1","broker_id":"exness","account_id":"account-b"}, None).await.unwrap(), 1);
+        assert_eq!(fills.count_documents(doc! {"owner_uid":"owner-1","broker_id":"exness","account_id":"account-a"}, None).await.unwrap(), 2);
+        assert_eq!(fills.count_documents(doc! {"owner_uid":"owner-1","broker_id":"exness","account_id":"account-b"}, None).await.unwrap(), 2);
         assert_eq!(settlements.count_documents(doc! {"owner_uid":"owner-1","account_id":"account-a"}, None).await.unwrap(), 1);
         assert_eq!(settlements.count_documents(doc! {"owner_uid":"owner-1","account_id":"account-b"}, None).await.unwrap(), 1);
         assert!(persist_position_close_settlement(&fills, &settlements, &identity_b, "close-key-account-a", &settlement_b)
