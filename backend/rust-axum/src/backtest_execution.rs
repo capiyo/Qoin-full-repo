@@ -537,6 +537,7 @@ pub(crate) fn replay_with_decimal_provider_execution_with_funding_assumption(
             });
         }
     }
+    let provider_funding_events_seen = !funding_events.is_empty();
     // Provider funding observations always take precedence. Only when none were
     // supplied do we apply the explicitly Assumed schedule rate at inferred
     // instrument funding intervals, using the last mark observed before settlement.
@@ -684,6 +685,8 @@ pub(crate) fn replay_with_decimal_provider_execution_with_funding_assumption(
             let mut notes=vec![serde_json::to_string(&simulation.assumptions).unwrap_or_else(|_|"Decimal provider execution assumptions".into())];
             if assumed_funding_settlements > 0 {
                 notes.push(format!("Assumed funding schedule applied at {} inferred interval settlements; provider funding events were absent.", assumed_funding_settlements));
+            } else if funding_bps_per_interval.is_some() && !provider_funding_events_seen {
+                notes.push("Assumed funding schedule was available, but no funding settlement was charged because no complete interval with an eligible pre-settlement mark and open position was observed.".into());
             }
             notes
         },
