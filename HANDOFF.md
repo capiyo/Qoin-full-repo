@@ -1610,3 +1610,24 @@ Implemented directly in the existing close-accounting path:
 3. Complete remaining-position association quantity updates after each terminal partial close, using exact owner/broker/account/provider-position identity and the existing association fencing mechanism. Preserve the original opening decision/risk/edge/schema/session/worker metadata and keep the association active until exact fresh inventory confirms zero remaining quantity.
 4. Complete late-fill/restart recovery, pending-close idempotency review, and provider report consistency fixtures. Keep Binance Spot and COIN-M order status fail-closed.
 5. Update this HANDOFF after each completed stage. Do not run builds, tests, compilers, formatters, scripts or CI.
+
+
+## Delayed fee-pending close persistence — 2026-12-30 — PARTIAL / UNTESTED
+
+- `d22c6b62abf254b26ab2af9b55d70a352603e886` changes the existing `settle_position_close` calculation so a verified execution with both fee fields absent remains a valid immutable fill with `fee=None`. It no longer rejects otherwise valid fill economics merely because provider fee evidence has not arrived.
+- The existing `FillJournal` retains `fee_amount=None`, `fee_currency=None`, and zero currently recognized fee contribution. The new `PositionCloseSettlement.fee_reconciliation_pending` flag explicitly distinguishes unresolved fees from a genuinely fee-free/explicit-zero execution. The flag is persisted in the existing settlement summary.
+- `21d3eb24f61ba99a3fe6514ebb577c1c971139c1` updates the fee-complete persistence fixture to set the new pending flag explicitly.
+- `feabec97e406402e4bb7d933c2be325e1ecb8790` changes the existing Live close reconciliation result to remain `fee_reconciliation_pending` or `partial_close_fee_pending` while any fill lacks fee evidence. It no longer labels such a settlement fully settled.
+- The conversion timestamp is no longer globally required when the close contains no foreign-currency fee; foreign-currency fee conversion still requires explicit rate/timestamp evidence when such fee evidence is present.
+- No build, test, compiler, formatter, script or CI was run. These changes are **UNTESTED**. No deployment or broker order was performed.
+
+### Still required before delayed-fee reconciliation is complete
+
+1. Implement an authenticated provider execution-history refresh for supported providers and retrieve delayed fee evidence for already persisted executions. Current code does not yet discover or append fees that arrive after the original close reconciliation.
+2. Add a dedicated append-only delayed-fee ingestion operation that validates the original fill's owner/broker/account/instrument/provider-position/execution identity, appends exact evidence idempotently, and rejects conflicting evidence.
+3. Implement currency-pair-specific fee FX lookup and immutable conversion evidence. The current Live close path still derives its available conversion map from instrument quote-currency metadata; this must not be reused for a different fee currency.
+4. Recompute and advance the existing settlement summary monotonically when delayed fee evidence arrives, without changing original fill rows or double-counting fees. Keep fee-pending status until every fill has authoritative fee evidence and required FX evidence.
+5. Complete association remaining-quantity updates under the original association fencing generation, late-fill recovery, close idempotency and timing-exit recovery.
+6. Add the requested regression fixtures. No tests have been run; do not claim verification.
+
+Latest verified branch head after this handoff update is recorded by the commit returned for this HANDOFF change. Continue on `master` only; do not run builds, tests, compilers, formatters, scripts or CI.
