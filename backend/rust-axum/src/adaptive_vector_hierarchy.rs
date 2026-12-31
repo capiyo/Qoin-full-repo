@@ -116,7 +116,6 @@ impl HierarchicalVectorSchema {
         let mut feeder_keys = BTreeSet::new();
         let mut feeder_sources = BTreeSet::new();
         let mut count = 0usize;
-        let relationship_count;
         for m in &self.mainstreams {
             if m.key.trim().is_empty() || m.label.trim().is_empty()
                 || !main_keys.insert(m.key.as_str()) { return Err("invalid or duplicate mainstream".into()); }
@@ -421,7 +420,7 @@ impl HierarchicalVectorLearner {
                 "signed-mainstream-coordinate-v1".to_owned()));
         }
         source_nodes.push(("market:aggregate".to_owned(),
-            "derived:quality_weighted_market_aggregate".to_owned(),
+            "derived:mean_available_mainstream_coordinate".to_owned(),
             "signed-market-coordinate-v1".to_owned()));
 
         // The existing two relationship collections are partitioned by target
@@ -450,7 +449,7 @@ impl HierarchicalVectorLearner {
                 "signed-mainstream-coordinate-v1".to_owned()))
             .collect::<Vec<_>>();
         target_nodes.push(("market:aggregate".to_owned(),
-            "derived:quality_weighted_market_aggregate".to_owned(),
+            "derived:mean_available_mainstream_coordinate".to_owned(),
             "signed-market-coordinate-v1".to_owned()));
         for (source_node, source_provenance, source_normalization) in &source_nodes {
             for (target_node, target_provenance, target_normalization) in &target_nodes {
@@ -1383,6 +1382,51 @@ mod tests {
         assert_eq!(learner.feeder_relationships["mainstream:liquidity->feeder:ewma"].training.count, 1);
         assert_eq!(learner.mainstream_relationships["feeder:ewma->liquidity"].training.count, 1);
         assert_eq!(learner.mainstream_relationships["feeder:depth->market:aggregate"].training.count, 1);
+    }
+
+    #[test]
+    fn cross_layer_links_apply_previous_bar_sources_to_current_targets() {
+        let s = schema();
+        let mut learner = HierarchicalVectorLearner::new(&s).unwrap();
+        let feeder_link = learner.feeder_relationships
+            .get_mut("mainstream:liquidity->feeder:ewma").unwrap();
+        feeder_link.status = "active".to_owned();
+        feeder_link.signed_influence = 1.0;
+        feeder_link.weight = 1.0;
+        feeder_link.confidence = 1.0;
+        let mainstream_link = learner.mainstream_relationships
+            .get_mut("market:aggregate->liquidity").unwrap();
+        mainstream_link.status = "active".to_owned();
+        mainstream_link.signed_influence = 1.0;
+        mainstream_link.weight = 1.0;
+        mainstream_link.confidence = 1.0;
+        learner.previous_layer_values = BTreeMap::from([
+            ("mainstream:liquidity".to_owned(), -1.0),
+            ("market:aggregate".to_owned(), 1.0),
+        ]);
+
+        let snapshot = learner.observe(&s, 1_000, &[
+            FeederMeasurement { key:"ewma".into(), raw_value:Some(0.0), quality:1.0,
+                source:"market:ewma".into(), event_time_ms:900, available_at_ms:900,
+                status:FeederStatus::Available },
+            FeederMeasurement { key:"atr".into(), raw_value:Some(0.0), quality:1.0,
+                source:"market:atr".into(), event_time_ms:900, available_at_ms:900,
+                status:FeederStatus::Available },
+            FeederMeasurement { key:"depth".into(), raw_value:Some(0.0), quality:1.0,
+                source:"book:depth".into(), event_time_ms:900, available_at_ms:900,
+                status:FeederStatus::Available },
+        ]).unwrap();
+
+        let ewma = snapshot.feeders.iter().find(|feeder| feeder.key == "ewma").unwrap();
+        assert_eq!(ewma.directional_value, Some(0.0));
+        assert_eq!(ewma.interconnected_directional_value, Some(-0.5),
+            "the feeder target must use the prior mainstream value, not the current one");
+        let liquidity = snapshot.mainstreams.iter().find(|mainstream| mainstream.key == "liquidity").unwrap();
+        assert_eq!(liquidity.base_directional_value, Some(0.0));
+        assert_eq!(liquidity.directional_value, Some(0.5),
+            "the mainstream target must use the prior market aggregate");
+        assert_eq!(learner.previous_layer_values.get("feeder:ewma"), Some(&-0.5));
+        assert_eq!(learner.previous_layer_values.get("mainstream:liquidity"), Some(&0.5));
     }
 
     #[test] fn checkpoints_preserve_hierarchical_learning() {
