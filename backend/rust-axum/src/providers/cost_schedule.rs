@@ -260,6 +260,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn persisted_schedule_snapshot_round_trips_independently_of_later_defaults() {
+        let original = resolve_schedule(
+            ProviderCostSchedule::conservative_assumed("binance_usdm", "BTCUSDT", Some("account-1"), true),
+            Some(&ProviderCostOverrides { commission_bps: Some(4.0), ..Default::default() }),
+            Some(&ProviderCostOverrides { slippage_bps: Some(2.0), ..Default::default() }),
+        ).unwrap();
+        let encoded = serde_json::to_vec(&original).unwrap();
+        let restored: ProviderCostSchedule = serde_json::from_slice(&encoded).unwrap();
+        let changed_default = ProviderCostSchedule::conservative_assumed("binance_usdm", "BTCUSDT", Some("account-1"), true);
+        assert_eq!(restored, original);
+        assert_eq!(restored.commission.value, Some(4.0));
+        assert_eq!(restored.slippage.value, Some(2.0));
+        assert_ne!(restored.commission.value, changed_default.commission.value);
+        assert_eq!(restored.commission.override_level, Some(CostOverrideLevel::Account));
+        assert_eq!(restored.slippage.override_level, Some(CostOverrideLevel::Run));
+    }
+
+    #[test]
     fn five_historical_provider_defaults_are_explicitly_assumed_and_isolated() {
         let providers = ["alpaca", "exness", "binance_usdm", "binance_spot", "binance_coinm"];
         for provider in providers {
