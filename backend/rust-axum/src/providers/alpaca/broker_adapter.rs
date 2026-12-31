@@ -879,7 +879,8 @@ mod tests {
         let response = serde_json::json!({
             "id": "order-unknown",
             "client_order_id": "qoin-client-unknown",
-            "filled_qty": "0.5"
+            "filled_qty": "0.5",
+            "submitted_at": "2026-12-30T12:00:00Z"
         });
         let receipt = AlpacaBrokerAdapter::receipt(
             "account-1", "qoin-client-unknown", &response,
@@ -888,6 +889,18 @@ mod tests {
         assert!(!receipt.is_terminal());
         assert_eq!(receipt.broker_order_id, "order-unknown");
         assert_eq!(receipt.client_order_id, "qoin-client-unknown");
+    }
+
+    #[test]
+    fn missing_native_order_timestamp_is_not_replaced_with_local_now() {
+        let response = serde_json::json!({
+            "id": "order-no-time",
+            "client_order_id": "qoin-client-no-time",
+            "status": "filled"
+        });
+        assert!(AlpacaBrokerAdapter::receipt(
+            "account-1", "qoin-client-no-time", &response,
+        ).is_err());
     }
 
     #[test]
