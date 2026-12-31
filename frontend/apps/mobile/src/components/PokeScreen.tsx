@@ -18,7 +18,6 @@ import {
   resumeQoinPoke,
   stopQoinPoke,
   startQoinScanner,
-  stopQoinScanner,
   type QoinOperatingCycleConfig,
   type QoinOperatingCycleSnapshot,
   type QoinPaperAccountConfig,
