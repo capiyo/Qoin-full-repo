@@ -1774,3 +1774,18 @@ Inspect the complete provider adapter/reducer inventory and all remaining backte
 ### Exact next implementation action
 
 Complete the remaining integration proof by tracing each supported provider's actual live and historical event publisher into the canonical reducer, then verify all live, paper, Poke and backtest consumers use the same source-backed hierarchy schema and account/workflow-isolated checkpoint. Correct any capability that has no publisher path; do not add a source or claim coverage based only on a parser or advertised feature list. Do not run builds, tests, compilers, formatters, scripts or CI.
+
+
+## Adaptive Mechanics cross-layer propagation — 2026-12-30 — PARTIAL / UNTESTED
+
+- `backend/rust-axum/src/adaptive_vector_hierarchy.rs`: corrected the completed-bar source checkpoint so it stores each feeder's interconnected directional output and each mainstream's post-relationship directional output, rather than storing the pre-link base values.
+- This closes a propagation gap in the existing unified directed hierarchy: an active feeder-to-feeder or feeder-to-mainstream influence can now become a source for other eligible relationships on the following completed bar; mainstream relationship influence can likewise propagate downstream on a later completed bar.
+- The market aggregate remains derived from the current adjusted mainstream values and is captured for the next completed bar.
+- Causality is preserved: the prior source vector is captured before the current calculation, all current targets are calculated from that immutable prior vector, and only then is the fully interconnected current output checkpointed. No same-bar recursive propagation is introduced.
+- Existing relationship state, held-out validation, normalized incoming weights, signed influence, account-scoped hierarchy checkpoint architecture, and MongoDB persistence were not replaced.
+- Commit: `424d600d233b82eb7e0379140614b91eea14d7ad` — `Propagate learned hierarchy influence across completed bars`.
+- No build, compiler, formatter, test, script or CI was run. This change is **UNTESTED**. No deployment or real broker order was performed.
+
+### Next implementation action
+
+Continue the full Adaptive Mechanics completion scope. Add regression coverage proving feeder and mainstream learned influence propagates to downstream targets exactly one completed bar later, never in the same calculation pass; then trace and close outcome attribution, account/workflow isolation, provider feeder extraction coverage and all live/paper/backtest consumers. Preserve the no-build/no-test/no-formatter/no-script/no-CI restriction.
