@@ -16096,7 +16096,7 @@ async fn process_card_poke_market_event(
                     completed_key == worker_key && result.bar_completed && result.closed_at_ms == event.ts_ms
                 )?;
                 paper.poke_timing_prediction_draft(event, adaptive, completed.1.bar_sequence)
-                    .map(|draft| (worker_key.clone(), draft))
+                    .map(|draft| ((*worker_key).clone(), draft))
             })
         });
         let Some((decision, trade)) = paper.process_event_with_adaptive_decision(
