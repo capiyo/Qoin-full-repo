@@ -855,19 +855,51 @@ impl HierarchicalVectorLearner {
         let mut migrated = Self::new(schema)?;
         let old = Self::restore(old_schema, &self.checkpoint().map_err(|e| e.to_string())?)?;
         for (key, relationship) in &old.feeder_relationships {
-            if migrated.feeder_relationships.get(key).is_some_and(|next|
+            if key.starts_with("deactivated:") && relationship.status == "deactivated" {
+                if migrated.feeder_relationships.len() < MAX_HIERARCHY_RELATIONSHIPS {
+                    migrated.feeder_relationships.insert(key.clone(), relationship.clone());
+                }
+                continue;
+            }
+            let compatible = migrated.feeder_relationships.get(key).is_some_and(|next|
                 next.normalization_fingerprint == relationship.normalization_fingerprint
                     && next.source_provenance == relationship.source_provenance
-                    && next.target_provenance == relationship.target_provenance) {
+                    && next.target_provenance == relationship.target_provenance);
+            if compatible && relationship.status != "deactivated" {
                 migrated.feeder_relationships.insert(key.clone(), relationship.clone());
+            } else if migrated.feeder_relationships.len() < MAX_HIERARCHY_RELATIONSHIPS {
+                let mut retired = relationship.clone();
+                retired.status = "deactivated".to_owned();
+                retired.weight = 0.0;
+                retired.confidence = 0.0;
+                retired.consecutive_missing_observations = 0;
+                retired.status_reason = "schema_endpoint_or_normalization_contract_changed".to_owned();
+                let retired_key = format!("deactivated:{}:{}", old.schema_fingerprint, key);
+                migrated.feeder_relationships.insert(retired_key, retired);
             }
         }
         for (key, relationship) in &old.mainstream_relationships {
-            if migrated.mainstream_relationships.get(key).is_some_and(|next|
+            if key.starts_with("deactivated:") && relationship.status == "deactivated" {
+                if migrated.mainstream_relationships.len() < MAX_HIERARCHY_RELATIONSHIPS {
+                    migrated.mainstream_relationships.insert(key.clone(), relationship.clone());
+                }
+                continue;
+            }
+            let compatible = migrated.mainstream_relationships.get(key).is_some_and(|next|
                 next.source_provenance == relationship.source_provenance
                     && next.target_provenance == relationship.target_provenance
-                    && next.normalization_fingerprint == relationship.normalization_fingerprint) {
+                    && next.normalization_fingerprint == relationship.normalization_fingerprint);
+            if compatible && relationship.status != "deactivated" {
                 migrated.mainstream_relationships.insert(key.clone(), relationship.clone());
+            } else if migrated.mainstream_relationships.len() < MAX_HIERARCHY_RELATIONSHIPS {
+                let mut retired = relationship.clone();
+                retired.status = "deactivated".to_owned();
+                retired.weight = 0.0;
+                retired.confidence = 0.0;
+                retired.consecutive_missing_observations = 0;
+                retired.status_reason = "schema_endpoint_or_normalization_contract_changed".to_owned();
+                let retired_key = format!("deactivated:{}:{}", old.schema_fingerprint, key);
+                migrated.mainstream_relationships.insert(retired_key, retired);
             }
         }
         let compatible_feeder_keys = schema.mainstreams.iter().flat_map(|mainstream| {
@@ -1103,7 +1135,9 @@ impl HierarchicalVectorLearner {
             let previous = std::mem::take(&mut state.feeder_relationships);
             let mut expanded = expected.feeder_relationships.clone();
             for (key, relationship) in previous {
-                if expanded.get(&key).is_some_and(|candidate|
+                if key.starts_with("deactivated:") && relationship.status == "deactivated" {
+                    expanded.insert(key, relationship);
+                } else if expanded.get(&key).is_some_and(|candidate|
                     candidate.source_provenance == relationship.source_provenance
                         && candidate.target_provenance == relationship.target_provenance
                         && candidate.normalization_fingerprint == relationship.normalization_fingerprint) {
@@ -1123,9 +1157,12 @@ impl HierarchicalVectorLearner {
             let previous = std::mem::take(&mut state.mainstream_relationships);
             let mut expanded = expected.mainstream_relationships.clone();
             for (key, relationship) in previous {
-                if expanded.get(&key).is_some_and(|candidate|
+                if key.starts_with("deactivated:") && relationship.status == "deactivated" {
+                    expanded.insert(key, relationship);
+                } else if expanded.get(&key).is_some_and(|candidate|
                     candidate.source_provenance == relationship.source_provenance
-                        && candidate.target_provenance == relationship.target_provenance) {
+                        && candidate.target_provenance == relationship.target_provenance
+                        && candidate.normalization_fingerprint == relationship.normalization_fingerprint) {
                     expanded.insert(key, relationship);
                 }
             }
@@ -1139,17 +1176,26 @@ impl HierarchicalVectorLearner {
             || state.feeder_influence.len()!=expected.feeder_influence.len()
             || state.previous_layer_values.iter().any(|(key, value)|
                 !expected.layer_keys.contains(key) || !value.is_finite() || !(-1.0..=1.0).contains(value))
-            || state.feeder_relationships.keys().collect::<Vec<_>>() != expected.feeder_relationships.keys().collect::<Vec<_>>()
-            || state.mainstream_relationships.keys().collect::<Vec<_>>() != expected.mainstream_relationships.keys().collect::<Vec<_>>()
+            || expected.feeder_relationships.keys().any(|key| !state.feeder_relationships.contains_key(key))
+            || state.feeder_relationships.iter().any(|(key, relationship)|
+                !expected.feeder_relationships.contains_key(key)
+                    && !(key.starts_with("deactivated:") && relationship.status == "deactivated"))
+            || expected.mainstream_relationships.keys().any(|key| !state.mainstream_relationships.contains_key(key))
+            || state.mainstream_relationships.iter().any(|(key, relationship)|
+                !expected.mainstream_relationships.contains_key(key)
+                    && !(key.starts_with("deactivated:") && relationship.status == "deactivated"))
+            || state.feeder_relationships.len().saturating_add(state.mainstream_relationships.len())
+                > MAX_HIERARCHY_RELATIONSHIPS.saturating_add(2_048)
             || state.mainstream_relationships.values().any(|relationship| {
                 relationship.source_key == relationship.target_key
                     || relationship.source_provenance.trim().is_empty()
                     || relationship.target_provenance.trim().is_empty()
                     || relationship.normalization_fingerprint.trim().is_empty()
-                    || previous_relationship_source_key(&relationship.source_key,
-                        &expected.feeder_keys, &expected.mainstream_keys).is_none()
-                    || (!expected.mainstream_keys.contains(&relationship.target_key)
-                        && relationship.target_key != "market:aggregate")
+                    || (relationship.status != "deactivated" && (
+                        previous_relationship_source_key(&relationship.source_key,
+                            &expected.feeder_keys, &expected.mainstream_keys).is_none()
+                        || (!expected.mainstream_keys.contains(&relationship.target_key)
+                            && relationship.target_key != "market:aggregate")))
                     || !relationship.signed_influence.is_finite() || !(-1.0..=1.0).contains(&relationship.signed_influence)
                     || !relationship.weight.is_finite() || !(0.0..=1.0).contains(&relationship.weight)
                     || !relationship.confidence.is_finite() || !(0.0..=1.0).contains(&relationship.confidence)
@@ -1200,9 +1246,10 @@ impl HierarchicalVectorLearner {
                     || relationship.source_provenance.trim().is_empty()
                     || relationship.target_provenance.trim().is_empty()
                     || relationship.normalization_fingerprint.trim().is_empty()
-                    || previous_relationship_source_key(&relationship.source_key,
-                        &expected.feeder_keys, &expected.mainstream_keys).is_none()
-                    || !expected.feeder_keys.contains(&relationship.target_key)
+                    || (relationship.status != "deactivated" && (
+                        previous_relationship_source_key(&relationship.source_key,
+                            &expected.feeder_keys, &expected.mainstream_keys).is_none()
+                        || !expected.feeder_keys.contains(&relationship.target_key)))
                     || relationship.matured_outcomes > 10_000_000
                     || relationship.consecutive_missing_observations > 10_000_000
                     || relationship.last_evaluated_event_time_ms.is_some_and(|timestamp|
