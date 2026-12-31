@@ -8099,7 +8099,7 @@ pub(crate) async fn ingest(
                     match crate::provider_feeder_adapter::mature_edge_outcome_for_workflows(
                         &hierarchy_collection, &worker_key.instrument, &worker_key.broker,
                         workflow, edge_id, sample.decision_ts_ms,
-                        account_snapshot.event_time_cutoff_ms, signed_net_outcome_bps,
+                        account_snapshot.event_time_cutoff_ms, (signed_net_outcome_bps / 20.0).tanh(),
                     ).await {
                         Ok(0 | 1) => {}
                         Ok(count) => {
