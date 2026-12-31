@@ -4,7 +4,7 @@ use axum::{
     response::IntoResponse,
     Json,
 };
-use mongodb::bson::{doc, Bson};
+use mongodb::bson::doc;
 use serde_json::json;
 
 use crate::{
