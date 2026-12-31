@@ -1910,3 +1910,18 @@ Continue on `master` only. Do not run builds, tests, compilers, formatters, scri
 5. Complete partial-close association, inventory convergence, late-fill/cancellation recovery, close idempotency and the remaining isolated fixtures.
 
 Continue on `master` only. Do not run builds, tests, compilers, formatters, scripts or CI.
+
+
+## Adaptive Mechanics exact decision-vector attribution correction — 2026-12-30 — PARTIAL / UNTESTED
+
+- `0d1fffe14189c06a2695cd597c2b1988dec7ce8e` corrects the provider-fed hierarchy queue to capture `MainstreamVectorValue.directional_value`, the post-relationship output actually passed into the decision. It no longer prefers `base_directional_value`, which would train downstream relationships from a different pre-network value than the decision consumed.
+- `d60bfbb42ed94d4f2c709049f5afa5e4ba411cf8` applies the same correction to the authenticated account-session adaptive window path. It now captures only available, positive-quality, finite feeder measurements; post-relationship mainstream outputs; the market aggregate; the exact captured source-layer vector; and its source event timestamp. It uses the existing `queue_edge_outcome_with_source_snapshot` path rather than the reduced feeder/mainstream-only overload.
+- `94f2b57a05c27861367193a1600e6c69214c41b7` adds regression coverage for exact adjusted mainstream/source-layer/market coordinates surviving checkpoint restore, identical duplicate queue delivery, and rejection of a duplicate whose mainstream vector conflicts with the original decision-time vector.
+- `5cb73a00c4590085a68ca0849db049b9ab712b3d` adjusts the regression fixture to clone the restored pending sample before exercising the mutable duplicate-queue operation.
+- Account worker workflow identity remains encoded from owner UID, broker ID, account ID and instrument ID by `adaptive_mechanics_workflow_id`; hierarchy checkpoints additionally partition by workflow, instrument, venue and schema fingerprint. The live worker's account-scoped decision/outcome path and the separate Poke/backtest paths still require a complete consumer-by-consumer lifecycle proof.
+- This stage corrects an actual causal-attribution mismatch but does not prove every provider publisher, fill/exit edge case, scanner-paper workflow, Poke workflow, backtest checkpoint, or Mechanics/Archive display is fully integrated.
+- No build, compiler, formatter, test, script or CI was run. Source changes and regression fixtures remain **UNTESTED**. No deployment or real broker order was performed.
+
+### Exact next implementation action
+
+Continue the live account worker's full decision-to-fill-to-net-outcome path and reconcile the directional learner checkpoint with the hierarchy checkpoint. Confirm the same immutable decision identity and maturity boundary feed both; ensure partial fills/closes, cancellation and delayed settlement do not mature from provisional or un-attributable evidence. Then independently trace AppHeader Poke, instrument-card Poke, scanner-paper and backtest checkpoint persistence/replay, verifying that each uses its own workflow key and never shares live learner state. Keep provider capability claims tied to actual publishers. Do not run builds, tests, compilers, formatters, scripts or CI.
