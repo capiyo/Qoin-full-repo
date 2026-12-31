@@ -11009,7 +11009,7 @@ pub(crate) async fn ingest(
                 }
             }
         }
-        if let Err(error) = process_card_poke_market_event(&s, &event, signal, &owned_worker_keys, &card_poke_adaptive_decisions).await {
+        if let Err(error) = process_card_poke_market_event(&s, &event, signal, &owned_worker_keys, &completed_worker_keys, &card_poke_adaptive_decisions).await {
             tracing::error!(error=%error, venue=%event.venue, symbol=%event.symbol, "instrument-card Poke event checkpoint failed");
             card_poke_event_error = Some(error);
         }
@@ -16071,6 +16071,7 @@ fn card_poke_quote_currency(symbol: &str) -> String {
 async fn process_card_poke_market_event(
     s: &AppState, event: &MarketEvent, signal: &Signal,
     owned_worker_keys: &[crate::instrument_workers::InstrumentWorkerKey],
+    completed_worker_keys: &[(crate::instrument_workers::InstrumentWorkerKey, crate::instrument_workers::ProviderActivityResult)],
     adaptive_decisions: &BTreeMap<String, crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
 ) -> Result<(), String> {
     let matching = {
@@ -16086,8 +16087,18 @@ async fn process_card_poke_market_event(
         }).collect::<Vec<_>>()
     };
     for (key, owner, mut paper) in matching {
+        let worker_keys = paper.instrument_worker_keys(&owner);
         let adaptive_decision = adaptive_decisions.get(&key).cloned()
             .or_else(|| paper.adaptive_decision_for_event(event));
+        let timing_draft = adaptive_decision.as_ref().and_then(|adaptive| {
+            worker_keys.iter().find_map(|worker_key| {
+                let completed = completed_worker_keys.iter().find(|(completed_key, result)|
+                    completed_key == worker_key && result.bar_completed && result.closed_at_ms == event.ts_ms
+                )?;
+                paper.poke_timing_prediction_draft(event, adaptive, completed.1.bar_sequence)
+                    .map(|draft| (worker_key.clone(), draft))
+            })
+        });
         let Some((decision, trade)) = paper.process_event_with_adaptive_decision(
             event, signal, &s.signal_strategy_version, adaptive_decision.as_ref(),
         ) else { continue; };
@@ -16100,7 +16111,24 @@ async fn process_card_poke_market_event(
         let venue = parts.next().unwrap_or_default();
         let symbol = parts.next().unwrap_or_default();
         let session_key = format!("card:{venue}:{symbol}");
+        // Persist the owning card ledger before attaching its prediction to the
+        // exact virtual worker. The draft is never routed through Live timing.
         persist_card_poke_event_session(s, &owner, &session_key, &paper).await?;
+        if let Some((worker_key, draft)) = timing_draft {
+            match s.instrument_workers.record_mechanics_timing_draft(&worker_key, draft).await {
+                Ok(true) => {}
+                Ok(false) => tracing::debug!(
+                    owner=%worker_key.owner, broker=%worker_key.broker,
+                    account=%worker_key.account, instrument=%worker_key.instrument,
+                    "instrument-card Poke timing prediction was not attached to its exact completed activity bar"
+                ),
+                Err(error) => tracing::warn!(
+                    owner=%worker_key.owner, broker=%worker_key.broker,
+                    account=%worker_key.account, instrument=%worker_key.instrument,
+                    %error, "instrument-card Poke timing prediction checkpoint failed"
+                ),
+            }
+        }
         let mut sessions = s.card_poke_sessions.lock().await;
         if let Some(current) = sessions.get(&key) {
             if current.cycle_id_owned() != paper.cycle_id_owned()
