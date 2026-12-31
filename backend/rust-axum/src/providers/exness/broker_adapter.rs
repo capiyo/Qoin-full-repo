@@ -594,7 +594,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             broker_id:"exness".into(), account_id:account_id.into(), client_order_id:client_order_id.into(),
             broker_order_id:operation_id.into(),
             status:Self::canonical_operation_state(Self::text(Self::data(&status), &["status"]).as_deref()).into(),
-            accepted_at_ms: record.get_i64("created_at_ms").filter(|value| *value > 0)
+            accepted_at_ms: record.get_i64("created_at_ms").ok().filter(|value| *value > 0)
                 .ok_or_else(|| ContractError::Broker("Exness operation journal omitted its durable creation timestamp".into()))?,
             raw_status:Self::text(Self::data(&status), &["status"]),
         }))
