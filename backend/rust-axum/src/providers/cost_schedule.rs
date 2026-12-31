@@ -1,0 +1,211 @@
+//! Provider-neutral, immutable cost schedule snapshots for historical replay.
+//!
+//! Provider defaults are deliberately marked Assumed until a specific account,
+//! tier and instrument fee schedule is verified from its provider source.
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CostSource { Published, Assumed }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CostAvailability { Available, Unavailable, NotApplicable }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CostOverrideLevel { ProviderInstrumentDefault, Account, Run }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CostField {
+    pub value: Option<f64>,
+    pub unit: String,
+    pub availability: CostAvailability,
+    pub source: Option<CostSource>,
+    pub source_reference: Option<String>,
+    pub override_level: Option<CostOverrideLevel>,
+}
+
+impl CostField {
+    fn assumed(value: f64, unit: &str, source_reference: &str, level: CostOverrideLevel) -> Self {
+        Self { value: Some(value), unit: unit.to_owned(), availability: CostAvailability::Available,
+            source: Some(CostSource::Assumed), source_reference: Some(source_reference.to_owned()),
+            override_level: Some(level) }
+    }
+    fn not_applicable(unit: &str, reason: &str) -> Self {
+        Self { value: None, unit: unit.to_owned(), availability: CostAvailability::NotApplicable,
+            source: None, source_reference: Some(reason.to_owned()), override_level: None }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProviderCostOverrides {
+    pub commission_bps: Option<f64>,
+    pub spread_bps: Option<f64>,
+    pub slippage_bps: Option<f64>,
+    pub leverage: Option<f64>,
+    pub initial_margin_ratio: Option<f64>,
+    pub maintenance_margin_ratio: Option<f64>,
+    pub funding_bps_per_interval: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProviderCostSchedule {
+    pub provider_id: String,
+    pub instrument_id: String,
+    pub account_id: Option<String>,
+    pub commission: CostField,
+    pub spread: CostField,
+    pub slippage: CostField,
+    pub leverage: CostField,
+    pub initial_margin: CostField,
+    pub maintenance_margin: CostField,
+    pub funding: CostField,
+}
+
+impl ProviderCostSchedule {
+    /// Build a conservative simulation baseline. Values are not provider quotes:
+    /// provider account tier, symbol, venue and execution route may change them.
+    pub fn conservative_assumed(provider_id: &str, instrument_id: &str, account_id: Option<&str>, funding_applicable: bool) -> Self {
+        let source = format!("Qoin conservative simulation assumption for {provider_id}; not a published provider rate. Verify account tier and instrument schedule before relying on it.");
+        let level = CostOverrideLevel::ProviderInstrumentDefault;
+        Self {
+            provider_id: provider_id.to_ascii_lowercase(),
+            instrument_id: instrument_id.to_owned(),
+            account_id: account_id.map(str::to_owned),
+            commission: CostField::assumed(10.0, "basis_points_of_notional", &source, level),
+            spread: CostField::assumed(5.0, "basis_points_of_mid_price", &source, level),
+            slippage: CostField::assumed(5.0, "basis_points_of_fill_notional", &source, level),
+            leverage: CostField::assumed(1.0, "leverage_multiple", &source, level),
+            initial_margin: CostField::assumed(1.0, "fraction_of_position_notional", &source, level),
+            maintenance_margin: CostField::assumed(0.5, "fraction_of_position_notional", &source, level),
+            funding: if funding_applicable {
+                CostField::assumed(10.0, "basis_points_per_funding_interval", &source, level)
+            } else {
+                CostField::not_applicable("basis_points_per_funding_interval", "This provider/instrument execution model does not apply periodic funding.")
+            },
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.provider_id.trim().is_empty() || self.instrument_id.trim().is_empty() {
+            return Err("cost schedule requires provider and instrument identity".into());
+        }
+        for (name, field) in [
+            ("commission", &self.commission), ("spread", &self.spread), ("slippage", &self.slippage),
+            ("leverage", &self.leverage), ("initial_margin", &self.initial_margin),
+            ("maintenance_margin", &self.maintenance_margin), ("funding", &self.funding),
+        ] {
+            match field.availability {
+                CostAvailability::Available => {
+                    let value = field.value.ok_or_else(|| format!("{name} value is missing"))?;
+                    if !value.is_finite() || value < 0.0 || field.source.is_none()
+                        || field.source_reference.as_deref().is_none_or(str::is_empty) {
+                        return Err(format!("{name} has an invalid value or missing provenance"));
+                    }
+                }
+                CostAvailability::Unavailable | CostAvailability::NotApplicable => {
+                    if field.value.is_some() { return Err(format!("{name} unavailable field must not contain a value")); }
+                }
+            }
+        }
+        let leverage = self.leverage.value.ok_or("leverage is unavailable")?;
+        let initial = self.initial_margin.value.ok_or("initial margin is unavailable")?;
+        let maintenance = self.maintenance_margin.value.ok_or("maintenance margin is unavailable")?;
+        if leverage < 1.0 || !(0.0 < initial && initial <= 1.0)
+            || !(0.0 <= maintenance && maintenance < 1.0) || maintenance > initial {
+            return Err("leverage and margin schedule are internally inconsistent".into());
+        }
+        Ok(())
+    }
+}
+
+/// Resolve each field independently using run > account > provider/instrument default.
+/// Overrides inherit the default's unit and carry explicit assumed provenance.
+pub fn resolve_schedule(
+    mut defaults: ProviderCostSchedule,
+    account: Option<&ProviderCostOverrides>,
+    run: Option<&ProviderCostOverrides>,
+) -> Result<ProviderCostSchedule, String> {
+    fn apply(field: &mut CostField, value: Option<f64>, level: CostOverrideLevel, name: &str) -> Result<(), String> {
+        if let Some(value) = value {
+            if !value.is_finite() || value < 0.0 { return Err(format!("{name} override must be finite and non-negative")); }
+            field.value = Some(value);
+            field.availability = CostAvailability::Available;
+            field.source = Some(CostSource::Assumed);
+            field.source_reference = Some(format!("User-configured {name} override; not a provider-published rate."));
+            field.override_level = Some(level);
+        }
+        Ok(())
+    }
+    macro_rules! resolve_field {
+        ($field:ident, $key:ident) => {{
+            if let Some(value) = run.and_then(|v| v.$key) { apply(&mut defaults.$field, Some(value), CostOverrideLevel::Run, stringify!($key))?; }
+            else if let Some(value) = account.and_then(|v| v.$key) { apply(&mut defaults.$field, Some(value), CostOverrideLevel::Account, stringify!($key))?; }
+        }};
+    }
+    resolve_field!(commission, commission_bps);
+    resolve_field!(spread, spread_bps);
+    resolve_field!(slippage, slippage_bps);
+    resolve_field!(leverage, leverage);
+    resolve_field!(initial_margin, initial_margin_ratio);
+    resolve_field!(maintenance_margin, maintenance_margin_ratio);
+    resolve_field!(funding, funding_bps_per_interval);
+    defaults.validate()?;
+    Ok(defaults)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn five_historical_provider_defaults_are_explicitly_assumed_and_isolated() {
+        let providers = ["alpaca", "exness", "binance_usdm", "binance_spot", "binance_coinm"];
+        for provider in providers {
+            let schedule = ProviderCostSchedule::conservative_assumed(provider, "BTC-USD", Some("acct-a"), provider.contains("binance_") && provider != "binance_spot");
+            schedule.validate().unwrap();
+            assert_eq!(schedule.provider_id, provider);
+            assert_eq!(schedule.commission.source, Some(CostSource::Assumed));
+            assert_ne!(schedule.instrument_id, "BTCUSDT");
+        }
+    }
+
+    #[test]
+    fn run_override_precedes_account_and_provider_default() {
+        let defaults = ProviderCostSchedule::conservative_assumed("exness", "EURUSD", Some("account-1"), false);
+        let account = ProviderCostOverrides { commission_bps: Some(8.0), ..Default::default() };
+        let run = ProviderCostOverrides { commission_bps: Some(3.0), ..Default::default() };
+        let resolved = resolve_schedule(defaults, Some(&account), Some(&run)).unwrap();
+        assert_eq!(resolved.commission.value, Some(3.0));
+        assert_eq!(resolved.commission.override_level, Some(CostOverrideLevel::Run));
+    }
+
+    #[test]
+    fn account_override_precedes_provider_default() {
+        let defaults = ProviderCostSchedule::conservative_assumed("alpaca", "AAPL", Some("account-1"), false);
+        let account = ProviderCostOverrides { slippage_bps: Some(2.0), ..Default::default() };
+        let resolved = resolve_schedule(defaults, Some(&account), None).unwrap();
+        assert_eq!(resolved.slippage.value, Some(2.0));
+        assert_eq!(resolved.slippage.override_level, Some(CostOverrideLevel::Account));
+    }
+
+    #[test]
+    fn invalid_and_non_finite_overrides_fail_closed() {
+        let defaults = ProviderCostSchedule::conservative_assumed("binance_usdm", "BTCUSDT", None, true);
+        for value in [-1.0, f64::NAN, f64::INFINITY] {
+            let run = ProviderCostOverrides { commission_bps: Some(value), ..Default::default() };
+            assert!(resolve_schedule(defaults.clone(), None, Some(&run)).is_err());
+        }
+    }
+
+    #[test]
+    fn funding_is_explicitly_not_applicable_for_cash_and_equity_models() {
+        for provider in ["alpaca", "binance_spot"] {
+            let schedule = ProviderCostSchedule::conservative_assumed(provider, "SPOT", None, false);
+            assert_eq!(schedule.funding.availability, CostAvailability::NotApplicable);
+            assert!(schedule.funding.value.is_none());
+        }
+    }
+}
