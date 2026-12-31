@@ -333,6 +333,41 @@ impl PaperAccount {
             last_adaptive_price: None,
         }
     }
+    /// Train only the exact prediction that opened a now fully closed paper
+    /// position, using the cumulative realized result after all partial exits.
+    /// The normalized target is net P&L divided by the immutable opening
+    /// notional; the learner enforces decision identity and one-time maturity.
+    fn mature_completed_paper_outcome(
+        &mut self,
+        position: &OpenPosition,
+        available_at_ms: i64,
+    ) -> bool {
+        let (Some(decision_id), Some(schema)) = (
+            position.adaptive_decision_id.as_deref(),
+            self.adaptive_schema.as_ref(),
+        ) else {
+            return false;
+        };
+        if !position.adaptive_risk_budget.is_finite()
+            || position.adaptive_risk_budget <= 0.0
+            || !position.adaptive_realized_net_pnl.is_finite()
+            || available_at_ms <= position.entry_ts_ms
+        {
+            return false;
+        }
+        let normalized_net_outcome =
+            (position.adaptive_realized_net_pnl / position.adaptive_risk_budget).clamp(-1.0, 1.0);
+        let Some(learner) = self.adaptive_learner.as_mut() else {
+            return false;
+        };
+        learner.mature_live_position_outcome(
+            schema,
+            decision_id,
+            available_at_ms,
+            normalized_net_outcome,
+        ).unwrap_or(false)
+    }
+
     fn record_order(&mut self, mut order: PaperOrderLifecycle) {
         if let Some(previous) = self.latest_order.as_ref()
             .filter(|previous| previous.order_id == order.order_id).cloned() {
@@ -777,30 +812,10 @@ impl PaperAccount {
                             // fee-inclusive result back to the same pending
                             // Mechanics prediction; never train on an open or
                             // partially exited position.
-                            if let (Some(decision_id), Some(schema), Some(learner)) = (
-                                open.adaptive_decision_id.as_deref(),
-                                self.adaptive_schema.as_ref(),
-                                self.adaptive_learner.as_mut(),
-                            ) {
-                                if open.adaptive_risk_budget.is_finite()
-                                    && open.adaptive_risk_budget > 0.0
-                                    && open.adaptive_realized_net_pnl.is_finite()
-                                    && event.ts_ms > open.entry_ts_ms
-                                {
-                                    let normalized_net_outcome =
-                                        (open.adaptive_realized_net_pnl / open.adaptive_risk_budget)
-                                            .clamp(-1.0, 1.0);
-                                    // False means this exact label was already
-                                    // matured by the causal forward-price path.
-                                    // The decision-id guard prevents duplicate updates.
-                                    let _ = learner.mature_live_position_outcome(
-                                        schema,
-                                        decision_id,
-                                        event.ts_ms,
-                                        normalized_net_outcome,
-                                    );
-                                }
-                            }
+                            // A false result means this exact label was already
+                            // matured by the causal forward-price path or the
+                            // position predates execution-linked Mechanics labels.
+                            let _ = self.mature_completed_paper_outcome(&open, event.ts_ms);
                             execution = exit_reason.map(str::to_owned).unwrap_or_else(|| if action.signal_ts_ms == event.ts_ms { "exited_long" } else { "filled_pending_sell" }.into());
                         }
                     } else {
@@ -1449,6 +1464,62 @@ mod tests {
         let restored: PaperSession = serde_json::from_slice(&serde_json::to_vec(&first).unwrap()).unwrap();
         assert_eq!(restored.instrument_worker_keys("owner-a"), vec![first_key]);
     }
+    #[test]
+    fn completed_paper_position_matures_its_exact_mechanics_prediction_once() {
+        let schema = crate::adaptive_mechanics::AdaptiveVariableSchema {
+            instrument_id: "BTCUSDT".into(),
+            venue_id: "venue-a".into(),
+            market_type: "crypto".into(),
+            variables: vec![crate::adaptive_mechanics::AdaptiveVariableDefinition {
+                key: "momentum".into(),
+                label: "Momentum".into(),
+                source: "provider".into(),
+                prior_directional_weight: 1.0,
+            }],
+            schema_fingerprint: "test-schema".into(),
+        };
+        let mut account = PaperAccount::new(config());
+        account.adaptive_schema = Some(schema.clone());
+        let mut learner = crate::adaptive_mechanics::AdaptiveRelationshipState::new(&schema).unwrap();
+        learner.pending_directional_outcomes.push(
+            crate::adaptive_mechanics::PendingDirectionalOutcome {
+                decision_id: "test-schema:1000".into(),
+                edge_id: Some("validated-edge".into()),
+                decision_action: "buy".into(),
+                decision_ts_ms: 1_000,
+                label_due_at_ms: 60_000,
+                reference_price: 100.0,
+                round_trip_cost_bps: 2.0,
+                feature_values: vec![Some(0.8)],
+                feature_qualities: vec![1.0],
+            },
+        );
+        account.adaptive_learner = Some(learner);
+        let position = OpenPosition {
+            entry_ts_ms: 1_100,
+            entry_event_id: "entry-event".into(),
+            strategy_version: "poke-adaptive:test-schema".into(),
+            quantity: 10.0,
+            entry_price: 100.0,
+            entry_fee: 1.0,
+            stop_loss_price: None,
+            take_profit_price: None,
+            trailing_stop_price: None,
+            highest_bid: Some(100.0),
+            adaptive_decision_id: Some("test-schema:1000".into()),
+            adaptive_risk_budget: 1_000.0,
+            adaptive_realized_net_pnl: 125.0,
+        };
+
+        assert!(account.mature_completed_paper_outcome(&position, 2_000));
+        let learner = account.adaptive_learner.as_ref().unwrap();
+        assert!(learner.pending_directional_outcomes.is_empty());
+        assert_eq!(learner.directional_outcomes_matured, 1);
+        assert_eq!(learner.directional_weight_observations, vec![1]);
+        assert!(!account.mature_completed_paper_outcome(&position, 2_001));
+        assert_eq!(learner.directional_outcomes_matured, 1);
+    }
+
     #[test]
     fn partial_order_remains_partial_when_later_market_data_is_missing() {
         let mut account = PaperAccount::new(config());
