@@ -433,7 +433,11 @@ impl HierarchicalVectorLearner {
                 if source_node == &target_node { continue; }
                 let key = relationship_state_key(source_node, &target_node);
                 let target_normalization = serde_json::to_string(&target.normalization).unwrap_or_default();
-                let fingerprint = format!("{source_node}|{target_node}|{source_normalization}|{target_normalization}");
+                let fingerprint = if source_node.starts_with("feeder:") {
+                    format!("{source_normalization}|{target_normalization}")
+                } else {
+                    format!("{source_node}|{target_node}|{source_normalization}|{target_normalization}")
+                };
                 feeder_relationships.insert(key, FeederRelationshipState::new(
                     stored_relationship_source(source_node, &target_node), target.key.clone(),
                     source_provenance.clone(), target.source.clone(), fingerprint));
@@ -452,7 +456,11 @@ impl HierarchicalVectorLearner {
             for (target_node, target_provenance, target_normalization) in &target_nodes {
                 if source_node == target_node { continue; }
                 let key = relationship_state_key(source_node, target_node);
-                let fingerprint = format!("{source_node}|{target_node}|{source_normalization}|{target_normalization}");
+                let fingerprint = if source_node.starts_with("mainstream:") && target_node.starts_with("mainstream:") {
+                    "signed-mainstream-coordinate-v1".to_owned()
+                } else {
+                    format!("{source_node}|{target_node}|{source_normalization}|{target_normalization}")
+                };
                 let target_key = target_node.strip_prefix("mainstream:")
                     .unwrap_or(target_node.as_str()).to_owned();
                 mainstream_relationships.insert(key, FeederRelationshipState::new(
@@ -1021,11 +1029,24 @@ impl HierarchicalVectorLearner {
             }
             state.feeder_relationships = expanded;
         }
-        if (state.mainstream_relationships.is_empty() && !expected.mainstream_relationships.is_empty())
-            || state.mainstream_relationships.values().any(|relationship|
-                relationship.source_provenance.is_empty() || relationship.target_provenance.is_empty()
-                    || relationship.normalization_fingerprint.is_empty()) {
+        if state.mainstream_relationships.values().any(|relationship|
+            relationship.source_provenance.is_empty() || relationship.target_provenance.is_empty()
+                || relationship.normalization_fingerprint.is_empty()) {
             state.mainstream_relationships = expected.mainstream_relationships.clone();
+        } else if state.mainstream_relationships.keys().collect::<Vec<_>>()
+            != expected.mainstream_relationships.keys().collect::<Vec<_>>() {
+            // Expand legacy mainstream-only checkpoints while retaining compatible
+            // learned mainstream-to-mainstream coefficients and validation history.
+            let previous = std::mem::take(&mut state.mainstream_relationships);
+            let mut expanded = expected.mainstream_relationships.clone();
+            for (key, relationship) in previous {
+                if expanded.get(&key).is_some_and(|candidate|
+                    candidate.source_provenance == relationship.source_provenance
+                        && candidate.target_provenance == relationship.target_provenance) {
+                    expanded.insert(key, relationship);
+                }
+            }
+            state.mainstream_relationships = expanded;
         }
         if state.schema_fingerprint!=expected.schema_fingerprint || state.feeder_keys!=expected.feeder_keys
             || state.mainstream_keys!=expected.mainstream_keys
@@ -1042,8 +1063,10 @@ impl HierarchicalVectorLearner {
                     || relationship.source_provenance.trim().is_empty()
                     || relationship.target_provenance.trim().is_empty()
                     || relationship.normalization_fingerprint.trim().is_empty()
-                    || !expected.mainstream_keys.contains(&relationship.source_key)
-                    || !expected.mainstream_keys.contains(&relationship.target_key)
+                    || previous_relationship_source_key(&relationship.source_key,
+                        &expected.feeder_keys, &expected.mainstream_keys).is_none()
+                    || (!expected.mainstream_keys.contains(&relationship.target_key)
+                        && relationship.target_key != "market:aggregate")
                     || !relationship.signed_influence.is_finite() || !(-1.0..=1.0).contains(&relationship.signed_influence)
                     || !relationship.weight.is_finite() || !(0.0..=1.0).contains(&relationship.weight)
                     || !relationship.confidence.is_finite() || !(0.0..=1.0).contains(&relationship.confidence)
@@ -1081,12 +1104,21 @@ impl HierarchicalVectorLearner {
                 (!active.is_empty() && (total - 1.0).abs() > 1e-6)
                     || (active.is_empty() && total.abs() > 1e-9)
             }))
+            || {
+                let active = state.mainstream_relationships.values()
+                    .filter(|relationship| relationship.target_key == "market:aggregate" && relationship.status == "active")
+                    .collect::<Vec<_>>();
+                let total = active.iter().map(|relationship| relationship.weight).sum::<f64>();
+                (!active.is_empty() && (total - 1.0).abs() > 1e-6)
+                    || (active.is_empty() && total.abs() > 1e-9)
+            }
             || state.feeder_relationships.values().any(|relationship| {
                 relationship.source_key == relationship.target_key
                     || relationship.source_provenance.trim().is_empty()
                     || relationship.target_provenance.trim().is_empty()
                     || relationship.normalization_fingerprint.trim().is_empty()
-                    || !expected.feeder_keys.contains(&relationship.source_key)
+                    || previous_relationship_source_key(&relationship.source_key,
+                        &expected.feeder_keys, &expected.mainstream_keys).is_none()
                     || !expected.feeder_keys.contains(&relationship.target_key)
                     || relationship.training.count > 10_000_000
                     || relationship.validation_samples > 1_000_000
@@ -1294,7 +1326,7 @@ mod tests {
         let legacy_bytes = serde_json::to_vec(&legacy).unwrap();
         let migrated = HierarchicalVectorLearner::restore(&s, &legacy_bytes).unwrap();
         assert_eq!(migrated.feeder_relationships.len(), 6);
-        assert_eq!(migrated.mainstream_relationships.len(), 2);
+        assert_eq!(migrated.mainstream_relationships.len(), HierarchicalVectorLearner::new(&s).unwrap().mainstream_relationships.len());
         assert!(migrated.feeder_relationships.values()
             .chain(migrated.mainstream_relationships.values())
             .all(|relationship| relationship.status == "candidate" && relationship.weight == 0.0));
