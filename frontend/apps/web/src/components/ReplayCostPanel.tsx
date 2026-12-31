@@ -69,13 +69,13 @@ export default function ReplayCostPanel({ authenticated }: Props) {
     return run?.symbol || summary?.symbol || schedule?.instrument_id || selectedId;
   }, [runs, selectedId, summary, schedule]);
 
-  return <section className="account-page-card qoin-replay-cost-panel" aria-label="Historical replay cost schedule">
+  return <section className="account-page-card qoin-replay-cost-panel" aria-label="Historical replay cost schedule" style={{ marginTop: 14, padding: 16, border: "1px solid #303843", borderRadius: 12, background: "#10151B" }}>
     <div className="coverage-heading">
       <div><p className="eyebrow">HISTORICAL REPLAY</p><h3>Effective trading costs</h3>
         <p>Immutable cost schedule captured by the original run. Replay reads this snapshot; it does not recalculate changed provider defaults.</p>
       </div>
-      {runs.length ? <label className="qoin-replay-run-select">Saved run
-        <select value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>
+      {runs.length ? <label className="qoin-replay-run-select" style={{ display: "grid", gap: 5, color: "#AAB3BF", fontSize: 12 }}>Saved run
+        <select style={{ minWidth: 180, padding: "8px 10px", borderRadius: 8, color: "#F4F6F8", background: "#171E27", border: "1px solid #39424E" }} value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>
           {runs.map((run) => <option key={run.run_id} value={run.run_id}>{run.provider || run.config?.provider || run.config?.broker_id || "Replay"} · {run.symbol || run.run_id}</option>)}
         </select>
       </label> : null}
@@ -83,17 +83,17 @@ export default function ReplayCostPanel({ authenticated }: Props) {
     {status ? <p role="status" className="disclaimer">{status}</p> : null}
     {loading ? <p className="disclaimer">Loading saved cost snapshot…</p> : null}
     {schedule ? <>
-      <div className="qoin-replay-cost-meta"><strong>{schedule.provider_id}</strong><span>{title}</span><small>Run {summary?.run_id}</small></div>
-      <div className="qoin-replay-cost-grid">
+      <div className="qoin-replay-cost-meta" style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", marginTop: 12, color: "#F0B90B" }}><strong>{schedule.provider_id}</strong><span>{title}</span><small>Run {summary?.run_id}</small></div>
+      <div className="qoin-replay-cost-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 10, marginTop: 12 }}>
         {fields.map(([key, label]) => {
           const field = schedule[key] as QoinCostField;
-          return <article className="qoin-replay-cost-item" key={key}>
-            <div className="qoin-replay-cost-title"><strong>{label}</strong>
-              {field.source ? <span className={field.source === "published" ? "qoin-cost-source published" : "qoin-cost-source assumed"}>{field.source}</span> : null}
+          return <article className="qoin-replay-cost-item" key={key} style={{ padding: 12, border: "1px solid #303843", borderRadius: 10, background: "#0B0E11" }}>
+            <div className="qoin-replay-cost-title" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}><strong>{label}</strong>
+              {field.source ? <span className={field.source === "published" ? "qoin-cost-source published" : "qoin-cost-source assumed"} style={{ color: field.source === "published" ? "#9BE2B0" : "#FFD36A", background: field.source === "published" ? "#183326" : "#3A2D13", borderRadius: 8, padding: "3px 7px", fontSize: 10, fontWeight: 800 }}>{field.source}</span> : null}
             </div>
-            <strong className="qoin-replay-cost-value">{displayValue(field)}</strong>
-            <small>Override: {field.override_level?.replaceAll("_", " ") || "—"}</small>
-            <p>{field.source_reference || "No source reference was recorded."}</p>
+            <strong className="qoin-replay-cost-value" style={{ display: "block", marginTop: 8, color: "#FFFFFF", fontSize: 14 }}>{displayValue(field)}</strong>
+            <small style={{ display: "block", marginTop: 5, color: "#AAB3BF" }}>Override: {field.override_level?.replaceAll("_", " ") || "—"}</small>
+            <p style={{ color: "#8D98A6", fontSize: 11, lineHeight: 1.5, overflowWrap: "anywhere" }}>{field.source_reference || "No source reference was recorded."}</p>
           </article>;
         })}
       </div>
