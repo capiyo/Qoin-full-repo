@@ -2073,3 +2073,12 @@ Implement a restart-discoverable consumer for `adaptive_live_position_outcomes` 
 
 
 - `af1ebd22f64c4f9a084d86e1f409efb7432b34a9` narrows the holdback from edge-wide to the exact `(edge_id, decision_ts_ms)` pair. Other never-executed decisions associated with the same evolving edge can still mature through the research path.
+
+## 2026-12-31 — Finalized Live outcome learning bridge
+
+- Added an exact executed-position maturity method to the existing AdaptiveRelationshipState. It consumes only the held-back (edge_id, decision_ts_ms) directional sample and updates directional coefficients, normalized importance weights, signed influence, observation counts and maturity counters.
+- Added a durable finalized-position consumer in provider_feeder_adapter.rs. It validates the immutable opening association fence, account Mechanics decision, schema, edge generation and opening risk plan. The learner target is tanh(net_realized_pnl_account_currency / opening_risk_budget_account_currency); missing or invalid risk basis fails closed.
+- The same consumer matures the exact pending hierarchical feeder/mainstream/market sample with the identical normalized outcome. Directional and hierarchy checkpoints plus outcome/decision idempotency markers are persisted together through one revision-fenced MongoDB update.
+- Added a continuously running, Mongo-lease-fenced outbox worker. It acknowledges adaptive_live_position_outcomes only after both learner checkpoints have advanced. A crash after checkpoint persistence but before outbox acknowledgement is recovered through the persisted idempotency markers.
+- Corrected account-session hierarchy checkpoint serialization to consistently persist BSON documents and restore through the typed learner; the prior JSON/BSON byte conversion was incompatible with the learner's JSON checkpoint format.
+- No tests, formatter, build or CI were run in this change. Runtime behavior and compilation remain unverified until an authorized validation run.
