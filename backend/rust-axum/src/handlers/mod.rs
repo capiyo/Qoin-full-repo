@@ -8094,7 +8094,7 @@ pub(crate) async fn ingest(
                     let Some(edge_id) = sample.edge_id.as_deref() else { continue; };
                     let gross_directional_bps =
                         (label_price - sample.reference_price) / sample.reference_price
-                            * 10_000.0 * match sample.decision_action.as_str() { "BUY" => 1.0, "SELL" => -1.0, _ => continue };
+                            * 10_000.0 * if sample.decision_action.eq_ignore_ascii_case("buy") { 1.0 } else if sample.decision_action.eq_ignore_ascii_case("sell") { -1.0 } else { continue };
                     let signed_net_outcome_bps = gross_directional_bps - sample.round_trip_cost_bps;
                     if !signed_net_outcome_bps.is_finite() { continue; }
                     match crate::provider_feeder_adapter::mature_edge_outcome_for_workflows(
