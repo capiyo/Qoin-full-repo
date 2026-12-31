@@ -544,10 +544,7 @@ pub(crate) async fn mature_finalized_live_position(
     }, None).await.map_err(|error| format!("account learning checkpoint lookup failed: {error}"))?
         .ok_or_else(|| "account-local learning checkpoint is missing".to_owned())?;
     let decision_marker = format!("{}|{}|{}", outcome.opening_account_mechanics_decision_id,
-        outcome.opening_edge_id, decision.get_i64("event_time_ms")
-            .or_else(|_| decision.get_i32("event_time_ms").map(i64::from)
-                .map_err(|_| mongodb::bson::document::ValueAccessError::NotPresent))
-            .unwrap_or_default());
+        outcome.opening_edge_id, decision_ts_ms);
     if session.get_array("applied_live_position_outcome_ids").ok()
         .is_some_and(|ids| ids.iter().any(|value| value.as_str() == Some(outcome_id.as_str())))
         || session.get_array("applied_live_position_decision_ids").ok()
