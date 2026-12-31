@@ -15,6 +15,29 @@ fn deterministic_relationship_holdout(edge_id: &str, decision_ts_ms: i64) -> boo
     hash % 5 == 0
 }
 
+fn relationship_layer_identity(node_id: &str) -> &'static str {
+    if node_id.starts_with("feeder:") { "feeder" }
+    else if node_id.starts_with("mainstream:") { "mainstream" }
+    else if node_id == "market:aggregate" { "market" }
+    else { "unknown" }
+}
+
+fn relationship_source_layer(source_key: &str, feeder_keys: &[String], mainstream_keys: &[String]) -> Option<&'static str> {
+    if let Some(key) = source_key.strip_prefix("feeder:") {
+        feeder_keys.iter().any(|candidate| candidate.as_str() == key).then_some("feeder")
+    } else if let Some(key) = source_key.strip_prefix("mainstream:") {
+        mainstream_keys.iter().any(|candidate| candidate.as_str() == key).then_some("mainstream")
+    } else if source_key == "market:aggregate" {
+        Some("market")
+    } else if feeder_keys.iter().any(|candidate| candidate.as_str() == source_key) {
+        Some("feeder")
+    } else if mainstream_keys.iter().any(|candidate| candidate.as_str() == source_key) {
+        Some("mainstream")
+    } else {
+        None
+    }
+}
+
 fn relationship_state_key(source_node: &str, target_node: &str) -> String {
     if let (Some(source), Some(target)) = (source_node.strip_prefix("feeder:"), target_node.strip_prefix("feeder:")) {
         return format!("{source}->{target}");
@@ -276,6 +299,10 @@ impl PairAccumulator {
 pub struct FeederRelationshipState {
     pub source_key: String,
     pub target_key: String,
+    #[serde(default)]
+    pub source_layer: String,
+    #[serde(default)]
+    pub target_layer: String,
     /// Stable source definitions retained with the learned relationship.
     #[serde(default)]
     pub source_provenance: String,
@@ -307,9 +334,9 @@ pub struct FeederRelationshipState {
     pub status_reason: String,
 }
 impl FeederRelationshipState {
-    fn new(source_key: String, target_key: String, source_provenance: String,
-        target_provenance: String, normalization_fingerprint: String) -> Self {
-        Self { source_key, target_key, source_provenance, target_provenance,
+    fn new(source_key: String, target_key: String, source_layer: String, target_layer: String,
+        source_provenance: String, target_provenance: String, normalization_fingerprint: String) -> Self {
+        Self { source_key, target_key, source_layer, target_layer, source_provenance, target_provenance,
             normalization_fingerprint, matured_outcomes: 0, training: PairAccumulator::default(),
             validation_samples: 0, validation_baseline_sse: 0.0,
             validation_model_sse: 0.0, signed_influence: 0.0,
@@ -484,6 +511,7 @@ impl HierarchicalVectorLearner {
                 };
                 feeder_relationships.insert(key, FeederRelationshipState::new(
                     stored_relationship_source(source_node, &target_node), target.key.clone(),
+                    relationship_layer_identity(source_node).to_owned(), "feeder".to_owned(),
                     source_provenance.clone(), target.source.clone(), fingerprint));
             }
         }
@@ -509,6 +537,8 @@ impl HierarchicalVectorLearner {
                     .unwrap_or(target_node.as_str()).to_owned();
                 mainstream_relationships.insert(key, FeederRelationshipState::new(
                     stored_relationship_source(source_node, target_node), target_key,
+                    relationship_layer_identity(source_node).to_owned(),
+                    relationship_layer_identity(target_node).to_owned(),
                     source_provenance.clone(), target_provenance.clone(), fingerprint));
             }
         }
@@ -871,7 +901,9 @@ impl HierarchicalVectorLearner {
             let compatible = migrated.feeder_relationships.get(key).is_some_and(|next|
                 next.normalization_fingerprint == relationship.normalization_fingerprint
                     && next.source_provenance == relationship.source_provenance
-                    && next.target_provenance == relationship.target_provenance);
+                    && next.target_provenance == relationship.target_provenance
+                    && next.source_layer == relationship.source_layer
+                    && next.target_layer == relationship.target_layer);
             if compatible && relationship.status != "deactivated" {
                 migrated.feeder_relationships.insert(key.clone(), relationship.clone());
             } else if migrated.feeder_relationships.len().saturating_add(migrated.mainstream_relationships.len())
@@ -897,6 +929,8 @@ impl HierarchicalVectorLearner {
             let compatible = migrated.mainstream_relationships.get(key).is_some_and(|next|
                 next.source_provenance == relationship.source_provenance
                     && next.target_provenance == relationship.target_provenance
+                    && next.source_layer == relationship.source_layer
+                    && next.target_layer == relationship.target_layer
                     && next.normalization_fingerprint == relationship.normalization_fingerprint);
             if compatible && relationship.status != "deactivated" {
                 migrated.mainstream_relationships.insert(key.clone(), relationship.clone());
