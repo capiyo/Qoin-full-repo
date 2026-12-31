@@ -704,10 +704,12 @@ impl HierarchicalVectorLearner {
         // been calculated. This makes relationship application independent of
         // iteration order and prevents same-bar or recursive propagation.
         self.previous_layer_values = normalized.iter()
-            .filter_map(|feeder| feeder.interconnected_directional_value
+            .filter_map(|feeder| feeder.directional_value
                 .map(|value| (format!("feeder:{}", feeder.key), value)))
-            .chain(mainstreams.iter().filter_map(|mainstream| mainstream.directional_value
+            .chain(mainstreams.iter().filter_map(|mainstream| mainstream.base_directional_value
                 .map(|value| (format!("mainstream:{}", mainstream.key), value))))
+            // Market is a derived target whose exact coordinate is captured in
+            // the decision sample; it remains the quality-weighted aggregate.
             .chain(market_value.map(|value| ("market:aggregate".to_owned(), value)))
             .collect();
         self.observations=self.observations.saturating_add(1);
