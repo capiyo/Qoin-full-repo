@@ -54,16 +54,14 @@ fn previous_relationship_source_key(source_key: &str, feeder_keys: &[String], ma
 fn relationship_training_values(
     feeder_values: &BTreeMap<String, f64>,
     mainstream_values: &BTreeMap<String, f64>,
+    market_value: Option<f64>,
 ) -> BTreeMap<String, f64> {
     let mut values = feeder_values.iter().map(|(key, value)|
         (format!("feeder:{key}"), 2.0 * *value - 1.0)).collect::<BTreeMap<_, _>>();
     values.extend(mainstream_values.iter().map(|(key, value)|
         (format!("mainstream:{key}"), *value)));
-    if !mainstream_values.is_empty() {
-        let market = mainstream_values.values().sum::<f64>() / mainstream_values.len() as f64;
-        if market.is_finite() {
-            values.insert("market:aggregate".to_owned(), market.clamp(-1.0, 1.0));
-        }
+    if let Some(market) = market_value.filter(|value| value.is_finite() && (-1.0..=1.0).contains(value)) {
+        values.insert("market:aggregate".to_owned(), market);
     }
     values
 }
@@ -354,6 +352,9 @@ pub struct PendingFeederOutcome {
     pub feeder_values: BTreeMap<String, f64>,
     #[serde(default)]
     pub mainstream_values: BTreeMap<String, f64>,
+    /// Exact quality-weighted market coordinate captured with the decision.
+    #[serde(default)]
+    pub market_value: Option<f64>,
 }
 
 pub type MainstreamRelationshipState = FeederRelationshipState;
@@ -420,7 +421,7 @@ impl HierarchicalVectorLearner {
                 "signed-mainstream-coordinate-v1".to_owned()));
         }
         source_nodes.push(("market:aggregate".to_owned(),
-            "derived:mean_available_mainstream_coordinate".to_owned(),
+            "derived:quality_weighted_market_aggregate".to_owned(),
             "signed-market-coordinate-v1".to_owned()));
 
         // The existing two relationship collections are partitioned by target
@@ -449,7 +450,7 @@ impl HierarchicalVectorLearner {
                 "signed-mainstream-coordinate-v1".to_owned()))
             .collect::<Vec<_>>();
         target_nodes.push(("market:aggregate".to_owned(),
-            "derived:mean_available_mainstream_coordinate".to_owned(),
+            "derived:quality_weighted_market_aggregate".to_owned(),
             "signed-market-coordinate-v1".to_owned()));
         for (source_node, source_provenance, source_normalization) in &source_nodes {
             for (target_node, target_provenance, target_normalization) in &target_nodes {
@@ -842,7 +843,7 @@ impl HierarchicalVectorLearner {
         migrated.pending_outcomes = old.pending_outcomes.into_iter().filter_map(|mut sample| {
             sample.feeder_values.retain(|key, _| compatible_feeder_keys.contains(key));
             sample.mainstream_values.retain(|key, _| migrated.mainstream_keys.contains(key));
-            if sample.feeder_values.is_empty() && sample.mainstream_values.is_empty() { None } else { Some(sample) }
+            if sample.feeder_values.is_empty() && sample.mainstream_values.is_empty() && sample.market_value.is_none() { None } else { Some(sample) }
         }).take(512).collect();
         migrated.observations = old.observations;
         migrated.last_event_time_ms = old.last_event_time_ms;
@@ -876,29 +877,37 @@ impl HierarchicalVectorLearner {
 
     pub fn queue_edge_outcome_with_mainstreams(&mut self, edge_id: &str, decision_ts_ms: i64,
         feeder_values: BTreeMap<String, f64>, mainstream_values: BTreeMap<String, f64>) -> Result<(), String> {
+        self.queue_edge_outcome_with_market(edge_id, decision_ts_ms, feeder_values, mainstream_values, None)
+    }
+
+    pub fn queue_edge_outcome_with_market(&mut self, edge_id: &str, decision_ts_ms: i64,
+        feeder_values: BTreeMap<String, f64>, mainstream_values: BTreeMap<String, f64>,
+        market_value: Option<f64>) -> Result<(), String> {
         if edge_id.trim().is_empty() || decision_ts_ms <= 0
-            || (feeder_values.is_empty() && mainstream_values.is_empty())
+            || (feeder_values.is_empty() && mainstream_values.is_empty() && market_value.is_none())
             || feeder_values.iter().any(|(key, value)| !self.feeder_keys.contains(key)
                 || !value.is_finite() || !(0.0..=1.0).contains(value))
             || mainstream_values.iter().any(|(key, value)| !self.mainstream_keys.contains(key)
-                || !value.is_finite() || !(-1.0..=1.0).contains(value)) {
+                || !value.is_finite() || !(-1.0..=1.0).contains(value))
+            || market_value.is_some_and(|value| !value.is_finite() || !(-1.0..=1.0).contains(&value)) {
             return Err("invalid pending hierarchical outcome".into());
         }
         if let Some(existing) = self.pending_outcomes.iter().find(|sample|
             sample.edge_id == edge_id && sample.decision_ts_ms == decision_ts_ms) {
             if existing.feeder_values != feeder_values
-                || (!existing.mainstream_values.is_empty() && existing.mainstream_values != mainstream_values) {
+                || (!existing.mainstream_values.is_empty() && existing.mainstream_values != mainstream_values)
+                || existing.market_value != market_value {
                 return Err("duplicate pending outcome has conflicting hierarchical features".into());
             }
-            // Older feeder-only pending samples remain idempotent across the
-            // mainstream-network schema addition; never rewrite their features.
+            // Legacy pending labels remain immutable; new source coordinates
+            // cannot be retroactively added to an already captured decision.
             return Ok(());
         }
         if self.pending_outcomes.len() >= 512 {
             return Err("pending hierarchical outcome capacity exceeded".into());
         }
         self.pending_outcomes.push(PendingFeederOutcome { edge_id: edge_id.to_owned(),
-            decision_ts_ms, feeder_values, mainstream_values });
+            decision_ts_ms, feeder_values, mainstream_values, market_value });
         Ok(())
     }
 
@@ -916,9 +925,9 @@ impl HierarchicalVectorLearner {
         let sample = self.pending_outcomes.remove(index);
         self.learn_outcome(schema, &sample.feeder_values, signed_outcome, 0.01)?;
         self.learn_feeder_relationships(schema, &sample.feeder_values, &sample.mainstream_values,
-            edge_id, decision_ts_ms, signed_outcome)?;
+            sample.market_value, edge_id, decision_ts_ms, signed_outcome)?;
         self.learn_mainstream_relationships(schema, &sample.feeder_values, &sample.mainstream_values,
-            edge_id, decision_ts_ms, signed_outcome)?;
+            sample.market_value, edge_id, decision_ts_ms, signed_outcome)?;
         Ok(true)
     }
 
@@ -927,12 +936,12 @@ impl HierarchicalVectorLearner {
     /// samples out of coefficient fitting. Active links are applied on later bars.
     fn learn_feeder_relationships(&mut self, schema: &HierarchicalVectorSchema,
         feeder_values: &BTreeMap<String, f64>, mainstream_values: &BTreeMap<String, f64>,
-        edge_id: &str, decision_ts_ms: i64, signed_outcome: f64) -> Result<(), String> {
+        market_value: Option<f64>, edge_id: &str, decision_ts_ms: i64, signed_outcome: f64) -> Result<(), String> {
         if decision_ts_ms <= 0 || !signed_outcome.is_finite()
             || !(-1.0..=1.0).contains(&signed_outcome) {
             return Err("invalid causal feeder relationship label".into());
         }
-        let values = relationship_training_values(feeder_values, mainstream_values);
+        let values = relationship_training_values(feeder_values, mainstream_values, market_value);
         let sources = values.iter().collect::<Vec<_>>();
         for target in schema.mainstreams.iter().flat_map(|mainstream| mainstream.feeders.iter()) {
             let target_node = format!("feeder:{}", target.key);
@@ -963,12 +972,12 @@ impl HierarchicalVectorLearner {
 
     fn learn_mainstream_relationships(&mut self, schema: &HierarchicalVectorSchema,
         feeder_values: &BTreeMap<String, f64>, mainstream_values: &BTreeMap<String, f64>,
-        edge_id: &str, decision_ts_ms: i64, signed_outcome: f64) -> Result<(), String> {
+        market_value: Option<f64>, edge_id: &str, decision_ts_ms: i64, signed_outcome: f64) -> Result<(), String> {
         if decision_ts_ms <= 0 || !signed_outcome.is_finite()
             || !(-1.0..=1.0).contains(&signed_outcome) {
             return Err("invalid causal mainstream relationship label".into());
         }
-        let values = relationship_training_values(feeder_values, mainstream_values);
+        let values = relationship_training_values(feeder_values, mainstream_values, market_value);
         let sources = values.iter().collect::<Vec<_>>();
         let mut targets = schema.mainstreams.iter()
             .map(|mainstream| format!("mainstream:{}", mainstream.key)).collect::<Vec<_>>();
@@ -1145,7 +1154,8 @@ impl HierarchicalVectorLearner {
                 || sample.feeder_values.iter().any(|(key,value)| !expected.feeder_keys.contains(key)
                     || !value.is_finite() || !(0.0..=1.0).contains(value))
                 || sample.mainstream_values.iter().any(|(key,value)| !expected.mainstream_keys.contains(key)
-                    || !value.is_finite() || !(-1.0..=1.0).contains(value)))
+                    || !value.is_finite() || !(-1.0..=1.0).contains(value))
+                || sample.market_value.is_some_and(|value| !value.is_finite() || !(-1.0..=1.0).contains(&value)))
             || state.feeder_influence.values().any(|v|!v.is_finite()||*v<0.0||*v>1.0)
             || schema.mainstreams.iter().any(|mainstream| {
                 let total = mainstream.feeders.iter()
@@ -1375,8 +1385,8 @@ mod tests {
         let mainstream_values = BTreeMap::from([
             ("volatility".to_owned(), 0.4), ("liquidity".to_owned(), -0.2),
         ]);
-        learner.queue_edge_outcome_with_mainstreams("cross-layer-edge", 100,
-            feeder_values, mainstream_values).unwrap();
+        learner.queue_edge_outcome_with_market("cross-layer-edge", 100,
+            feeder_values, mainstream_values, Some(0.1)).unwrap();
         assert!(learner.mature_edge_outcome(&s, "cross-layer-edge", 100, 200, 0.8).unwrap());
         assert_eq!(learner.feeder_relationships["ewma->depth"].training.count, 1);
         assert_eq!(learner.feeder_relationships["mainstream:liquidity->feeder:ewma"].training.count, 1);
