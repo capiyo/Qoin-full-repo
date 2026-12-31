@@ -640,7 +640,7 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
     }).collect::<Vec<_>>();
     let initial_capital = request.initial_capital.unwrap_or(1.0);
     let mut cost_schedule = match crate::providers::cost_schedule::resolve_for_run_with_account(
-        crate::providers::binance_coinm::cost_schedule::default_schedule(&canonical.instrument_id, None),
+        crate::providers::binance_coinm::cost_schedule::default_schedule(&canonical.instrument_id, request.account_id.as_deref()),
         request.account_cost_overrides.as_ref(), request.cost_overrides.as_ref(), request.fee_bps, request.slippage_bps,
     ) {
         Ok(schedule) => schedule,
