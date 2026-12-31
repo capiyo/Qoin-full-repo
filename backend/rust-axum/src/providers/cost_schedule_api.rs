@@ -133,30 +133,14 @@ pub(crate) async fn get_account_cost_overrides(
         Ok(owner) => owner,
         Err(status) => return (status, Json(json!({"error":"authenticated account access is required"}))),
     };
-    match linked_account(&state, &owner, &broker_id, &account_id).await {
-        Ok(true) => {},
-        Ok(false) => return (StatusCode::NOT_FOUND, Json(json!({"error":"linked broker account not found"}))),
-        Err(status) => return (status, Json(json!({"error":"broker account lookup unavailable"}))),
-    }
-    let account = match state.broker_accounts.find_one(doc! {
-        "owner_uid": &owner, "broker_id": &broker_id, "account_id": &account_id
-    }, None).await {
-        Ok(Some(account)) => account,
-        Ok(None) => return (StatusCode::NOT_FOUND, Json(json!({"error":"linked broker account not found"}))),
-        Err(error) => {
-            tracing::error!(%error, broker_id, account_id, "account cost override read failed");
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error":"account cost overrides unavailable"})));
-        }
-    };
-    let overrides = match account.get_document("cost_overrides") {
-        Ok(document) => match mongodb::bson::from_document::<ProviderCostOverrides>(document.clone()) {
-            Ok(value) => value,
-            Err(error) => {
-                tracing::error!(%error, broker_id, account_id, "stored account cost overrides are invalid");
-                return (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({"error":"stored account cost overrides are invalid"})));
-            }
-        },
-        Err(_) => ProviderCostOverrides::default(),
+    let overrides = match load_account_cost_overrides_from_collection(
+        &state.broker_accounts, &owner, &broker_id, &account_id,
+    ).await {
+        Ok(Some(value)) => value,
+        Ok(None) => ProviderCostOverrides::default(),
+        Err(StatusCode::NOT_FOUND) => return (StatusCode::NOT_FOUND, Json(json!({"error":"linked broker account not found"}))),
+        Err(StatusCode::UNPROCESSABLE_ENTITY) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({"error":"stored account cost overrides are invalid"}))),
+        Err(status) => return (status, Json(json!({"error":"account cost overrides unavailable"}))),
     };
     (StatusCode::OK, Json(json!({
         "broker_id":broker_id,
