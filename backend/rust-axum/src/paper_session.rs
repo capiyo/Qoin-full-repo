@@ -396,8 +396,8 @@ impl PaperAccount {
                 // already applied before a crash interrupted paper-state
                 // acknowledgement. Otherwise retain it for exact checkpoint
                 // restoration; never guess that an absent sample was consumed.
-                if learner.matured_live_position_outcome_ids.iter()
-                    .any(|decision_id| decision_id == &pending.decision_id)
+                if learner.matured_live_position_outcomes.iter()
+                    .any(|applied| applied.decision_id == pending.decision_id)
                 {
                     continue;
                 }
