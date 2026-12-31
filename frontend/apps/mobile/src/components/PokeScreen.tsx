@@ -309,7 +309,6 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
         }
       } else {
         await stopQoinPoke();
-        await stopQoinScanner();
       }
       await refresh(true);
       authRequested.current = false;
