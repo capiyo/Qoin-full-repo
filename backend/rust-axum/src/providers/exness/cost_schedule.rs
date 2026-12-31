@@ -3,6 +3,6 @@
 
 pub fn default_schedule(instrument_id: &str, account_id: Option<&str>) -> crate::providers::cost_schedule::ProviderCostSchedule {
     crate::providers::cost_schedule::ProviderCostSchedule::conservative_assumed(
-        "exness", instrument_id, account_id, false,
+        "exness", instrument_id, account_id, true,
     )
 }
