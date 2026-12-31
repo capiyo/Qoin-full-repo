@@ -411,9 +411,16 @@ pub(crate) async fn dispatch_backtest_provider(
     return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"account cost overrides could not be loaded"}))).into_response()
    }
   };
-  let overrides = account.get_document("cost_overrides").ok()
-   .and_then(|document| mongodb::bson::from_document::<crate::providers::cost_schedule::ProviderCostOverrides>(document.clone()).ok())
-   .unwrap_or_default();
+  let overrides = match account.get_document("cost_overrides") {
+   Ok(document) => match mongodb::bson::from_document::<crate::providers::cost_schedule::ProviderCostOverrides>(document.clone()) {
+    Ok(value) => value,
+    Err(error) => {
+     tracing::error!(%error, owner_uid, provider=%provider_id, account_id, "stored account cost overrides are invalid");
+     return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"stored account cost overrides are invalid"}))).into_response()
+    }
+   },
+   Err(_) => crate::providers::cost_schedule::ProviderCostOverrides::default(),
+  };
   if let Some(object) = input.as_object_mut() {
    object.insert("account_cost_overrides".into(), serde_json::to_value(overrides).unwrap_or(serde_json::Value::Null));
   }
