@@ -2123,3 +2123,5 @@ Implement a restart-discoverable consumer for `adaptive_live_position_outcomes` 
 - `579e3eefd5709355e7e84dca83323c802cdb3993` adds a checkpoint-restore regression test for replaying the same executed decision with a conflicting second result and asserting no second learner update.
 - The marker history is bounded at 4,096 identities and fails closed at capacity. This does not complete the broader Step 2 Poke/Mechanics/paper-execution acceptance.
 - No Rust build, formatter, tests, MongoDB integration test, frontend check, Android build or CI result has been observed for these exact commits. Changes remain **UNTESTED**. No deployment or real broker order was performed.
+
+- `e8b41aca16ba05a1922ca398f1c3d2b2e1652014` extends the Poke session regression test to replay a stale paper checkpoint after learner maturity and verify the pending outcome is acknowledged without a second weight update.
