@@ -1793,3 +1793,21 @@ Continue the full Adaptive Mechanics completion scope. Add regression coverage p
 
 - Regression source update: `adaptive_vector_hierarchy.rs::cross_layer_links_apply_previous_bar_sources_to_current_targets` now asserts that the next-bar source checkpoint contains the interconnected feeder output (`-0.5`) and adjusted mainstream output (`0.5`), rather than their pre-link base values. This is source coverage only and remains **UNTESTED**.
 - Commit: `edb6882ea832056b7a88766a8a253cb47052061d` — `Assert one-bar cross-layer influence propagation`.
+
+
+## Fee FX provenance and quote-rate isolation — 2026-12-30 — PARTIAL / UNTESTED
+
+- `5b1f401c31c27e0f5c320f50590f546a5f23a9bb` adds a required `source_id` to immutable `ExecutionFeeConversionEvidence`. Persistence rejects missing provenance, non-positive rates, invalid timestamps, and any same-currency evidence that does not use exactly one with the explicit `same_currency_identity` source. The existing integration fixture identifies its EUR/USD test source explicitly.
+- `04f86da2f45a4ffceaafd22f1952341c533e00d0` removes the Live close path's implicit insertion of instrument quote-currency conversion into the fee conversion map. Instrument quote conversion remains used for execution price/PnL economics, but is no longer silently treated as fee-currency conversion. Foreign-currency provider commissions therefore remain fee-pending until exact source-backed fee FX is available.
+- These changes intentionally fail closed; they do **not** implement a market FX resolver or delayed FX recovery. No trustworthy live FX source identifier/pair/rate/timestamp is yet wired to fee recovery.
+- No build, test, compiler, formatter, script or CI was run. Code and fixtures are **UNTESTED**. No deployment or real broker order was performed.
+
+### Remaining work — overall fee recovery task remains incomplete
+
+1. Discover and integrate an actual account-scoped FX source capable of returning the exact fee-currency/account-currency pair with provider/source ID, positive rate and observation timestamp; enforce freshness and future-time rejection.
+2. Connect this resolver to delayed authenticated fee recovery, append source-backed conversion evidence idempotently, reconstruct fee totals from immutable journals and advance summaries monotonically with CAS.
+3. Connect pending fee/FX settlements to a restart-discoverable existing durable worker with bounded retry/backoff and owner/account/lease/fencing validation before every mutation.
+4. Complete provider-native late fee history recovery, remaining-position association lifecycle, repeated partial closes, cancellation confirmation, close dispatch idempotency and late-fill recovery.
+5. Add remaining regression fixtures for stale/source-mismatched FX, restart and interrupted-summary recovery, repeated partial closes, late fills, stale fencing and cross-account isolation.
+
+Continue on `master` only. Do not run builds, tests, compilers, formatters, scripts or CI.
