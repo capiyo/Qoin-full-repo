@@ -1136,6 +1136,90 @@ impl AdaptiveRelationshipState {
         Ok(())
     }
 
+    /// Mature one exact executed-position decision from its fully reconciled
+    /// account-currency result. The caller supplies net P&L divided by the
+    /// immutable opening risk budget, already bounded to [-1, 1].
+    /// Unlike forward-price research labels, this consumes only the exact
+    /// held-back live decision and never fabricates a market exit price.
+    pub fn mature_live_position_outcome(
+        &mut self,
+        schema: &AdaptiveVariableSchema,
+        decision_id: &str,
+        available_at_ms: i64,
+        signed_net_outcome: f64,
+    ) -> Result<bool, &'static str> {
+        let n = schema.variables.len();
+        if self.instrument_id != schema.instrument_id
+            || self.venue_id != schema.venue_id
+            || self.schema_fingerprint != schema.schema_fingerprint
+            || self.variable_registry_version != ADAPTIVE_VARIABLE_REGISTRY_VERSION
+            || !registry_matches_schema(&self.variable_registry, schema)
+            || self.variable_keys != schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>()
+            || self.directional_weights.len() != n
+            || self.directional_weight_observations.len() != n
+            || decision_id.trim().is_empty()
+            || available_at_ms <= 0
+            || !signed_net_outcome.is_finite()
+            || !(-1.0..=1.0).contains(&signed_net_outcome)
+            || self.last_directional_label_at_ms.is_some_and(|last| available_at_ms < last)
+        {
+            return Err("live position outcome identity or normalized result is invalid");
+        }
+        let Some(index) = self.pending_directional_outcomes.iter()
+            .position(|sample| sample.decision_id == decision_id) else {
+            return Ok(false);
+        };
+        let sample = &self.pending_directional_outcomes[index];
+        if sample.edge_id.as_deref().is_none_or(str::is_empty)
+            || sample.decision_ts_ms <= 0
+            || available_at_ms <= sample.decision_ts_ms
+            || sample.feature_values.len() != n
+            || sample.feature_values.iter().flatten().any(|value| !value.is_finite() || value.abs() > 3.0)
+            || (!sample.feature_qualities.is_empty()
+                && (sample.feature_qualities.len() != n
+                    || sample.feature_qualities.iter().any(|quality| !quality.is_finite() || !(0.0..=1.0).contains(quality))))
+        {
+            return Err("held live directional sample is corrupt or has not matured");
+        }
+        let mut next_weights = self.directional_weights.clone();
+        let mut next_observations = self.directional_weight_observations.clone();
+        let prediction = sample.feature_values.iter().enumerate()
+            .filter_map(|(i, value)| value.map(|feature| next_weights[i] * feature))
+            .sum::<f64>().clamp(-1.0, 1.0);
+        let error = (signed_net_outcome - prediction).clamp(-2.0, 2.0);
+        for (i, feature) in sample.feature_values.iter().enumerate() {
+            if let Some(value) = feature {
+                next_weights[i] = (next_weights[i] + 0.005 * error * value).clamp(-1.0, 1.0);
+                next_observations[i] = next_observations[i].saturating_add(1);
+            }
+        }
+        let mut importance = self.variable_registry.iter().enumerate().map(|(i, entry)| {
+            let observations = next_observations[i] as f64;
+            let confidence = (observations / (observations + 8.0)).clamp(0.0, 1.0);
+            entry.normalized_weight * (1.0 - confidence) + next_weights[i].abs() * confidence
+        }).collect::<Vec<_>>();
+        let total = importance.iter().sum::<f64>();
+        if total.is_finite() && total > f64::EPSILON {
+            for weight in &mut importance { *weight = (*weight / total).clamp(0.0, 1.0); }
+            let normalized_total = importance.iter().sum::<f64>();
+            if normalized_total.is_finite() && normalized_total > f64::EPSILON {
+                for weight in &mut importance { *weight /= normalized_total; }
+            }
+            for (entry, weight) in self.variable_registry.iter_mut().zip(importance) {
+                entry.normalized_weight = weight;
+            }
+        }
+        self.directional_weights = next_weights;
+        self.directional_weight_observations = next_observations;
+        for (entry, coefficient) in self.variable_registry.iter_mut().zip(&self.directional_weights) {
+            entry.signed_influence = *coefficient;
+        }
+        self.pending_directional_outcomes.remove(index);
+        self.directional_outcomes_matured = self.directional_outcomes_matured.saturating_add(1);
+        self.last_directional_label_at_ms = Some(available_at_ms);
+        Ok(true)
+    }
+
     /// Mature every due sample against an actually observed later price. The
     /// gradient update is per-variable online regression on signed net return;
     /// no current/future value is used before label_due_at_ms.
