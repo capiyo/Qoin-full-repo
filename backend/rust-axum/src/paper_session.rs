@@ -227,6 +227,16 @@ struct OpenPosition {
     trailing_stop_price: Option<f64>,
     #[serde(default)]
     highest_bid: Option<f64>,
+    /// Exact Poke Mechanics prediction that authorized this position.
+    /// Legacy positions have no execution-linked learning label.
+    #[serde(default)]
+    adaptive_decision_id: Option<String>,
+    /// Immutable opening notional used to normalize the completed net result.
+    #[serde(default)]
+    adaptive_risk_budget: f64,
+    /// Net P&L already realized by partial exits of this position.
+    #[serde(default)]
+    adaptive_realized_net_pnl: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -665,6 +675,7 @@ impl PaperAccount {
                         let total = position.quantity + quantity;
                         position.entry_price = (position.entry_price * position.quantity + entry_price * quantity) / total;
                         position.quantity = total; position.entry_fee += fee;
+                        position.adaptive_risk_budget += filled_notional;
                         position.highest_bid = Some(position.highest_bid.unwrap_or(bid).max(bid));
                         position.stop_loss_price = self.config.stop_loss_bps.map(|bps| position.entry_price * (1.0 - bps / 10_000.0));
                         position.take_profit_price = self.config.take_profit_bps.map(|bps| position.entry_price * (1.0 + bps / 10_000.0));
@@ -673,11 +684,26 @@ impl PaperAccount {
                             position.trailing_stop_price = Some(position.trailing_stop_price.unwrap_or(next).max(next));
                         }
                     } else {
-                        self.position = Some(OpenPosition { entry_ts_ms: event.ts_ms, entry_event_id: event.event_id.clone(), strategy_version: strategy_version.to_owned(), quantity, entry_price, entry_fee: fee,
+                        let adaptive_decision_id = self.adaptive_learner.as_ref()
+                            .and_then(|learner| learner.pending_directional_outcomes.iter()
+                                .find(|sample| sample.decision_ts_ms == action.signal_ts_ms
+                                    && sample.decision_action == "buy"
+                                    && sample.edge_id.as_ref().is_some_and(|edge_id| !edge_id.is_empty()))
+                                .map(|sample| sample.decision_id.clone()));
+                        self.position = Some(OpenPosition {
+                            entry_ts_ms: event.ts_ms,
+                            entry_event_id: event.event_id.clone(),
+                            strategy_version: strategy_version.to_owned(),
+                            quantity,
+                            entry_price,
+                            entry_fee: fee,
                             stop_loss_price: self.config.stop_loss_bps.map(|bps| entry_price * (1.0 - bps / 10_000.0)),
                             take_profit_price: self.config.take_profit_bps.map(|bps| entry_price * (1.0 + bps / 10_000.0)),
                             trailing_stop_price: self.config.trailing_stop_bps.map(|bps| bid * (1.0 - bps / 10_000.0)),
                             highest_bid: Some(bid),
+                            adaptive_decision_id,
+                            adaptive_risk_budget: filled_notional,
+                            adaptive_realized_net_pnl: 0.0,
                         });
                     }
                     order_fill_quantity = Some(quantity); order_fill_price = Some(entry_price); order_fees = fee;
@@ -727,6 +753,7 @@ impl PaperAccount {
                             return_pct: net / (fill_quantity * open.entry_price * self.config.contract_multiplier) * 100.0,
                             exit_reason: if remaining_order_quantity >= self.config.quantity_step { "partial_exit".into() } else { exit_reason.unwrap_or("strategy_sell").into() },
                         });
+                        open.adaptive_realized_net_pnl += net;
                         let remaining_position = (open.quantity - fill_quantity).max(0.0);
                         if remaining_position > 0.0 {
                             // Never erase a sub-step residual position: it remains
@@ -745,6 +772,35 @@ impl PaperAccount {
                             }
                         } else {
                             order_remaining_quantity = Some(0.0);
+                            // A fully closed paper position is the only point at
+                            // which execution P&L is complete. Feed its exact,
+                            // fee-inclusive result back to the same pending
+                            // Mechanics prediction; never train on an open or
+                            // partially exited position.
+                            if let (Some(decision_id), Some(schema), Some(learner)) = (
+                                open.adaptive_decision_id.as_deref(),
+                                self.adaptive_schema.as_ref(),
+                                self.adaptive_learner.as_mut(),
+                            ) {
+                                if open.adaptive_risk_budget.is_finite()
+                                    && open.adaptive_risk_budget > 0.0
+                                    && open.adaptive_realized_net_pnl.is_finite()
+                                    && event.ts_ms > open.entry_ts_ms
+                                {
+                                    let normalized_net_outcome =
+                                        (open.adaptive_realized_net_pnl / open.adaptive_risk_budget)
+                                            .clamp(-1.0, 1.0);
+                                    // False means this exact label was already
+                                    // matured by the causal forward-price path.
+                                    // The decision-id guard prevents duplicate updates.
+                                    let _ = learner.mature_live_position_outcome(
+                                        schema,
+                                        decision_id,
+                                        event.ts_ms,
+                                        normalized_net_outcome,
+                                    );
+                                }
+                            }
                             execution = exit_reason.map(str::to_owned).unwrap_or_else(|| if action.signal_ts_ms == event.ts_ms { "exited_long" } else { "filled_pending_sell" }.into());
                         }
                     } else {
