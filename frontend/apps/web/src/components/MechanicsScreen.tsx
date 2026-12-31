@@ -33,6 +33,16 @@ type Vec3 = [number, number, number];
 type Domain = { key: string; name: string; short: string; feeders: string[] };
 type SceneNode = { id: string; label: string; point: Vec3; kind: "main" | "center" | "feeder"; radius: number; measure?: number | null; sign?: number };
 type SceneEdge = { from: number; to: number; strength?: number; terminal?: boolean };
+type QoinReplayFrame = {
+  mechanics_3d?: Array<{ id: string; x: number; y: number; z: number }>;
+};
+function terminalOutcome(decision: QoinVectorDecision | null, marketProfile: string): string | null {
+  const adaptive = decision as AdaptiveReplayDecision | null;
+  const action = adaptive?.action ?? adaptive?.decision
+    ?? (decision?.market_mechanics?.profile === marketProfile ? decision.market_mechanics.decision : undefined);
+  const normalized = String(action ?? "").trim().toUpperCase();
+  return normalized === "BUY" || normalized === "SELL" ? normalized : null;
+}
 
 const MARKET_DOMAINS: Record<"forex" | "stocks" | "derivatives", Domain[]> = {
   forex: [
@@ -192,10 +202,6 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
   const influence = (key: string) => {
     const value = featureValue(decision, key, marketProfile);
     return value == null ? 0 : Math.max(-1, Math.min(1, value));
-  };
-  const attention = (fromKey: string, toKey: string) => {
-    const value = featureAttention(decision, fromKey, toKey, marketProfile);
-    return value == null ? undefined : Math.max(0, Math.min(1, value));
   };
   if (mode === "main") {
     const positions = fibonacciSphere(domains.length, 2.45, 0.42);
@@ -830,7 +836,16 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
       <FieldCanvas mode="main" domainIndex={0} onSelect={setSelectedDomain} decision={visibleDecision} domains={visibleDomains} marketProfile={mechanicsMarket} />
     </section>
 
-    <MechanicsReportMock />
+    <section className="qoin-mechanics-report" aria-label="Adaptive Mechanics decision report">
+      <h2>Decision report</h2>
+      <p>{result ? `The current engine decision is ${result}. This is a research signal, not an execution authorization.` : "The current engine state does not contain a directional decision."}</p>
+      <dl>
+        <div><dt>Instrument</dt><dd>{symbol}</dd></div>
+        <div><dt>Market</dt><dd>{mechanicsMarket}</dd></div>
+        <div><dt>Decision source</dt><dd>{visibleDecision?.decision_authority ?? "Not reported"}</dd></div>
+        <div><dt>Execution authorization</dt><dd>{visibleDecision?.execution_authorized ? "Separately authorized" : "Not authorized by Mechanics"}</dd></div>
+      </dl>
+    </section>
 
 
     {chartOpen ? createPortal(<div className="qoin-chart-sheet-backdrop" data-modal-zone="mechanics" style={getMechanicsModalOwnerStyle() as CSSProperties} role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setChartOpen(false); }}>
