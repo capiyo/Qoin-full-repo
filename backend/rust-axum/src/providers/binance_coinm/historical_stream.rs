@@ -639,7 +639,7 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
         open_interest:event.open_interest, liquidation_side:event.liquidation_side,
     }).collect::<Vec<_>>();
     let initial_capital = request.initial_capital.unwrap_or(1.0);
-    let cost_schedule = match crate::providers::cost_schedule::resolve_for_run_with_account(
+    let mut cost_schedule = match crate::providers::cost_schedule::resolve_for_run_with_account(
         crate::providers::binance_coinm::cost_schedule::default_schedule(&canonical.instrument_id, None),
         request.account_cost_overrides.as_ref(), request.cost_overrides.as_ref(), request.fee_bps, request.slippage_bps,
     ) {
@@ -692,6 +692,16 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
         Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
     };
     let assumptions_for_run = assumptions.clone();
+    let published_funding_rates = replay_events.iter()
+        .filter(|event| event.event_type == "funding")
+        .filter_map(|event| event.funding_rate)
+        .collect::<Vec<_>>();
+    if !published_funding_rates.is_empty() {
+        if let Err(error) = cost_schedule.apply_published_funding_observations(
+            &published_funding_rates,
+            "https://dapi.binance.com/dapi/v1/fundingRate",
+        ) { return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))); }
+    }
     let execution = match crate::backtest_execution::replay_with_decimal_provider_execution_with_funding_assumption(
         replay_events, &result.decisions, DEFAULT_MODEL_VERSION, &instrument_spec,
         assumptions, initial_equity, true, |_| true, cost_schedule.funding.value,
