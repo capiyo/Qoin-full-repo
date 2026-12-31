@@ -288,6 +288,22 @@ mod tests {
     }
 
     #[test]
+    fn account_overrides_are_isolated_and_do_not_mutate_provider_defaults() {
+        let defaults = ProviderCostSchedule::conservative_assumed("binance_usdm", "BTCUSDT", None, true);
+        let account_a = ProviderCostOverrides { commission_bps: Some(2.0), ..Default::default() };
+        let account_b = ProviderCostOverrides { commission_bps: Some(7.0), ..Default::default() };
+        let a = resolve_schedule(defaults.clone(), Some(&account_a), None).unwrap();
+        let b = resolve_schedule(defaults.clone(), Some(&account_b), None).unwrap();
+        assert_eq!(a.commission.value, Some(2.0));
+        assert_eq!(b.commission.value, Some(7.0));
+        assert_eq!(a.account_id, None);
+        assert_eq!(b.account_id, None);
+        assert_eq!(defaults.commission.value, Some(10.0));
+        assert_eq!(a.commission.override_level, Some(CostOverrideLevel::Account));
+        assert_eq!(b.commission.override_level, Some(CostOverrideLevel::Account));
+    }
+
+    #[test]
     fn account_override_precedes_provider_default() {
         let defaults = ProviderCostSchedule::conservative_assumed("alpaca", "AAPL", Some("account-1"), false);
         let account = ProviderCostOverrides { slippage_bps: Some(2.0), ..Default::default() };
