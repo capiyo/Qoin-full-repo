@@ -1749,21 +1749,21 @@ export type QoinBacktestRunHistory = {
 };
 export function getQoinBacktestRuns(limit = 50): Promise<QoinBacktestRunHistory> {
   const bounded = Math.max(1, Math.min(200, Math.trunc(limit)));
-  return authenticatedQoinRequest("/internal/backtest/runs?limit=" + encodeURIComponent(String(bounded)));
+  return authenticatedQoinRequest("/api/v1/backtest/runs?limit=" + encodeURIComponent(String(bounded)));
 }
 export function getQoinBacktestRunSummary(runId: string): Promise<QoinBacktestRunSummary> {
   if (!/^[a-zA-Z0-9_-]{1,160}$/.test(runId)) return Promise.reject(new Error("Invalid replay run identifier"));
-  return authenticatedQoinRequest("/internal/backtest/runs/" + encodeURIComponent(runId) + "/summary");
+  return authenticatedQoinRequest("/api/v1/backtest/runs/" + encodeURIComponent(runId) + "/summary");
 }
 export function getQoinAccountCostOverrides(brokerId: string, accountId: string): Promise<{
   broker_id: string; account_id: string; cost_overrides: QoinProviderCostOverrides;
 }> {
-  return authenticatedQoinRequest("/internal/brokers/" + encodeURIComponent(brokerId) + "/accounts/" + encodeURIComponent(accountId) + "/cost-overrides");
+  return authenticatedQoinRequest("/api/v1/brokers/" + encodeURIComponent(brokerId) + "/accounts/" + encodeURIComponent(accountId) + "/cost-overrides");
 }
 export function putQoinAccountCostOverrides(
   brokerId: string, accountId: string, overrides: QoinProviderCostOverrides,
 ): Promise<{ saved: boolean; broker_id: string; account_id: string; cost_overrides: QoinProviderCostOverrides }> {
-  return authenticatedQoinRequest("/internal/brokers/" + encodeURIComponent(brokerId) + "/accounts/" + encodeURIComponent(accountId) + "/cost-overrides", {
+  return authenticatedQoinRequest("/api/v1/brokers/" + encodeURIComponent(brokerId) + "/accounts/" + encodeURIComponent(accountId) + "/cost-overrides", {
     method: "PUT", body: JSON.stringify(overrides),
   });
 }
