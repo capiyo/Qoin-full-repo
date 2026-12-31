@@ -466,9 +466,16 @@ impl PaperAccount {
                 let held_decision_id = self.position.as_ref()
                     .and_then(|position| position.adaptive_decision_id.as_deref())
                     .map(str::to_owned);
-                let held_sample = held_decision_id.as_deref().and_then(|decision_id| {
+                let held_decision_ts_ms = held_decision_id.as_deref()
+                    .and_then(|decision_id| learner.pending_directional_outcomes.iter()
+                        .find(|sample| sample.decision_id == decision_id)
+                        .map(|sample| sample.decision_ts_ms))
+                    .or_else(|| self.pending.as_ref()
+                        .filter(|pending| pending.action == "buy")
+                        .map(|pending| pending.signal_ts_ms));
+                let held_sample = held_decision_ts_ms.and_then(|decision_ts_ms| {
                     learner.pending_directional_outcomes.iter()
-                        .position(|sample| sample.decision_id == decision_id)
+                        .position(|sample| sample.decision_ts_ms == decision_ts_ms)
                         .map(|index| learner.pending_directional_outcomes.remove(index))
                 });
                 let maturity = learner.mature_directional_outcomes(
