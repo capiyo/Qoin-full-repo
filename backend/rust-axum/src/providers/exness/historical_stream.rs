@@ -528,7 +528,7 @@ pub(crate) async fn run_exness_state_paced_backtest(
         slippage_bps: slippage,
         latency_ms: request.latency_ms.unwrap_or(0),
         max_participation: participation,
-        leverage: match as_decimal(cost_schedule.leverage.value.unwrap_or(1.0)) { Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))) },
+        leverage: match as_decimal(cost_schedule.execution_leverage()) { Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))) },
         maintenance_margin_rate: match as_decimal(cost_schedule.maintenance_margin.value.unwrap_or(0.5)) { Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))) },
         stop_out_equity_to_margin: rust_decimal::Decimal::ONE,
         contract_model: crate::backtest_execution::ExecutionContractModel::Forex,
