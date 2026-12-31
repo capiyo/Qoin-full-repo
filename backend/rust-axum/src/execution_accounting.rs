@@ -899,6 +899,51 @@ pub async fn persist_position_close_settlement(
     use mongodb::IndexModel;
     validate_position_close_identity(identity, idempotency_key, settlement)?;
 
+    // Write a durable recovery envelope before any independent immutable append.
+    // If the process stops after a fill, fee or FX append, a lease-owning worker
+    // can replay this exact intent and finish the remaining stages after restart.
+    let intent_id = format!("{}|{}", identity.owner_uid, idempotency_key);
+    let mut intent = to_document(settlement)
+        .map_err(|error| AccountingError::Persistence(error.to_string()))?;
+    intent.insert("_id", &intent_id);
+    intent.insert("owner_uid", &identity.owner_uid);
+    intent.insert("idempotency_key", idempotency_key);
+    intent.insert("opening_account_mechanics_decision_id", identity.opening_account_mechanics_decision_id.as_ref().map(|value| mongodb::bson::Bson::String(value.clone())).unwrap_or(mongodb::bson::Bson::Null));
+    intent.insert("opening_account_risk_plan_id", identity.opening_account_risk_plan_id.as_ref().map(|value| mongodb::bson::Bson::String(value.clone())).unwrap_or(mongodb::bson::Bson::Null));
+    intent.insert("opening_schema_fingerprint", identity.opening_schema_fingerprint.as_ref().map(|value| mongodb::bson::Bson::String(value.clone())).unwrap_or(mongodb::bson::Bson::Null));
+    intent.insert("opening_edge_id", identity.opening_edge_id.as_ref().map(|value| mongodb::bson::Bson::String(value.clone())).unwrap_or(mongodb::bson::Bson::Null));
+    intent.insert("opening_edge_generation", identity.opening_edge_generation.map(mongodb::bson::Bson::Int64).unwrap_or(mongodb::bson::Bson::Null));
+    intent.insert("opening_session_generation", identity.opening_session_generation.map(mongodb::bson::Bson::Int64).unwrap_or(mongodb::bson::Bson::Null));
+    intent.insert("opening_worker_fencing_generation", identity.opening_worker_fencing_generation.map(mongodb::bson::Bson::Int64).unwrap_or(mongodb::bson::Bson::Null));
+    intent.insert("association_fencing_generation", identity.association_fencing_generation.map(mongodb::bson::Bson::Int64).unwrap_or(mongodb::bson::Bson::Null));
+    intent.insert("record_type", "position_close_settlement_recovery");
+    intent.insert("recovery_attempts", 0_i64);
+    intent.insert("next_retry_at_ms", chrono::Utc::now().timestamp_millis());
+    intent.insert("recovery_state", "pending");
+    match settlement_collection.insert_one(intent.clone(), None).await {
+        Ok(_) => {}
+        Err(insert_error) => {
+            let existing = settlement_collection.find_one(doc! {
+                "_id": &intent_id, "owner_uid": &identity.owner_uid,
+                "idempotency_key": idempotency_key,
+            }, None).await.map_err(|error| AccountingError::Persistence(error.to_string()))?
+                .ok_or_else(|| AccountingError::Persistence(insert_error.to_string()))?;
+            for field in ["broker_id", "account_id", "position_id", "instrument_id",
+                "opening_account_mechanics_decision_id", "opening_account_risk_plan_id",
+                "opening_schema_fingerprint", "opening_edge_id", "opening_edge_generation",
+                "opening_session_generation", "opening_worker_fencing_generation",
+                "association_fencing_generation"] {
+                if existing.get(field) != intent.get(field) {
+                    return Err(AccountingError::DuplicateExecution);
+                }
+            }
+            if existing.get_str("record_type").ok() != Some("position_close_settlement_recovery")
+                && existing.get_str("record_type").ok() != Some("position_close_settlement") {
+                return Err(AccountingError::DuplicateExecution);
+            }
+        }
+    }
+
     let fill_index = IndexModel::builder()
         .keys(doc! { "owner_uid": 1, "broker_id": 1, "account_id": 1, "execution_id": 1 })
         .options(IndexOptions::builder().unique(true).name(Some("uq_owner_broker_account_execution".to_string())).build())
@@ -1038,8 +1083,23 @@ pub async fn persist_position_close_settlement(
             let existing_settlement: PositionCloseSettlement =
                 mongodb::bson::from_document(existing_document.clone())
                     .map_err(|_| AccountingError::DuplicateExecution)?;
-            if &existing_settlement == settlement {
+            let recovery_intent = existing_document.get_str("record_type").ok()
+                == Some("position_close_settlement_recovery");
+            if &existing_settlement == settlement && !recovery_intent {
                 return Ok(());
+            }
+            if recovery_intent {
+                let replacement = settlement_collection.replace_one(doc! {
+                    "_id": existing_document.get("_id").cloned().unwrap_or(mongodb::bson::Bson::Null),
+                    "record_type": "position_close_settlement_recovery",
+                    "recovery_state": "pending",
+                }, summary, None).await
+                    .map_err(|error| AccountingError::Persistence(error.to_string()))?;
+                return if replacement.matched_count == 1 {
+                    Ok(())
+                } else {
+                    Err(AccountingError::Persistence("settlement recovery intent was concurrently advanced or fenced; retry".into()))
+                };
             }
             let same_execution_set = existing_settlement.fills.len() == settlement.fills.len()
                 && existing_settlement.fills.iter().all(|prior| settlement.fills.iter().any(|next| {
