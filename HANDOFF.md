@@ -1528,3 +1528,35 @@ Inspect every active provider adapter's `order_status` implementation and map it
 
 - Follow-up regression: `AlpacaBrokerAdapter::receipt` now has an isolated fixture proving that a response with provider order/client IDs and fill quantity but no native status remains canonical `unknown` and nonterminal. This deliberately does not infer `partially_filled` from quantity alone; status/fill contradictions require a separate authoritative conformance check.
 - Test commit: `3eafdf920e44d89f451962afe78dbc5719793735`. The fixture is source-added but UNTESTED.
+
+
+## Native provider evidence hardening — 2026-12-30 — UNTESTED
+
+- `backend/rust-axum/src/providers/exness/broker_adapter.rs`
+  - Added adapter-local normalization for the native Exness operation states already recognized by `ExnessApiClient::wait_for_operation`: accepted, pending/processing/in_progress, confirmed/completed/executed/filled, rejected/failed and cancelled/canceled.
+  - Unrecognized, missing and undocumented values (including `expired`) remain `unknown`; no shared alias broadening.
+  - Both order lookup and order-status receipts use this adapter-local mapping.
+  - Exness order lookup now rejects a missing/invalid durable operation creation timestamp rather than substituting local wall-clock time.
+  - Added a focused native-state fixture.
+- `backend/rust-axum/src/providers/binance_usdm/broker_adapter.rs`
+  - Added adapter-local normalization for the native USD-M order status enum: NEW, PARTIALLY_FILLED, FILLED, CANCELED, REJECTED, EXPIRED and EXPIRED_IN_MATCH.
+  - `PENDING_CANCEL` is deliberately not accepted as a terminal order status; unknown values remain unknown.
+  - Order receipts now reject missing/invalid native update/order timestamps instead of fabricating local time.
+  - Added a focused fixture for every mapped state and unknown values.
+- `backend/rust-axum/src/providers/alpaca/broker_adapter.rs`
+  - Missing/invalid provider submission timestamps now fail closed rather than being replaced by local time.
+  - Fill activity fee currency is no longer defaulted to USD. A fee amount without explicit currency remains an incomplete fee report and blocks settlement rather than creating fabricated currency economics.
+  - Updated the missing-status fixture with an explicit provider submission timestamp and added a missing-timestamp rejection fixture.
+- Commits:
+  - `69c889e8024e9217e7281f54eed2caa05eb9786e` — require native Alpaca order timestamp.
+  - `eacd88f0d3c460f1f47927db51d3fe46aaea86bb` — require native Binance USD-M order timestamp.
+  - `683c5a13001a2f743e6582535cf4eeea5071e8f1` — normalize documented Exness operation states locally.
+  - `4eac32cf50b7b71f5f91ff9adaaab9da3395ce2a` — reject Exness receipts without durable operation timestamps.
+  - `47febdc1d9ca3a26914509a4049da8182b991c10` — normalize Binance USD-M native order states.
+  - `5f0009b24a2806d44b2d4b07a566f76c060b3cae` — test Alpaca receipt timestamp evidence requirements.
+  - `964465bfb706cad2b9418f0db732cea97b4d262e` — stop assuming Alpaca fill fee currency.
+- No builds, tests, compilers, formatters, scripts or CI were run. All changes and fixtures are **UNTESTED**. No deployment or real broker order was performed.
+
+### Next unfinished implementation task
+
+Continue with Alpaca native status parsing and adapter fixtures using only its documented order-status values; add strict validation that status, filled quantity and activity reports do not contradict each other. Then implement append-only delayed fee-evidence and explicit FX-conversion reconciliation in the existing `execution_accounting.rs` journal, followed by exact remaining-position association quantity updates under existing fencing. Do not enable Binance Spot or COIN-M status reconciliation while their authenticated native order-history implementations remain unavailable. Do not run builds, tests, compilers, formatters, scripts or CI.
