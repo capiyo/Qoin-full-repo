@@ -1568,3 +1568,14 @@ Continue with Alpaca native status parsing and adapter fixtures using only its d
   - Receipt parsing rejects contradictory native status and filled quantity: an unfilled native state cannot carry positive fill quantity; partially-filled requires (0 < filled\_qty < qty); filled requires (filled\_qty = qty). Pending cancellation/replacement and done-for-day may retain already executed quantity.
   - Added native status and contradictory quantity fixtures.
   - Commits: `db45f381c347e3f03e27162d462febec3af0d003` (native status mapping), `a25f02917a1d0c54ffb5d9022fc7e4c5ef37418f` (contradictory evidence validation), `dd8607d455e39f4f2c1a9d36a4f00a0e550b53c7` (allow existing fills while cancellation/replacement is pending).
+
+
+### Current next unfinished implementation task
+
+1. Add Alpaca and Binance USD-M conformance for contradictory status versus native cumulative fill quantities and execution-history totals, including duplicate/out-of-order activity reports. Ensure the parser's native status and execution evidence are validated together without losing partial executions on cancel/expiry.
+2. Replace Alpaca's current incomplete-fee rejection with an append-only delayed fee-evidence workflow in the existing `execution_accounting.rs` persistence path. Preserve immutable fill economics, accept explicit later fee evidence idempotently, and require timestamped explicit FX conversion for non-account-currency fees.
+3. Extend the existing close reconciliation to update the exact original timing association's remaining quantity under its association fencing generation after each converged partial close. Preserve association identity across subsequent reduce-only exits; only mark it closed after full provider inventory convergence.
+4. Add the same adapter-local conformance fixtures for Exness deal/status conflicts. Keep Binance Spot and Binance COIN-M order status unsupported and fail-closed until their native authenticated status/history paths exist.
+5. No builds, tests, compilers, formatters, scripts or CI. All new changes remain **UNTESTED**; no deployment or real broker order.
+
+- Latest HANDOFF update commit for Alpaca native status conformance: `71fba040b9443b47d5d9619868302345508e4e67`.
