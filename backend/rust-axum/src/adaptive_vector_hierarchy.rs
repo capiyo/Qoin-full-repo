@@ -74,7 +74,7 @@ fn previous_relationship_source_key(source_key: &str, feeder_keys: &[String], ma
     }
 }
 
-fn relationship_training_values(
+fn relationship_target_values(
     feeder_values: &BTreeMap<String, f64>,
     mainstream_values: &BTreeMap<String, f64>,
     market_value: Option<f64>,
@@ -1095,10 +1095,12 @@ impl HierarchicalVectorLearner {
         };
         let sample = self.pending_outcomes.remove(index);
         self.learn_outcome(schema, &sample.feeder_values, signed_outcome, 0.01)?;
-        self.learn_feeder_relationships(schema, &sample.feeder_values, &sample.mainstream_values,
-            sample.market_value, edge_id, decision_ts_ms, signed_outcome)?;
-        self.learn_mainstream_relationships(schema, &sample.feeder_values, &sample.mainstream_values,
-            sample.market_value, edge_id, decision_ts_ms, signed_outcome)?;
+        self.learn_feeder_relationships(schema, &sample.source_layer_values,
+            &sample.feeder_values, &sample.mainstream_values, sample.market_value,
+            edge_id, decision_ts_ms, signed_outcome)?;
+        self.learn_mainstream_relationships(schema, &sample.source_layer_values,
+            &sample.feeder_values, &sample.mainstream_values, sample.market_value,
+            edge_id, decision_ts_ms, signed_outcome)?;
         Ok(true)
     }
 
@@ -1106,14 +1108,15 @@ impl HierarchicalVectorLearner {
     /// when the corresponding edge outcome matures. A deterministic edge-key/time
     /// partition keeps held-out samples out of fitting; active links apply on later bars.
     fn learn_feeder_relationships(&mut self, schema: &HierarchicalVectorSchema,
-        feeder_values: &BTreeMap<String, f64>, mainstream_values: &BTreeMap<String, f64>,
-        market_value: Option<f64>, edge_id: &str, decision_ts_ms: i64, signed_outcome: f64) -> Result<(), String> {
+        source_layer_values: &BTreeMap<String, f64>, feeder_values: &BTreeMap<String, f64>,
+        mainstream_values: &BTreeMap<String, f64>, market_value: Option<f64>,
+        edge_id: &str, decision_ts_ms: i64, signed_outcome: f64) -> Result<(), String> {
         if decision_ts_ms <= 0 || !signed_outcome.is_finite()
             || !(-1.0..=1.0).contains(&signed_outcome) {
             return Err("invalid causal feeder relationship label".into());
         }
-        let values = relationship_training_values(feeder_values, mainstream_values, market_value);
-        let sources = values.iter().collect::<Vec<_>>();
+        let values = relationship_target_values(feeder_values, mainstream_values, market_value);
+        let sources = source_layer_values.iter().collect::<Vec<_>>();
         for target in schema.mainstreams.iter().flat_map(|mainstream| mainstream.feeders.iter()) {
             let target_node = format!("feeder:{}", target.key);
             let Some(target_value) = values.get(&target_node) else { continue; };
@@ -1142,14 +1145,15 @@ impl HierarchicalVectorLearner {
     }
 
     fn learn_mainstream_relationships(&mut self, schema: &HierarchicalVectorSchema,
-        feeder_values: &BTreeMap<String, f64>, mainstream_values: &BTreeMap<String, f64>,
-        market_value: Option<f64>, edge_id: &str, decision_ts_ms: i64, signed_outcome: f64) -> Result<(), String> {
+        source_layer_values: &BTreeMap<String, f64>, feeder_values: &BTreeMap<String, f64>,
+        mainstream_values: &BTreeMap<String, f64>, market_value: Option<f64>,
+        edge_id: &str, decision_ts_ms: i64, signed_outcome: f64) -> Result<(), String> {
         if decision_ts_ms <= 0 || !signed_outcome.is_finite()
             || !(-1.0..=1.0).contains(&signed_outcome) {
             return Err("invalid causal mainstream relationship label".into());
         }
-        let values = relationship_training_values(feeder_values, mainstream_values, market_value);
-        let sources = values.iter().collect::<Vec<_>>();
+        let values = relationship_target_values(feeder_values, mainstream_values, market_value);
+        let sources = source_layer_values.iter().collect::<Vec<_>>();
         let mut targets = schema.mainstreams.iter()
             .map(|mainstream| format!("mainstream:{}", mainstream.key)).collect::<Vec<_>>();
         targets.push("market:aggregate".to_owned());
