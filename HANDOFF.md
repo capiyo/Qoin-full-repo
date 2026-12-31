@@ -1515,3 +1515,12 @@ Finish partial-close terminal accounting. Determine the normalized provider term
 ### Exact next implementation action
 
 Inspect every active provider adapter's `order_status` implementation and map its documented native states into the normalized contract without guessing terminality. Add adapter-specific conformance fixtures for accepted, pending, partial, cancelled, expired, rejected and fully filled responses, including ambiguous/missing statuses. Verify that delayed fee data cannot mutate an already journaled fill and that an unresolved fee remains accounting-pending until provider economics and explicit conversion are available. Reconcile the remaining position against its original association and prove only full verified closure can close that association. Do not run builds, tests, compilers, formatters, scripts or CI.
+
+
+## Provider partial-close reconciliation follow-up — 2026-12-30
+
+- `backend/rust-axum/src/providers/alpaca/broker_adapter.rs`: Alpaca receipt parsing no longer fabricates the canonical `accepted` state when the provider response omits `status`. Missing status is persisted as `unknown`, so the shared terminality gate cannot mistake an incomplete response for a confirmed order state. Provider order ID and client order ID remain sourced from the native response; raw status remains diagnostic.
+- Commit: `c893af57f35ede7e16459afd4e3ff99339002a3a` — `Keep missing Alpaca order status unknown`.
+- Current provider capability boundaries inspected: Binance COIN-M order status is explicitly disabled; Binance Spot status reconciliation is explicitly disabled; neither adapter claims terminal states. Binance USD-M reads native `status` from the signed order response and uses `UNKNOWN` when absent. Exness reads native operation status and retains unknown when absent; its asynchronous acknowledgement wait does not promote a timeout to a terminal status.
+- UNTESTED: no build, test, compiler, formatter, script or CI was run, as required. No broker order was submitted.
+- Remaining work: add adapter-local native response parsing and contradictory fill/status evidence validation for active Alpaca, Exness and Binance USD-M paths; do not enable the currently fail-closed Binance Spot or COIN-M order-status paths without authenticated native order-history evidence. Then complete delayed fee reconciliation and remaining-position association lifecycle in the existing accounting and Live recovery paths.
