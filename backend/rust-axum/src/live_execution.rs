@@ -1856,7 +1856,7 @@ fn position_operation_requires_reconciliation(status: &str, operation: &str) -> 
         |"still_open"|"partial_close_requires_fill_reconciliation"|"partial_close_incomplete"
         |"close_fill_exceeds_requested_volume"|"position_closed_but_fill_quantity_mismatch"
         |"position_quantity_not_converged"|"accounting_pending"|"provider_pending"
-        |"provider_status_unavailable"
+        |"provider_status_unavailable"|"partial_close_settled"
     ) && matches!(operation, "position_close" | "modify_position_protection")
 }
 
@@ -1865,7 +1865,7 @@ fn position_operation_status_after_reconciliation(result: &str) -> &'static str 
         "provider_rejected" => "rejected",
         "settled" => "settled",
         "protection_confirmed" => "reconciled",
-        "confirmed_closed" | "partial_close_filled" => "incomplete",
+        "confirmed_closed" | "partial_close_filled" | "partial_close_settled" => "incomplete",
         _ => "incomplete",
     }
 }
@@ -1920,7 +1920,7 @@ pub(crate) async fn get_position_operation(
                                             None
                                         } else {
                                         match adapter.order_status(&owner_uid, &account_id, &receipt.broker_order_id).await {
-                                            Ok(status) => Some(status.status),
+                                            Ok(status) => Some(status.normalized_state()),
                                             Err(error) => {
                                                 reconciliation_error = Some(error.to_string());
                                                 None
@@ -1931,10 +1931,16 @@ pub(crate) async fn get_position_operation(
                                         reconciliation_error = Some("broker operation receipt is unavailable; provider final status cannot be verified".into());
                                         None
                                     };
-                                    if provider_status.as_deref() != Some("confirmed") {
-                                        reconciliation_status = Some(match provider_status.as_deref() {
-                                            Some("pending") => "provider_pending",
-                                            Some("rejected" | "failed") => "provider_rejected",
+                                    if !matches!(provider_status,
+                                        Some(crate::broker_contract::BrokerOrderState::Filled)
+                                        | Some(crate::broker_contract::BrokerOrderState::Cancelled)
+                                        | Some(crate::broker_contract::BrokerOrderState::Expired)
+                                        | Some(crate::broker_contract::BrokerOrderState::Rejected)
+                                    ) {
+                                        reconciliation_status = Some(match provider_status {
+                                            Some(crate::broker_contract::BrokerOrderState::Accepted)
+                                            | Some(crate::broker_contract::BrokerOrderState::Pending)
+                                            | Some(crate::broker_contract::BrokerOrderState::PartiallyFilled) => "provider_pending",
                                             _ => "provider_status_unavailable",
                                         }.into());
                                     } else {
@@ -2025,12 +2031,18 @@ pub(crate) async fn get_position_operation(
                                                                 };
                                                                 if let Some(requested)=requested {
                                                                     let expected_remaining=pre_close_position.quantity.checked_sub(filled);
-                                                                    let position_converged=if requested==pre_close_position.quantity {
-                                                                        current.is_none()
-                                                                    } else {
-                                                                        current.is_some_and(|position| expected_remaining==Some(position.quantity))
+                                                                    let position_converged=match expected_remaining {
+                                                                        Some(remaining) if remaining.is_zero() => current.is_none(),
+                                                                        Some(remaining) => current.is_some_and(|position| position.quantity == remaining),
+                                                                        None => false,
                                                                     };
                                                                     let fill_complete=filled==requested;
+                                                                    let terminal_partial=filled>Decimal::ZERO && matches!(
+                                                                        provider_status,
+                                                                        Some(crate::broker_contract::BrokerOrderState::Cancelled)
+                                                                        | Some(crate::broker_contract::BrokerOrderState::Expired)
+                                                                        | Some(crate::broker_contract::BrokerOrderState::Rejected)
+                                                                    );
                                                                     execution_reconciliation=Some(doc!{
                                                                         "broker_order_id":&receipt.broker_order_id,
                                                                         "fill_count":reports.len() as i64,
@@ -2040,12 +2052,14 @@ pub(crate) async fn get_position_operation(
                                                                         "position_converged":position_converged,
                                                                         "accounting_status":"pending"
                                                                     });
-                                                                    if !fill_complete {
+                                                                    if !fill_complete && !terminal_partial {
                                                                         reconciliation_status=Some(if filled<requested {
                                                                             "partial_close_incomplete"
                                                                         } else {
                                                                             "close_fill_exceeds_requested_volume"
                                                                         }.into());
+                                                                    } else if filled.is_zero() && provider_status==Some(crate::broker_contract::BrokerOrderState::Rejected) {
+                                                                        reconciliation_status=Some("provider_rejected".into());
                                                                     } else if !position_converged {
                                                                         reconciliation_status=Some(if current.is_none() {
                                                                             "position_closed_but_fill_quantity_mismatch"
@@ -2103,7 +2117,11 @@ pub(crate) async fn get_position_operation(
                                                                                                     details.insert("settlement",settlement_doc);
                                                                                                     details.insert("accounting_status","settled");
                                                                                                 }
-                                                                                                reconciliation_status=Some("settled".into());
+                                                                                                reconciliation_status=Some(if settlement.remaining_quantity.is_zero() {
+                                                                                                    "settled"
+                                                                                                } else {
+                                                                                                    "partial_close_settled"
+                                                                                                }.into());
                                                                                             }
                                                                                             Err(error)=>{
                                                                                                 reconciliation_error=Some(format!("settlement ledger is durable but response serialization failed: {error}"));
@@ -2181,7 +2199,7 @@ pub(crate) async fn get_position_operation(
                 if result=="confirmed_closed"||result=="partial_close_filled" {
                     update.insert("reconciliation_status", "provider_position_change_observed_accounting_pending");
                 }
-                if result=="settled" {
+                if result=="settled" || result=="partial_close_settled" {
                     update.insert("accounting_status","settled");
                 } else if result=="accounting_pending" {
                     update.insert("accounting_status","pending");
