@@ -79,7 +79,11 @@ impl ProviderCostSchedule {
             slippage: CostField::assumed(5.0, "basis_points_of_fill_notional", &source, level),
             leverage: CostField::assumed(1.0, "leverage_multiple", &source, level),
             initial_margin: CostField::assumed(1.0, "fraction_of_position_notional", &source, level),
-            maintenance_margin: CostField::assumed(0.5, "fraction_of_position_notional", &source, level),
+            maintenance_margin: if funding_applicable {
+                CostField::assumed(0.5, "fraction_of_position_notional", &source, level)
+            } else {
+                CostField::not_applicable("fraction_of_position_notional", "Cash equity and spot execution models do not use leveraged maintenance margin.")
+            },
             funding: if funding_applicable {
                 CostField::assumed(10.0, "basis_points_per_funding_interval", &source, level)
             } else {
@@ -112,12 +116,19 @@ impl ProviderCostSchedule {
         }
         let leverage = self.leverage.value.ok_or("leverage is unavailable")?;
         let initial = self.initial_margin.value.ok_or("initial margin is unavailable")?;
-        let maintenance = self.maintenance_margin.value.ok_or("maintenance margin is unavailable")?;
+        let maintenance = self.maintenance_margin.value;
         if leverage < 1.0 || !(0.0 < initial && initial <= 1.0)
-            || !(0.0 <= maintenance && maintenance < 1.0) || maintenance > initial {
+            || leverage * initial + 1e-9 < 1.0
+            || maintenance.is_some_and(|value| !(0.0 <= value && value < 1.0) || value > initial) {
             return Err("leverage and margin schedule are internally inconsistent".into());
         }
         Ok(())
+    }
+
+    /// Cap execution leverage by the initial-margin requirement.
+    pub fn execution_leverage(&self) -> f64 {
+        self.leverage.value.unwrap_or(1.0)
+            .min(1.0 / self.initial_margin.value.unwrap_or(1.0))
     }
 }
 
