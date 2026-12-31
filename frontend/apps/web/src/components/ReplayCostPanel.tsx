@@ -2,13 +2,25 @@ import { useEffect, useMemo, useState } from "react";
 import {
   getQoinBacktestRunSummary,
   getQoinBacktestRuns,
+  getQoinAccountCostOverrides,
+  putQoinAccountCostOverrides,
   type QoinBacktestRunSummary,
   type QoinCostField,
   type QoinProviderCostSchedule,
+  type QoinProviderCostOverrides,
 } from "@qoin/core";
 
 type Props = { authenticated: boolean };
 
+const overrideFields: Array<[keyof QoinProviderCostOverrides, string, keyof QoinProviderCostSchedule]> = [
+  ["commission_bps", "Commission (bps)", "commission"],
+  ["spread_bps", "Spread (bps)", "spread"],
+  ["slippage_bps", "Slippage (bps)", "slippage"],
+  ["leverage", "Leverage (x)", "leverage"],
+  ["initial_margin_ratio", "Initial margin (ratio)", "initial_margin"],
+  ["maintenance_margin_ratio", "Maintenance margin (ratio)", "maintenance_margin"],
+  ["funding_bps_per_interval", "Funding (bps / interval)", "funding"],
+];
 const fields: Array<[keyof Omit<QoinProviderCostSchedule, "provider_id" | "instrument_id" | "account_id">, string]> = [
   ["commission", "Commission"], ["spread", "Spread"], ["slippage", "Slippage"],
   ["leverage", "Leverage"], ["initial_margin", "Initial margin"],
@@ -28,6 +40,12 @@ export default function ReplayCostPanel({ authenticated }: Props) {
   const [summary, setSummary] = useState<QoinBacktestRunSummary | null>(null);
   const [status, setStatus] = useState("Loading saved replay runs…");
   const [loading, setLoading] = useState(false);
+  const [accountOverrideValues, setAccountOverrideValues] = useState<Record<keyof QoinProviderCostOverrides, string>>({
+    commission_bps: "", spread_bps: "", slippage_bps: "", leverage: "",
+    initial_margin_ratio: "", maintenance_margin_ratio: "", funding_bps_per_interval: "",
+  });
+  const [accountOverrideStatus, setAccountOverrideStatus] = useState("");
+  const [accountOverrideSaving, setAccountOverrideSaving] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -64,6 +82,62 @@ export default function ReplayCostPanel({ authenticated }: Props) {
   }, [selectedId]);
 
   const schedule = summary?.provider_cost_schedule;
+  useEffect(() => {
+    let active = true;
+    if (!schedule?.account_id) {
+      setAccountOverrideValues({ commission_bps: "", spread_bps: "", slippage_bps: "", leverage: "", initial_margin_ratio: "", maintenance_margin_ratio: "", funding_bps_per_interval: "" });
+      setAccountOverrideStatus("");
+      return () => { active = false; };
+    }
+    void getQoinAccountCostOverrides(schedule.provider_id, schedule.account_id).then((result) => {
+      if (!active) return;
+      const value = result.cost_overrides;
+      setAccountOverrideValues({
+        commission_bps: value.commission_bps == null ? "" : String(value.commission_bps),
+        spread_bps: value.spread_bps == null ? "" : String(value.spread_bps),
+        slippage_bps: value.slippage_bps == null ? "" : String(value.slippage_bps),
+        leverage: value.leverage == null ? "" : String(value.leverage),
+        initial_margin_ratio: value.initial_margin_ratio == null ? "" : String(value.initial_margin_ratio),
+        maintenance_margin_ratio: value.maintenance_margin_ratio == null ? "" : String(value.maintenance_margin_ratio),
+        funding_bps_per_interval: value.funding_bps_per_interval == null ? "" : String(value.funding_bps_per_interval),
+      });
+      setAccountOverrideStatus("");
+    }).catch((error: unknown) => {
+      if (active) setAccountOverrideStatus(error instanceof Error ? error.message : "Account overrides are unavailable.");
+    });
+    return () => { active = false; };
+  }, [schedule?.provider_id, schedule?.account_id]);
+
+  async function saveAccountOverrides() {
+    if (!schedule?.account_id) return;
+    const parse = (key: keyof QoinProviderCostOverrides): number | null => {
+      const raw = accountOverrideValues[key].trim();
+      return raw === "" ? null : Number(raw);
+    };
+    const overrides: QoinProviderCostOverrides = {
+      commission_bps: parse("commission_bps"),
+      spread_bps: parse("spread_bps"),
+      slippage_bps: parse("slippage_bps"),
+      leverage: parse("leverage"),
+      initial_margin_ratio: parse("initial_margin_ratio"),
+      maintenance_margin_ratio: parse("maintenance_margin_ratio"),
+      funding_bps_per_interval: parse("funding_bps_per_interval"),
+    };
+    if (Object.values(overrides).some((value) => value != null && !Number.isFinite(value))) {
+      setAccountOverrideStatus("Every populated override must be a finite number.");
+      return;
+    }
+    setAccountOverrideSaving(true);
+    try {
+      await putQoinAccountCostOverrides(schedule.provider_id, schedule.account_id, overrides);
+      setAccountOverrideStatus("Account overrides saved. They apply to future runs; this saved run remains unchanged.");
+    } catch (error) {
+      setAccountOverrideStatus(error instanceof Error ? error.message : "Account overrides could not be saved.");
+    } finally {
+      setAccountOverrideSaving(false);
+    }
+  }
+
   const title = useMemo(() => {
     const run = runs.find((item) => item.run_id === selectedId);
     return run?.symbol || summary?.symbol || schedule?.instrument_id || selectedId;
@@ -97,6 +171,27 @@ export default function ReplayCostPanel({ authenticated }: Props) {
           </article>;
         })}
       </div>
+      {schedule.account_id ? <div style={{ marginTop: 18, paddingTop: 14, borderTop: "1px solid #303843" }}>
+        <strong style={{ color: "#F4F6F8" }}>Account-level overrides</strong>
+        <p style={{ color: "#AAB3BF", fontSize: 12 }}>Saved to this linked account in MongoDB. Blank values inherit the provider/instrument schedule. These settings affect future runs only.</p>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
+          {overrideFields.map(([key, label, costKey]) => {
+            const field = schedule[costKey] as QoinCostField;
+            const disabled = field.availability !== "available";
+            return <label key={key} style={{ display: "grid", gap: 4, color: "#AAB3BF", fontSize: 11 }}>
+              {label}{disabled ? " · unavailable" : ""}
+              <input type="number" step="any" disabled={disabled} value={accountOverrideValues[key]}
+                onChange={(event) => setAccountOverrideValues(current => ({ ...current, [key]: event.target.value }))}
+                style={{ minWidth: 0, padding: "8px 9px", borderRadius: 7, color: "#F4F6F8", background: disabled ? "#15191F" : "#171E27", border: "1px solid #39424E" }} />
+            </label>;
+          })}
+        </div>
+        <button type="button" disabled={accountOverrideSaving} onClick={() => void saveAccountOverrides()}
+          style={{ marginTop: 10, padding: "9px 13px", borderRadius: 8, border: 0, background: "#F0B90B", color: "#10151B", fontWeight: 700, cursor: "pointer" }}>
+          {accountOverrideSaving ? "Saving…" : "Save account overrides"}
+        </button>
+        {accountOverrideStatus ? <p role="status" style={{ color: "#AAB3BF", fontSize: 12 }}>{accountOverrideStatus}</p> : null}
+      </div> : null}
     </> : null}
   </section>;
 }
