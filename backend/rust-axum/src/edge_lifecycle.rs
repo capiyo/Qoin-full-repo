@@ -458,6 +458,7 @@ mod tests {
             schema_fingerprint:"schema".into(),feature_names:vec!["flow".into()],feature_values:vec![Some(score)],
             availability:vec![true],coverage:1.0,attention:vec![vec![1.0]],learned_relationships:vec![vec![0.8]],
             attended_features:vec![score],directional_contributions:vec![score],
+            cross_variable_contributions:vec![],active_cross_variable_dependencies:vec![],
             directional_weights:vec![1.0],directional_weight_observations:vec![0],directional_outcomes_matured:0,
             learned_weighted_features:vec![Some(score)],live_weighted_features:vec![Some(score)],
             score,action:if score>=0.0{"buy"}else{"sell"}.into(),
