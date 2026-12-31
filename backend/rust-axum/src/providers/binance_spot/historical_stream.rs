@@ -312,9 +312,9 @@ pub(crate) async fn run_binance_spot_state_paced_backtest(
         Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
     };
     let assumptions_for_run = assumptions.clone();
-    let execution = match crate::backtest_execution::replay_with_decimal_provider_execution(
+    let execution = match crate::backtest_execution::replay_with_decimal_provider_execution_with_funding_assumption(
         replay_events, &result.decisions, DEFAULT_MODEL_VERSION, &instrument_spec,
-        assumptions, initial_equity, false, |_| true,
+        assumptions, initial_equity, false, |_| true, cost_schedule.funding.value,
     ) {
         Ok(value) => value, Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
     };
