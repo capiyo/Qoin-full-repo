@@ -16385,7 +16385,7 @@ async fn control_instrument_poke(
         if paper.is_active() || paper.is_paused() { sessions.insert(key.clone(), paper.clone()); }
         else { sessions.remove(&key); }
     }
-    (StatusCode::OK,Json(card_poke_response(&key,&symbol,&venue,&paper)))
+    (StatusCode::OK,Json(card_poke_response(&symbol,&venue,&paper)))
 }
 pub(crate) async fn pause_instrument_poke(State(s):State<AppState>,headers:HeaderMap,Json(request):Json<InstrumentPokeRequest>)->impl IntoResponse {
     control_instrument_poke(&s,&headers,request,"pause").await
