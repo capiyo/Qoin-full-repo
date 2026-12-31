@@ -201,7 +201,7 @@ async fn live_executed_edge_ids(
     instrument_id: &str,
     venue_id: &str,
     edge_ids: &[String],
-    candidate_decision_times: &std::collections::BTreeMap<String, i64>,
+    candidate_decision_times: &std::collections::BTreeMap<String, std::collections::BTreeSet<i64>>,
 ) -> Result<std::collections::BTreeSet<String>, StatusCode> {
     if edge_ids.is_empty() {
         return Ok(std::collections::BTreeSet::new());
@@ -227,6 +227,7 @@ async fn live_executed_edge_ids(
         let schema_fingerprint = association.get_str("schema_fingerprint")
             .map_err(|_| StatusCode::CONFLICT)?;
         let edge_generation = association.get_i64("edge_generation")
+            .or_else(|_| association.get_i32("edge_generation").map(i64::from))
             .map_err(|_| StatusCode::CONFLICT)?;
         if edge_id.trim().is_empty() || decision_id.trim().is_empty()
             || provider_position_id.trim().is_empty() || schema_fingerprint.trim().is_empty()
@@ -247,10 +248,13 @@ async fn live_executed_edge_ids(
             .map_err(|_| StatusCode::CONFLICT)?;
         let edge = decision.get_document("edge_lifecycle")
             .map_err(|_| StatusCode::CONFLICT)?;
+        let decision_generation = edge.get_i64("generation")
+            .or_else(|_| edge.get_i32("generation").map(i64::from)).ok();
         if edge.get_str("edge_id").ok() != Some(edge_id)
-            || edge.get_i64("generation").ok() != Some(edge_generation)
+            || decision_generation != Some(edge_generation)
             || edge.get_str("schema_fingerprint").ok() != Some(schema_fingerprint)
-            || candidate_decision_times.get(edge_id) != Some(&decision_time_ms) {
+            || !candidate_decision_times.get(edge_id)
+                .is_some_and(|timestamps| timestamps.contains(&decision_time_ms)) {
             return Err(StatusCode::CONFLICT);
         }
         executed.insert(edge_id.to_owned());
@@ -579,10 +583,15 @@ pub(super) async fn observe(
     // their exact captured directional sample until the reconciled execution
     // outbox supplies the account-currency result. An association read failure
     // fails closed: no pending label is matured on this request.
-    let candidate_decision_times = relationships.pending_directional_outcomes.iter()
-        .filter_map(|sample| sample.edge_id.as_ref()
-            .map(|edge_id| (edge_id.clone(), sample.decision_ts_ms)))
-        .collect::<std::collections::BTreeMap<_, _>>();
+    let mut candidate_decision_times = std::collections::BTreeMap::<
+        String, std::collections::BTreeSet<i64>,
+    >::new();
+    for sample in &relationships.pending_directional_outcomes {
+        if let Some(edge_id) = sample.edge_id.as_ref() {
+            candidate_decision_times.entry(edge_id.clone()).or_default()
+                .insert(sample.decision_ts_ms);
+        }
+    }
     let candidate_edge_ids = candidate_decision_times.keys().cloned().collect::<Vec<_>>();
     let executed_edge_ids = live_executed_edge_ids(
         &state, &owner_uid, &request.broker_id, &request.account_id,
