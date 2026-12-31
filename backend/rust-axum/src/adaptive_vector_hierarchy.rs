@@ -285,6 +285,9 @@ pub struct FeederRelationshipState {
     /// signed mainstream coordinate contract.
     #[serde(default)]
     pub normalization_fingerprint: String,
+    /// Count of distinct matured outcomes containing both relationship endpoints.
+    #[serde(default)]
+    pub matured_outcomes: u64,
     /// Training-only predictor/outcome statistics.
     pub training: PairAccumulator,
     /// Held-out errors against the training-mean no-link baseline.
@@ -296,23 +299,55 @@ pub struct FeederRelationshipState {
     pub weight: f64,
     pub confidence: f64,
     pub status: String,
+    #[serde(default)]
+    pub consecutive_missing_observations: u32,
+    #[serde(default)]
+    pub last_evaluated_event_time_ms: Option<i64>,
+    #[serde(default)]
+    pub status_reason: String,
 }
 impl FeederRelationshipState {
     fn new(source_key: String, target_key: String, source_provenance: String,
         target_provenance: String, normalization_fingerprint: String) -> Self {
         Self { source_key, target_key, source_provenance, target_provenance,
-            normalization_fingerprint, training: PairAccumulator::default(),
+            normalization_fingerprint, matured_outcomes: 0, training: PairAccumulator::default(),
             validation_samples: 0, validation_baseline_sse: 0.0,
             validation_model_sse: 0.0, signed_influence: 0.0,
-            weight: 0.0, confidence: 0.0, status: "candidate".to_owned() }
+            weight: 0.0, confidence: 0.0, status: "candidate".to_owned(),
+            consecutive_missing_observations: 0, last_evaluated_event_time_ms: None,
+            status_reason: "awaiting_matured_outcome_validation".to_owned() }
     }
     fn training_slope(&self) -> f64 {
         if self.training.count < 16 || self.training.m2_left <= EPSILON { 0.0 }
         else { (self.training.co_moment / self.training.m2_left).clamp(-1.0, 1.0) }
     }
+    fn observe_availability(&mut self, available: bool, event_time_ms: i64) {
+        if self.last_evaluated_event_time_ms.is_some_and(|last| event_time_ms <= last) {
+            return;
+        }
+        self.last_evaluated_event_time_ms = Some(event_time_ms);
+        if available {
+            self.consecutive_missing_observations = 0;
+            if self.status == "stale" {
+                self.status = "candidate".to_owned();
+                self.status_reason = "required_source_and_target_data_restored".to_owned();
+            }
+        } else {
+            self.consecutive_missing_observations = self.consecutive_missing_observations.saturating_add(1);
+            if self.consecutive_missing_observations >= 3
+                && (self.status == "active" || self.status == "candidate") {
+                self.status = "stale".to_owned();
+                self.weight = 0.0;
+                self.confidence = 0.0;
+                self.status_reason = "required_endpoint_missing_for_three_completed_observations".to_owned();
+            }
+        }
+    }
+
     /// Score held-out labels prequentially. The coefficient used for the next
     /// bar changes only on a held-out observation, never on a training sample.
     fn observe_labeled_sample(&mut self, feature: f64, outcome: f64, held_out: bool) {
+        self.matured_outcomes = self.matured_outcomes.saturating_add(1);
         if !held_out {
             self.training.observe(feature, outcome);
             return;
@@ -333,11 +368,13 @@ impl FeederRelationshipState {
         } else { 0.0 };
         if model_sse + 1e-9 < baseline_sse && improvement >= 0.001 && slope.abs() >= 0.05 {
             self.status = "active".to_owned();
+            self.status_reason = "held_out_error_improved_over_no_link_baseline".to_owned();
             self.signed_influence = slope;
             self.confidence = (improvement * self.validation_samples as f64
                 / (self.validation_samples as f64 + 32.0)).clamp(0.0, 1.0);
         } else {
             self.status = "rejected".to_owned();
+            self.status_reason = "held_out_validation_failed_to_improve_baseline".to_owned();
             self.signed_influence = 0.0;
             self.confidence = 0.0;
             self.weight = 0.0;
