@@ -351,7 +351,6 @@ pub fn settle_position_close(
     account_currency: &str,
     reports: &[crate::broker_contract::BrokerExecutionReport],
     fee_conversion_rates: &std::collections::HashMap<String, (Decimal, String, i64)>,
-    fee_conversion_observed_at_ms: i64,
     price_currency: &str,
     price_currency_to_account_rate: Decimal,
     contract_multiplier: Decimal,
@@ -363,7 +362,6 @@ pub fn settle_position_close(
         || account_currency.trim().is_empty() || position.quantity <= Decimal::ZERO
         || position.entry_price <= Decimal::ZERO || position.observed_at_ms <= 0
         || now_ms < position.observed_at_ms || contract_multiplier <= Decimal::ZERO
-        || (fee_conversion_observed_at_ms > now_ms)
     { return Err(AccountingError::InvalidIdentity); }
     if price_currency.trim().is_empty() || price_currency_to_account_rate <= Decimal::ZERO
         || (price_currency.eq_ignore_ascii_case(account_currency.trim())
@@ -1451,7 +1449,7 @@ mod tests {
         let reports = vec![close_report("deal-1", "0.5", "12", Some(d("0.1")), Some("USD"), "0.5")];
         let settlement = settle_position_close(
             &close_position(crate::broker_contract::OrderSide::Buy), "USD", &reports,
-            &std::collections::HashMap::new(), 1_150, "USD", Decimal::ONE, Decimal::ONE, 1_200,
+            &std::collections::HashMap::new(), "USD", Decimal::ONE, Decimal::ONE, 1_200,
         ).unwrap();
         assert_eq!(settlement.gross_realized_pnl, d("1"));
         assert_eq!(settlement.fees_paid, d("0.1"));
@@ -1471,7 +1469,7 @@ mod tests {
         ]);
         let settlement = settle_position_close(
             &close_position(crate::broker_contract::OrderSide::Buy), "USD", &reports,
-            &rates, 1_180, "USD", Decimal::ONE, Decimal::ONE, 1_200,
+            &rates, "USD", Decimal::ONE, Decimal::ONE, 1_200,
         ).unwrap();
         assert_eq!(settlement.fees_paid, d("0.36"));
         assert_eq!(settlement.fills[0].fee_conversion_rate, Some(d("1.1")));
@@ -1488,7 +1486,7 @@ mod tests {
         let reports = vec![close_report("deal-missing-fee", "0.5", "12", None, None, "0.5")];
         let settlement = settle_position_close(
             &close_position(crate::broker_contract::OrderSide::Buy), "USD", &reports,
-            &std::collections::HashMap::new(), 1_150, "USD", Decimal::ONE, Decimal::ONE, 1_200,
+            &std::collections::HashMap::new(), "USD", Decimal::ONE, Decimal::ONE, 1_200,
         ).unwrap();
         assert_eq!(settlement.filled_quantity, d("0.5"));
         assert_eq!(settlement.remaining_quantity, d("0.5"));
@@ -1503,7 +1501,7 @@ mod tests {
         let reports = vec![close_report("deal-1", "1", "8", Some(d("0.2")), Some("EUR"), "1")];
         let unresolved = settle_position_close(
             &close_position(crate::broker_contract::OrderSide::Sell), "USD", &reports,
-            &std::collections::HashMap::new(), 1_150, "USD", Decimal::ONE, Decimal::ONE, 1_200,
+            &std::collections::HashMap::new(), "USD", Decimal::ONE, Decimal::ONE, 1_200,
         ).unwrap();
         assert!(unresolved.fee_reconciliation_pending);
         assert_eq!(unresolved.fills[0].fee_amount, Some(d("0.2")));
@@ -1526,7 +1524,7 @@ mod tests {
         assert_eq!(
             settle_position_close(
                 &close_position(crate::broker_contract::OrderSide::Buy), "USD", &overfill,
-                &std::collections::HashMap::new(), 1_150, "USD", Decimal::ONE, Decimal::ONE, 1_200,
+                &std::collections::HashMap::new(), "USD", Decimal::ONE, Decimal::ONE, 1_200,
             ),
             Err(AccountingError::InvalidFill),
         );
@@ -1534,7 +1532,7 @@ mod tests {
         assert_eq!(
             settle_position_close(
                 &close_position(crate::broker_contract::OrderSide::Buy), "USD", &mismatch,
-                &std::collections::HashMap::new(), 1_150, "USD", Decimal::ONE, Decimal::ONE, 1_200,
+                &std::collections::HashMap::new(), "USD", Decimal::ONE, Decimal::ONE, 1_200,
             ),
             Err(AccountingError::InvalidFill),
         );
@@ -1570,7 +1568,7 @@ mod tests {
         assert_eq!(
             settle_position_close(
                 &close_position(crate::broker_contract::OrderSide::Buy), "EUR", &reports,
-                &fee_rates, 1_150, "USD", Decimal::ZERO, Decimal::ONE, 1_200,
+                &fee_rates, "USD", Decimal::ZERO, Decimal::ONE, 1_200,
             ),
             Err(AccountingError::CurrencyMismatch),
         );
