@@ -650,7 +650,10 @@ pub(super) async fn observe(
         { return Err(StatusCode::CONFLICT); }
         let mut hierarchy = if let Some(document) = stored.as_ref() {
             if let Ok(state_document) = document.get_document("hierarchy_state") {
-                let bytes = mongodb::bson::to_vec(state_document)
+                let stored_state: HierarchicalVectorLearner = mongodb::bson::from_document(
+                    state_document.clone(),
+                ).map_err(|_| StatusCode::CONFLICT)?;
+                let bytes = serde_json::to_vec(&stored_state)
                     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
                 match HierarchicalVectorLearner::restore(hierarchy_schema, &bytes) {
                     Ok(state) => state,
@@ -951,8 +954,7 @@ pub(super) async fn observe(
         "hierarchy_schema": hierarchy_result.as_ref().map(|(schema, _, _)| mongodb::bson::to_document(schema))
             .transpose().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
         "hierarchy_state": hierarchy_result.as_ref().map(|(_, learner, _)| {
-            let bytes = learner.checkpoint().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-            mongodb::bson::from_slice::<Document>(&bytes).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+            mongodb::bson::to_document(learner).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
         }).transpose()?,
         "hierarchy_snapshot": hierarchy_result.as_ref().map(|(_, _, snapshot)| serde_json::to_value(snapshot))
             .transpose().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
