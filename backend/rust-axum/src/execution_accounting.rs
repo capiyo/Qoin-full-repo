@@ -1249,13 +1249,15 @@ mod tests {
     #[test]
     fn close_settlement_calculates_short_profit_and_requires_fee_fx() {
         let reports = vec![close_report("deal-1", "1", "8", Some(d("0.2")), Some("EUR"), "1")];
-        assert_eq!(
-            settle_position_close(
-                &close_position(crate::broker_contract::OrderSide::Sell), "USD", &reports,
-                &std::collections::HashMap::new(), 1_150, "USD", Decimal::ONE, Decimal::ONE, 1_200,
-            ),
-            Err(AccountingError::InvalidFee),
-        );
+        let unresolved = settle_position_close(
+            &close_position(crate::broker_contract::OrderSide::Sell), "USD", &reports,
+            &std::collections::HashMap::new(), 1_150, "USD", Decimal::ONE, Decimal::ONE, 1_200,
+        ).unwrap();
+        assert!(unresolved.fee_reconciliation_pending);
+        assert_eq!(unresolved.fills[0].fee_amount, Some(d("0.2")));
+        assert_eq!(unresolved.fills[0].fee_currency.as_deref(), Some("EUR"));
+        assert_eq!(unresolved.fills[0].fee_conversion_rate, None);
+        assert_eq!(unresolved.fees_paid, Decimal::ZERO);
         let rates = std::collections::HashMap::from([("EUR".to_owned(), d("1.1"))]);
         let settlement = settle_position_close(
             &close_position(crate::broker_contract::OrderSide::Sell), "USD", &reports, &rates, 1_150, "USD", Decimal::ONE, Decimal::ONE, 1_200,
