@@ -7083,7 +7083,7 @@ async fn persist_worker_adaptive_mechanics_decision(
                 checkpoint.relationship_state.migrate_to_schema(&checkpoint.schema, schema)?
             }
         }
-        None => AdaptiveRelationshipState::new(schema)?,
+        None => AdaptiveRelationshipState::new(schema).map_err(|error| error.to_string())?,
     };
     relationship_state.register_provider_feeders(schema, hierarchy_schema)?;
     relationship_state.sync_provider_feeder_snapshot_weights(schema, hierarchy_schema, hierarchy_snapshot)?;
@@ -8094,7 +8094,7 @@ pub(crate) async fn ingest(
                     let Some(edge_id) = sample.edge_id.as_deref() else { continue; };
                     let gross_directional_bps =
                         (label_price - sample.reference_price) / sample.reference_price
-                            * 10_000.0 * sample.direction as f64;
+                            * 10_000.0 * match sample.decision_action.as_str() { "BUY" => 1.0, "SELL" => -1.0, _ => continue };
                     let signed_net_outcome_bps = gross_directional_bps - sample.round_trip_cost_bps;
                     if !signed_net_outcome_bps.is_finite() { continue; }
                     match crate::provider_feeder_adapter::mature_edge_outcome_for_workflows(
@@ -16344,7 +16344,7 @@ pub(crate) async fn start_instrument_poke(
         tracing::error!(%error,"instrument Poke worker leases unavailable");
         return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"instrument Poke workers could not be leased"})));
     }
-    (StatusCode::OK,Json(card_poke_response(&key,&symbol,&venue,&paper)))
+    (StatusCode::OK,Json(card_poke_response(&symbol,&venue,&paper)))
 }
 async fn control_instrument_poke(
     s: &AppState, headers: &HeaderMap, request: InstrumentPokeRequest, action: &str,
@@ -16403,6 +16403,7 @@ mod account_hierarchy_window_isolation_tests {
     use super::{adaptive_tick_from_hierarchy, adaptive_window_from_hierarchy};
     use crate::adaptive_mechanics::{AdaptiveVariableDefinition, AdaptiveVariableSchema};
     use crate::adaptive_vector_hierarchy::{HierarchicalVectorSnapshot, MainstreamVectorValue};
+    use std::collections::BTreeMap;
 
     fn schema() -> AdaptiveVariableSchema {
         AdaptiveVariableSchema {
@@ -16424,6 +16425,7 @@ mod account_hierarchy_window_isolation_tests {
             instrument_id: "EURUSD".into(),
             venue_id: "exness".into(),
             event_time_ms: 600_000,
+            source_event_time_ms: None,
             source_layer_values: BTreeMap::new(),
             feeders: Vec::new(),
             mainstreams: vec![MainstreamVectorValue {
