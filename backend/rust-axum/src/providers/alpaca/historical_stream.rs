@@ -272,9 +272,9 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
         run_config.insert("requested_end_ms".into(), serde_json::json!(request.to_ms));
         run_config.insert("live_orders_submitted".into(), serde_json::json!(false));
     }
-    let cost_schedule = match crate::providers::cost_schedule::resolve_for_run(
+    let cost_schedule = match crate::providers::cost_schedule::resolve_for_run_with_account(
         crate::providers::alpaca::cost_schedule::default_schedule(&canonical.instrument_id, None),
-        request.cost_overrides.as_ref(), request.fee_bps, request.slippage_bps,
+        request.account_cost_overrides.as_ref(), request.cost_overrides.as_ref(), request.fee_bps, request.slippage_bps,
     ) {
         Ok(schedule) => schedule,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
