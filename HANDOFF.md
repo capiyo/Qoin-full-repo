@@ -1752,3 +1752,25 @@ Finish full account/workflow consumer integration and evidence. Confirm every li
 ### Exact next implementation action
 
 Inspect the complete provider adapter/reducer inventory and all remaining backtest/report persistence consumers. Confirm the canonical feeder source mappings are actually populated by each supported provider reducer and that schema migrations, stale/deactivated relationship history, and workflow checkpoints survive MongoDB restart/restore without cross-account or cross-workflow leakage. Do not run builds, tests, compilers, formatters, scripts or CI.
+
+
+## Provider feeder source inventory and capability correction — 2026-12-30 — UNTESTED
+
+- `7ef2ab77c801be7bcd5a03f56376e6730718cf82` removes built-in OANDA Adaptive feature claims. The inspected OANDA broker adapter exposes quote snapshots but no path that converts them into accepted canonical `MarketEvent` values consumed by the `SymbolState` reducer. OANDA remains a broker adapter; its Adaptive features fail closed until that ingestion path exists.
+- An initial module-only inspection incorrectly treated Binance Options depth parsing as scanner-only. Inspection of `scanner_hierarchy.rs` confirmed that the public scanner parses options trades and depth snapshots and publishes both trade and book events through the canonical event reducer. `584dfff21d6e47f2417de70a2610a515a74f52b2` temporarily removed options spread; `a900af00254dd296597858c0122f3c0b5be82cab` restores it based on the actual scanner ingestion path. The options feature contract is derivative order flow, liquidity spread and realized volatility; implied volatility and put/call pressure remain unsupported.
+- Source-backed provider inventory from the actual adapter/event reducer paths:
+  - Binance Spot: aggregate trade events feed signed order-flow imbalance, signed quote flow, EWMA return and event intensity; supports order-flow imbalance and realized volatility.
+  - Binance USD-M and COIN-M: trade events feed derivative order flow and realized volatility; funding/mark-price events feed funding rate; open-interest events feed relative open-interest change. No liquidation feature is advertised without a corresponding provider event source.
+  - Binance Options: scanner-ingested signed trades and validated top-of-book events feed derivative order flow, spread and realized volatility. No chain-derived implied-volatility or put/call feature is advertised.
+  - Alpaca: completed bar events feed return/volatility observations; only realized volatility is advertised.
+  - Exness: accepted quote/book events feed spread and price-return observations; the rolling return history feeds session momentum. Only liquidity spread, realized volatility and session momentum are advertised.
+  - OANDA: no Adaptive feature is advertised until its broker quote snapshots are wired into the canonical MarketEvent reducer.
+  - IG/cTrader and other descriptors without a registered source-backed Adaptive contract do not receive invented feeder mappings.
+- Canonical source extraction and freshness contracts remain in `provider_feeder_adapter.rs`: EWMA/order-flow/signed-quote-flow/event-intensity/liquidation sources 60 seconds; session momentum 60 minutes; spread/liquidity/basis 30 seconds; funding 15 minutes; open-interest change 5 minutes. Measurement normalization preserves each feeder's declared centre, scale and polarity; signed quote flow, funding, open interest and liquidation inputs are finite-checked, while source-specific range checks apply to volatility, event intensity, spread, liquidity imbalance and order-flow imbalance.
+- Current provider capability registration is fail-closed: unsupported source mappings remain unavailable and do not become zero or neutral observations. `futures_basis_carry` remains unfeedered because mark/last premium is not a validated spot-versus-futures basis contract.
+- `d8b7bdad4047e937eac4b1c0d10bf9a79c837b4a` prevents delayed matured labels from reactivating stale/deactivated relationships. `43622774ef59f9befbd4c0134073cdde1ab105dc` completes lifecycle checkpoint validation for both relationship target partitions. `f6f2712d769f544ef757ae8788bb47ac1202ac02` binds market relationship compatibility to the schema fingerprint and clarifies prior-bar source semantics.
+- No build, compiler, formatter, test, script or CI was run. All code and regression fixtures remain **UNTESTED**. No deployment or real broker order was performed.
+
+### Exact next implementation action
+
+Complete the remaining integration proof by tracing each supported provider's actual live and historical event publisher into the canonical reducer, then verify all live, paper, Poke and backtest consumers use the same source-backed hierarchy schema and account/workflow-isolated checkpoint. Correct any capability that has no publisher path; do not add a source or claim coverage based only on a parser or advertised feature list. Do not run builds, tests, compilers, formatters, scripts or CI.
