@@ -1439,8 +1439,9 @@ fn decision_from_boundary(
                         if feeder_values.is_empty() && mainstream_values.is_empty() && market_value.is_none() {
                             return Err("eligible adaptive backtest edge has no available hierarchy coordinates".to_owned());
                         }
-                        hierarchy_learner.queue_edge_outcome_with_market(
-                            &next_edge.edge_id, event.ts_ms, feeder_values, mainstream_values, market_value,
+                        hierarchy_learner.queue_edge_outcome_with_source_snapshot(
+                            &next_edge.edge_id, event.ts_ms, feeder_values, mainstream_values,
+                            market_value, hierarchy.source_layer_values.clone(),
                         )?;
                     }
                 }
