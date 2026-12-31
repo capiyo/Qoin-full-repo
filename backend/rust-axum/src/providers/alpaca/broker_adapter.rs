@@ -874,6 +874,22 @@ mod tests {
     }
 
     #[test]
+    fn missing_native_order_status_stays_unknown_and_nonterminal() {
+        let response = serde_json::json!({
+            "id": "order-unknown",
+            "client_order_id": "qoin-client-unknown",
+            "filled_qty": "0.5"
+        });
+        let receipt = AlpacaBrokerAdapter::receipt(
+            "account-1", "qoin-client-unknown", &response,
+        ).unwrap();
+        assert_eq!(receipt.status, "unknown");
+        assert!(!receipt.is_terminal());
+        assert_eq!(receipt.broker_order_id, "order-unknown");
+        assert_eq!(receipt.client_order_id, "qoin-client-unknown");
+    }
+
+    #[test]
     fn market_entry_is_an_oto_with_client_order_id_and_native_stop() {
         let order=NormalizedOrder{
             account_id:"account-1".into(),instrument_id:"AAPL".into(),
