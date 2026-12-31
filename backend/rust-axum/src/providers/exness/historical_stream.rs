@@ -483,11 +483,18 @@ pub(crate) async fn run_exness_state_paced_backtest(
     };
     let as_decimal = |value: f64| value.to_string().parse::<rust_decimal::Decimal>()
         .map_err(|_| "Exness execution assumption cannot be represented as Decimal".to_owned());
-    let fee = match as_decimal(request.fee_bps.unwrap_or(10.0)) {
+    let mut cost_schedule = match crate::providers::cost_schedule::resolve_for_run(
+        crate::providers::exness::cost_schedule::default_schedule(&canonical.instrument_id, Some(&request.account_id)),
+        request.cost_overrides.as_ref(), request.fee_bps, request.slippage_bps,
+    ) {
+        Ok(schedule) => schedule,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let fee = match as_decimal(cost_schedule.commission.value.unwrap_or(10.0)) {
         Ok(value) => value,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
     };
-    let slippage = match as_decimal(request.slippage_bps.unwrap_or(5.0) + request.market_impact_bps.unwrap_or(5.0)) {
+    let slippage = match as_decimal(cost_schedule.slippage.value.unwrap_or(5.0) + request.market_impact_bps.unwrap_or(5.0)) {
         Ok(value) => value,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
     };
@@ -502,9 +509,14 @@ pub(crate) async fn run_exness_state_paced_backtest(
         (midpoint > 0.0).then_some((ask - bid) / midpoint * 10_000.0)
     }).collect::<Vec<_>>();
     observed_spreads_bps.sort_by(f64::total_cmp);
-    let observed_spread_bps = if observed_spreads_bps.is_empty() { 0.0 } else {
+    let observed_spread_bps = if observed_spreads_bps.is_empty() {
+        cost_schedule.spread.value.unwrap_or(5.0)
+    } else {
         observed_spreads_bps[observed_spreads_bps.len() / 2]
     };
+    cost_schedule.spread.value = Some(observed_spread_bps);
+    cost_schedule.spread.source_reference = Some("Observed median bid/ask spread from this run's provider historical quote events; not a published fee schedule.".into());
+    cost_schedule.spread.override_level = Some(crate::providers::cost_schedule::CostOverrideLevel::Run);
     let spread = match as_decimal(observed_spread_bps) {
         Ok(value) => value,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
@@ -516,8 +528,8 @@ pub(crate) async fn run_exness_state_paced_backtest(
         slippage_bps: slippage,
         latency_ms: request.latency_ms.unwrap_or(0),
         max_participation: participation,
-        leverage: rust_decimal::Decimal::ONE,
-        maintenance_margin_rate: rust_decimal::Decimal::new(5, 2),
+        leverage: match as_decimal(cost_schedule.leverage.value.unwrap_or(1.0)) { Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))) },
+        maintenance_margin_rate: match as_decimal(cost_schedule.maintenance_margin.value.unwrap_or(0.5)) { Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))) },
         stop_out_equity_to_margin: rust_decimal::Decimal::ONE,
         contract_model: crate::backtest_execution::ExecutionContractModel::Forex,
         remainder_policy: crate::backtest_execution::RemainderPolicy::Cancel,
@@ -621,7 +633,8 @@ pub(crate) async fn run_exness_state_paced_backtest(
         if persisted_decision_count != result.decisions.len() {
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest decision persistence verification failed"})));
         }
-        if let Err(error) = crate::state_paced_backtest::persist_backtest_run_once(&state.backtest_runs, &result.run).await {
+        if let Some(config) = result.run.config.as_object_mut() { config.insert("provider_cost_schedule".into(), serde_json::json!(cost_schedule.clone())); }
+    if let Err(error) = crate::state_paced_backtest::persist_backtest_run_once(&state.backtest_runs, &result.run).await {
         tracing::error!(error=%error,run_id=%result.run.run_id,"Exness streaming backtest metadata persistence failed");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest run metadata persistence failed"})));
     }
