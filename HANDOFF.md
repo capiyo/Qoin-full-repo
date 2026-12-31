@@ -1717,3 +1717,23 @@ Continue on `master` only. Do not run builds, tests, compilers, formatters, scri
 ### Exact next implementation action
 
 Trace every actual pending-edge queue call site and pass the exact decision snapshot's feeder values, mainstream directional values and `market_directional_value` into the same workflow/account-scoped hierarchy checkpoint. Ensure the outcome is matured only against that exact captured decision, then verify the resulting cross-layer weights are restored and consumed by the matching live, paper, Poke or backtest worker. Continue provider feeder source inventory and real consumer integration. Do not run builds, tests, compilers, formatters, scripts or CI.
+
+
+## Adaptive Mechanics exact market outcomes and relationship lifecycle — 2026-12-30 — UNTESTED
+
+- `83f1df3a81c1828a532888abd615743f385b31cb` updates `provider_feeder_adapter.rs` so account/workflow outcome queueing captures the exact `market_directional_value` from the stored decision snapshot and persists it through `queue_edge_outcome_with_market`. Existing pending samples without a market coordinate remain immutable and idempotent; they are not retroactively rewritten.
+- `a3c1859b2b811c6ab8b82055cdc0a2dfc1957fa8` aligns prior-bar feeder and mainstream source coordinates with the raw normalized/directional features captured for the decision. Learned influence is applied to the current target, but adjusted target values are not recursively fed back as source features. The exact quality-weighted market aggregate remains its own captured coordinate.
+- `d06a125b1c8bd91241046863056d4015d4260be8` updates relationship partition documentation and base-source regression assertions.
+- `7247a435666d84e96dc9aa3b119ceb681f9b8c91` corrects expanded graph checkpoint validation and accepts market-only pending evidence.
+- `05308b4e4140f9bcb2ddb4f7099babfb1c42b261` adds distinct matured-outcome counts, last-evaluated timestamps, missing-endpoint counters and relationship lifecycle reasons.
+- `ba290e325fa77d584297cf9f076a74965952bfb2` transitions active/candidate relationships to `stale` after three consecutive completed observations without both required endpoints; recovered data returns the link to candidate with zero weight until it is revalidated.
+- `8a8797b6660f399016685191cfcbc5a32ac65217` validates stale/deactivated lifecycle metadata in persisted checkpoints.
+- `0179b77e746d1acb47749cc2e84a9c034555550f` and `1195bb0d967d567119df9130fc1be65213afa62e` add and correct the stale-link recovery regression fixture.
+- `d86e2c2b7b5a5cb83995717fcc2a36ba39620235` preserves relationships whose endpoints or normalization contract are removed/changed as `deactivated` entries inside the existing relationship collections; they have zero weight and cannot influence current targets.
+- `a068eb291a028f0c4be41da258a752e54af693c1` bounds retained deactivated history and adds a schema-retirement checkpoint regression fixture.
+- The existing collections now hold one directed network partitioned by target layer: feeder targets accept feeder/mainstream/market sources; mainstream and market targets accept feeder/mainstream/market sources. Candidate fitting and held-out validation remain tied to exact matured endpoint samples. All active incoming weights are normalized per target. Relationship application reads prior completed source coordinates only.
+- No build, compiler, formatter, test, script or CI was run. All code and regression fixtures remain **UNTESTED**. No deployment or real broker order was performed.
+
+### Exact next implementation action
+
+Finish full account/workflow consumer integration and evidence. Confirm every live-account, AppHeader Poke, instrument-card Poke, scanner-paper and backtest hierarchy path captures the same exact snapshot features, queues and matures only its own edge outcome, restores the same account/workflow checkpoint after restart, and consumes the learned cross-layer outputs in its next decision. Then inspect every provider adapter's real reducer fields against the canonical feeder source inventory and fail closed for unsupported mappings. Do not run builds, tests, compilers, formatters, scripts or CI.
