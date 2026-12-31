@@ -1,11 +1,11 @@
 //! Binance European options public market-data capability contract.
 //!
-//! The catalogue and live child scanner currently provide contract metadata,
-//! signed trades and top-of-book snapshots. Do not advertise implied volatility,
-//! put/call pressure or other chain-derived features until those calculations
-//! have a validated underlying/chain data feeder.
+//! The catalogue and live child scanner currently provide contract metadata
+//! and signed trade MarketEvents. The depth parser is scanner-side only and does
+//! not publish book MarketEvents into the canonical SymbolState reducer, so spread
+//! is unavailable. Do not advertise chain-derived features without validated feeders.
 pub fn adaptive_feature_keys() -> &'static [&'static str] {
-    &["derivative_order_flow", "liquidity_spread", "realized_volatility"]
+    &["derivative_order_flow", "realized_volatility"]
 }
 /// Validate a native Binance Options instrument identifier before it is
 /// admitted to the shared canonical instrument catalogue.
@@ -27,7 +27,7 @@ mod tests {
     #[test]
     fn provider_advertises_only_implemented_adaptive_features_and_native_endpoints(){
         assert_eq!(adaptive_feature_keys(),&[
-            "derivative_order_flow","liquidity_spread","realized_volatility"
+            "derivative_order_flow","realized_volatility"
         ]);
         let (base,trades,depth)=market_data_endpoints();
         assert_eq!(base,"https://eapi.binance.com");
