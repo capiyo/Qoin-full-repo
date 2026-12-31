@@ -74,9 +74,16 @@ pub(crate) async fn get_account_cost_overrides(
             return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error":"account cost overrides unavailable"})));
         }
     };
-    let overrides = account.get_document("cost_overrides").ok()
-        .and_then(|document| mongodb::bson::from_document::<ProviderCostOverrides>(document.clone()).ok())
-        .unwrap_or_default();
+    let overrides = match account.get_document("cost_overrides") {
+        Ok(document) => match mongodb::bson::from_document::<ProviderCostOverrides>(document.clone()) {
+            Ok(value) => value,
+            Err(error) => {
+                tracing::error!(%error, broker_id, account_id, "stored account cost overrides are invalid");
+                return (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({"error":"stored account cost overrides are invalid"})));
+            }
+        },
+        Err(_) => ProviderCostOverrides::default(),
+    };
     (StatusCode::OK, Json(json!({
         "broker_id":broker_id,
         "account_id":account_id,
