@@ -138,7 +138,7 @@ impl PositionBook {
         let fee_account = match &fill.fee {
             Some(fee) => {
                 if fee.amount < Decimal::ZERO || fee.to_account_rate <= Decimal::ZERO
-                    || fee.currency.trim().is_empty()
+                    || fee.currency.trim().is_empty() || fee.conversion_observed_at_ms <= 0
                 { return Err(AccountingError::InvalidFee); }
                 fee.amount.checked_mul(fee.to_account_rate).ok_or(AccountingError::Arithmetic)?
             }
@@ -420,7 +420,7 @@ pub fn settle_position_close(
                 };
                 if rate <= Decimal::ZERO { return Err(AccountingError::InvalidFee); }
                 Some(FillFee {
-                    amount, currency: normalized, to_account_rate: rate,
+                    amount, currency: normalized.clone(), to_account_rate: rate,
                     conversion_observed_at_ms: if normalized.eq_ignore_ascii_case(account_currency) {
                         report.event_time_ms
                     } else { fee_conversion_observed_at_ms },
@@ -946,6 +946,15 @@ mod tests {
         assert_eq!(fills.count_documents(doc! {"owner_uid":"owner-1","broker_id":"exness","account_id":"account-b"}, None).await.unwrap(), 2);
         assert_eq!(settlements.count_documents(doc! {"owner_uid":"owner-1","account_id":"account-a"}, None).await.unwrap(), 1);
         assert_eq!(settlements.count_documents(doc! {"owner_uid":"owner-1","account_id":"account-b"}, None).await.unwrap(), 1);
+        assert_eq!(fee_evidence.count_documents(doc! {"owner_uid":"owner-1","account_id":"account-a"}, None).await.unwrap(), 2);
+        assert_eq!(fee_evidence.count_documents(doc! {"owner_uid":"owner-1","account_id":"account-b"}, None).await.unwrap(), 2);
+        let conflicting_fee = ExecutionFeeEvidence {
+            owner_uid:"owner-1".into(), broker_id:"exness".into(), account_id:"account-a".into(),
+            instrument_id:"EURUSD".into(), provider_position_id:"position-a".into(),
+            execution_id:"execution-a".into(), amount:d("0.2"), currency:"USD".into(),
+            observed_at_ms:1_700_000_000_000,
+        };
+        assert!(persist_execution_fee_evidence(&fee_evidence, &conflicting_fee).await.is_err());
         assert!(persist_position_close_settlement(&fills, &settlements, &fee_evidence, &fee_conversions, &identity_b, "close-key-account-a", &settlement_b)
             .await.is_err());
         let _ = client.database(&database_name).drop(None).await;
@@ -1189,6 +1198,29 @@ mod tests {
             ),
             Err(AccountingError::CurrencyMismatch),
         );
+    }
+
+    #[test]
+    fn fee_evidence_requires_explicit_zero_and_timestamped_conversion() {
+        let zero_fee = FillFee {
+            amount: Decimal::ZERO, currency: "USD".into(), to_account_rate: Decimal::ONE,
+            conversion_observed_at_ms: 1_100,
+        };
+        let mut explicit_zero = fill("explicit-zero-fee", FillSide::Sell, "1", "10");
+        explicit_zero.fee = Some(zero_fee);
+        let mut book = PositionBook::default();
+        let journal = book.apply_fill(&explicit_zero).unwrap();
+        assert_eq!(journal.fee_amount, Some(Decimal::ZERO));
+        assert_eq!(journal.fee_currency.as_deref(), Some("USD"));
+        assert_eq!(journal.fee_evidence_observed_at_ms, Some(1_700_000_000_000));
+        assert_eq!(journal.fee_conversion_rate, Some(Decimal::ONE));
+
+        let mut invalid = fill("invalid-conversion-time", FillSide::Sell, "1", "10");
+        invalid.fee = Some(FillFee {
+            amount: d("0.1"), currency: "EUR".into(), to_account_rate: d("1.1"),
+            conversion_observed_at_ms: 0,
+        });
+        assert_eq!(PositionBook::default().apply_fill(&invalid), Err(AccountingError::InvalidFee));
     }
 
     #[test]
