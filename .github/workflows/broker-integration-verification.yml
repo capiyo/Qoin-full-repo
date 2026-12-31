@@ -14,9 +14,12 @@ on:
 permissions:
   contents: read
 
+# Keep exact-head verification alive while subsequent master commits arrive.
+# Each push validates its own immutable source snapshot instead of cancelling
+# the previous run before the MongoDB service can start.
 concurrency:
-  group: broker-integration-${{ github.ref }}
-  cancel-in-progress: true
+  group: broker-integration-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   rust-tests:
