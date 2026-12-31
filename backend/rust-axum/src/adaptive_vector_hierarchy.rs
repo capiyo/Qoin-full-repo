@@ -1524,6 +1524,44 @@ mod tests {
             "future source coordinates retain the captured base mainstream, not its adjusted target");
     }
 
+    #[test]
+    fn relationship_state_becomes_stale_after_missing_endpoints_and_recovers_as_candidate() {
+        let s = schema();
+        let mut learner = HierarchicalVectorLearner::new(&s).unwrap();
+        let relationship = learner.feeder_relationships.get_mut("ewma->atr").unwrap();
+        relationship.status = "active".to_owned();
+        relationship.signed_influence = 0.8;
+        relationship.weight = 1.0;
+        relationship.confidence = 0.8;
+
+        learner.observe(&s, 1_000, &[]).unwrap();
+        learner.observe(&s, 2_000, &[]).unwrap();
+        learner.observe(&s, 3_000, &[]).unwrap();
+        let stale = &learner.feeder_relationships["ewma->atr"];
+        assert_eq!(stale.status, "stale");
+        assert_eq!(stale.weight, 0.0);
+        assert_eq!(stale.confidence, 0.0);
+        assert_eq!(stale.consecutive_missing_observations, 3);
+        assert_eq!(stale.status_reason,
+            "required_endpoint_missing_for_three_completed_observations");
+
+        let available = || vec![
+            FeederMeasurement { key:"ewma".into(), raw_value:Some(0.7), quality:1.0,
+                source:"market:ewma".into(), event_time_ms:4_900, available_at_ms:4_900,
+                status:FeederStatus::Available },
+            FeederMeasurement { key:"atr".into(), raw_value:Some(0.6), quality:1.0,
+                source:"market:atr".into(), event_time_ms:4_900, available_at_ms:4_900,
+                status:FeederStatus::Available },
+            FeederMeasurement { key:"depth".into(), raw_value:Some(0.5), quality:1.0,
+                source:"book:depth".into(), event_time_ms:4_900, available_at_ms:4_900,
+                status:FeederStatus::Available },
+        ];
+        learner.observe(&s, 4_000, &available()).unwrap();
+        learner.observe(&s, 5_000, &available()).unwrap();
+        assert_eq!(learner.feeder_relationships["ewma->atr"].status, "candidate");
+        assert_eq!(learner.feeder_relationships["ewma->atr"].weight, 0.0);
+    }
+
     #[test] fn checkpoints_preserve_hierarchical_learning() {
         let s=schema(); let l=HierarchicalVectorLearner::new(&s).unwrap();
         let bytes=l.checkpoint().unwrap(); let restored=HierarchicalVectorLearner::restore(&s,&bytes).unwrap();
