@@ -956,7 +956,7 @@ async fn dispatch_account_mechanics_decisions_for_owner(
                 "decision_source": "completed_window",
                 "$or": [
                     { "edge_execution_eligible": true },
-                    { "decision.action": { "$in": ["CLOSE", "EXIT"] } }
+                    { "decision.action": { "$in": ["CLOSE", "EXIT", "close", "exit"] } }
                 ],
                 "event_time_ms": { "$gte": current_cutoff_ms, "$lte": now_ms + 5_000_i64 },
             },
