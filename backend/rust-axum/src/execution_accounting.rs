@@ -671,6 +671,60 @@ fn position_close_settlement_is_monotonic_extension(
         && existing.fills.iter().all(|prior| next.fills.iter().any(|candidate| candidate == prior))
 }
 
+
+/// Append delayed fee evidence only after the exact immutable fill row is present.
+/// This binds late provider history to the original account/position execution.
+pub async fn append_delayed_execution_fee_evidence(
+    fill_collection: &mongodb::Collection<mongodb::bson::Document>,
+    fee_collection: &mongodb::Collection<mongodb::bson::Document>,
+    identity: &PositionCloseIdentity,
+    settlement: &PositionCloseSettlement,
+    execution_id: &str,
+    amount: Decimal,
+    currency: &str,
+    observed_at_ms: i64,
+) -> Result<(), AccountingError> {
+    use mongodb::bson::doc;
+    if identity.owner_uid.trim().is_empty()
+        || identity.broker_id != settlement.broker_id
+        || identity.account_id != settlement.account_id
+        || identity.instrument_id != settlement.instrument_id
+        || identity.position_id != settlement.position_id
+        || execution_id.trim().is_empty()
+        || amount < Decimal::ZERO || currency.trim().is_empty() || observed_at_ms <= 0
+    {
+        return Err(AccountingError::InvalidIdentity);
+    }
+    let row = fill_collection.find_one(doc! {
+        "owner_uid": &identity.owner_uid,
+        "broker_id": &identity.broker_id,
+        "account_id": &identity.account_id,
+        "position_id": &identity.position_id,
+        "instrument_id": &identity.instrument_id,
+        "execution_id": execution_id,
+        "record_type": "position_close_execution",
+    }, None).await.map_err(|error| AccountingError::Persistence(error.to_string()))?
+        .ok_or(AccountingError::InvalidIdentity)?;
+    if row.get_str("execution_id").ok() != Some(execution_id)
+        || row.get_str("account_id").ok() != Some(identity.account_id.as_str())
+        || row.get_str("instrument_id").ok() != Some(identity.instrument_id.as_str())
+        || row.get_str("position_id").ok() != Some(identity.position_id.as_str())
+    {
+        return Err(AccountingError::InvalidIdentity);
+    }
+    persist_execution_fee_evidence(fee_collection, &ExecutionFeeEvidence {
+        owner_uid: identity.owner_uid.clone(),
+        broker_id: identity.broker_id.clone(),
+        account_id: identity.account_id.clone(),
+        instrument_id: identity.instrument_id.clone(),
+        provider_position_id: identity.position_id.clone(),
+        execution_id: execution_id.to_owned(),
+        amount,
+        currency: currency.trim().to_ascii_uppercase(),
+        observed_at_ms,
+    }).await
+}
+
 /// Persist every close execution and its aggregate settlement as immutable,
 /// idempotent MongoDB records. The summary is written only after all fill rows
 /// are durable, so retries can safely finish a partially completed append.
@@ -717,28 +771,6 @@ pub async fn persist_position_close_settlement(
         row.insert("opening_worker_fencing_generation", identity.opening_worker_fencing_generation.map(mongodb::bson::Bson::Int64).unwrap_or(mongodb::bson::Bson::Null));
         row.insert("association_fencing_generation", identity.association_fencing_generation.map(mongodb::bson::Bson::Int64).unwrap_or(mongodb::bson::Bson::Null));
         row.insert("record_type", "position_close_execution");
-        if let (Some(amount), Some(currency), Some(observed_at_ms)) = (
-            fill.fee_amount, fill.fee_currency.as_deref(), fill.fee_evidence_observed_at_ms,
-        ) {
-            persist_execution_fee_evidence(&fee_evidence_collection, &ExecutionFeeEvidence {
-                owner_uid: identity.owner_uid.clone(), broker_id: settlement.broker_id.clone(),
-                account_id: settlement.account_id.clone(), instrument_id: settlement.instrument_id.clone(),
-                provider_position_id: settlement.position_id.clone(), execution_id: fill.execution_id.clone(),
-                amount, currency: currency.to_ascii_uppercase(), observed_at_ms,
-            }).await?;
-            if !currency.eq_ignore_ascii_case(&settlement.account_currency) {
-                let rate = fill.fee_conversion_rate.ok_or(AccountingError::InvalidFee)?;
-                let conversion_time = fill.fee_conversion_observed_at_ms.ok_or(AccountingError::InvalidFee)?;
-                persist_execution_fee_conversion_evidence(&fee_conversion_evidence_collection, &ExecutionFeeConversionEvidence {
-                    owner_uid: identity.owner_uid.clone(), broker_id: settlement.broker_id.clone(),
-                    account_id: settlement.account_id.clone(), instrument_id: settlement.instrument_id.clone(),
-                    provider_position_id: settlement.position_id.clone(), execution_id: fill.execution_id.clone(),
-                    fee_currency: currency.to_ascii_uppercase(),
-                    account_currency: settlement.account_currency.to_ascii_uppercase(),
-                    rate, observed_at_ms: conversion_time,
-                }).await?;
-            }
-        }
         match fill_collection.insert_one(row.clone(), None).await {
             Ok(_) => {}
             Err(error) => {
@@ -769,6 +801,26 @@ pub async fn persist_position_close_settlement(
                     }
                     None => return Err(AccountingError::Persistence(error.to_string())),
                 }
+            }
+        }
+        if let (Some(amount), Some(currency), Some(observed_at_ms)) = (
+            fill.fee_amount, fill.fee_currency.as_deref(), fill.fee_evidence_observed_at_ms,
+        ) {
+            append_delayed_execution_fee_evidence(
+                &fill_collection, &fee_evidence_collection, identity,
+                settlement, &fill.execution_id, amount, currency, observed_at_ms,
+            ).await?;
+            if !currency.eq_ignore_ascii_case(&settlement.account_currency) {
+                let rate = fill.fee_conversion_rate.ok_or(AccountingError::InvalidFee)?;
+                let conversion_time = fill.fee_conversion_observed_at_ms.ok_or(AccountingError::InvalidFee)?;
+                persist_execution_fee_conversion_evidence(&fee_conversion_evidence_collection, &ExecutionFeeConversionEvidence {
+                    owner_uid: identity.owner_uid.clone(), broker_id: settlement.broker_id.clone(),
+                    account_id: settlement.account_id.clone(), instrument_id: settlement.instrument_id.clone(),
+                    provider_position_id: settlement.position_id.clone(), execution_id: fill.execution_id.clone(),
+                    fee_currency: currency.to_ascii_uppercase(),
+                    account_currency: settlement.account_currency.to_ascii_uppercase(),
+                    rate, observed_at_ms: conversion_time,
+                }).await?;
             }
         }
     }
