@@ -293,14 +293,16 @@ mod tests {
     #[test]
     fn account_overrides_are_isolated_and_do_not_mutate_provider_defaults() {
         let defaults = ProviderCostSchedule::conservative_assumed("binance_usdm", "BTCUSDT", None, true);
+        let account_a_defaults = ProviderCostSchedule::conservative_assumed("binance_usdm", "BTCUSDT", Some("acct-a"), true);
+        let account_b_defaults = ProviderCostSchedule::conservative_assumed("binance_usdm", "BTCUSDT", Some("acct-b"), true);
         let account_a = ProviderCostOverrides { commission_bps: Some(2.0), ..Default::default() };
         let account_b = ProviderCostOverrides { commission_bps: Some(7.0), ..Default::default() };
-        let a = resolve_schedule(defaults.clone(), Some(&account_a), None).unwrap();
-        let b = resolve_schedule(defaults.clone(), Some(&account_b), None).unwrap();
+        let a = resolve_schedule(account_a_defaults, Some(&account_a), None).unwrap();
+        let b = resolve_schedule(account_b_defaults, Some(&account_b), None).unwrap();
         assert_eq!(a.commission.value, Some(2.0));
         assert_eq!(b.commission.value, Some(7.0));
-        assert_eq!(a.account_id, None);
-        assert_eq!(b.account_id, None);
+        assert_eq!(a.account_id.as_deref(), Some("acct-a"));
+        assert_eq!(b.account_id.as_deref(), Some("acct-b"));
         assert_eq!(defaults.commission.value, Some(10.0));
         assert_eq!(a.commission.override_level, Some(CostOverrideLevel::Account));
         assert_eq!(b.commission.override_level, Some(CostOverrideLevel::Account));
@@ -322,6 +324,13 @@ mod tests {
             let run = ProviderCostOverrides { commission_bps: Some(value), ..Default::default() };
             assert!(resolve_schedule(defaults.clone(), None, Some(&run)).is_err());
         }
+    }
+
+    #[test]
+    fn account_override_cannot_turn_non_applicable_funding_on() {
+        let defaults = ProviderCostSchedule::conservative_assumed("binance_spot", "BTCUSDT", Some("acct"), false);
+        let account = ProviderCostOverrides { funding_bps_per_interval: Some(3.0), ..Default::default() };
+        assert!(resolve_schedule(defaults, Some(&account), None).is_err());
     }
 
     #[test]
