@@ -2070,3 +2070,6 @@ Implement a restart-discoverable consumer for `adaptive_live_position_outcomes` 
 - The earlier `6e975dfa3de351161ad3caf72a74068c90c3dcf0` change retains executed samples in the directional pending queue and excludes executed-edge forward evidence from hierarchy maturity. Never-executed edges continue through the existing research label path.
 - This closes the premature-forward-label guard only. The durable finalized-position outbox still needs its restart-safe consumer, account-currency return normalization grounded in opening risk/notional, directional learner update, hierarchy learner update, dual-write replay identity and fenced acknowledgement. Do not claim live outcome learning is complete.
 - No tests/builds/compilers/formatters/scripts/CI were run. Changes remain **UNTESTED**; no deployment or real broker order was performed.
+
+
+- `af1ebd22f64c4f9a084d86e1f409efb7432b34a9` narrows the holdback from edge-wide to the exact `(edge_id, decision_ts_ms)` pair. Other never-executed decisions associated with the same evolving edge can still mature through the research path.
