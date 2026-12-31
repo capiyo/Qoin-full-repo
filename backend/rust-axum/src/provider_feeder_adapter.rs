@@ -215,8 +215,15 @@ pub(crate) async fn observe_and_persist(
     let write_filter = if let Some(document) = stored.as_ref() {
         let previous_fingerprint = document.get_str("schema_fingerprint")
             .map_err(|e| format!("hierarchy stored schema fingerprint missing: {e}"))?;
+        let previous_event_ts_ms = document.get_i64("last_event_ts_ms")
+            .map_err(|e| format!("hierarchy stored event cursor missing: {e}"))?;
+        let previous_event_id = document.get_str("last_event_id")
+            .map_err(|e| format!("hierarchy stored event identity missing: {e}"))?;
+        // Optimistic compare-and-set prevents concurrent observations from
+        // overwriting a newer learner checkpoint or dropping queued outcomes.
         doc! { "workflow_id": workflow_id, "instrument_id": &schema.instrument_id,
-            "venue_id": &schema.venue_id, "schema_fingerprint": previous_fingerprint }
+            "venue_id": &schema.venue_id, "schema_fingerprint": previous_fingerprint,
+            "last_event_ts_ms": previous_event_ts_ms, "last_event_id": previous_event_id }
     } else {
         identity_filter
     };
@@ -260,7 +267,7 @@ pub(crate) async fn observe_and_persist(
         .map_err(|e| format!("hierarchy schema encode failed: {e}"))?;
     let snapshot_document = mongodb::bson::to_document(&snapshot)
         .map_err(|e| format!("hierarchy snapshot encode failed: {e}"))?;
-    collection.update_one(write_filter,
+    let write_result = collection.update_one(write_filter,
         doc! { "$set": { "workflow_id": workflow_id, "instrument_id": &schema.instrument_id,
             "venue_id": &schema.venue_id, "schema_fingerprint": &schema.fingerprint,
             "schema": schema_document, "learner": learner_document,
@@ -268,6 +275,12 @@ pub(crate) async fn observe_and_persist(
             "last_event_id": &event.event_id, "updated_at_ms": chrono::Utc::now().timestamp_millis() } },
         Some(mongodb::options::UpdateOptions::builder().upsert(stored.is_none()).build())).await
         .map_err(|e| format!("hierarchy checkpoint write failed: {e}"))?;
+    if stored.is_some() && write_result.matched_count != 1 {
+        return Err("hierarchy checkpoint advanced concurrently; retry the accepted provider event".into());
+    }
+    if stored.is_none() && write_result.upserted_id.is_none() {
+        return Err("hierarchy checkpoint initialization did not create its durable record".into());
+    }
     serde_json::to_value(snapshot).map_err(|e| format!("hierarchy snapshot serialization failed: {e}"))
 }
 
