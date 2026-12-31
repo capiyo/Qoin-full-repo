@@ -596,7 +596,8 @@ pub(crate) async fn mature_finalized_live_position(
 
     let relationship_document = to_document(&relationships)
         .map_err(|error| format!("updated directional learner encoding failed: {error}"))?;
-    let hierarchy_bytes = hierarchy.checkpoint()?;
+    let hierarchy_bytes = hierarchy.checkpoint()
+        .map_err(|error| format!("updated hierarchy learner checkpoint serialization failed: {error}"))?;
     let hierarchy_document = mongodb::bson::from_slice::<Document>(&hierarchy_bytes)
         .map_err(|error| format!("updated hierarchy learner encoding failed: {error}"))?;
     let result = sessions.update_one(doc! {
