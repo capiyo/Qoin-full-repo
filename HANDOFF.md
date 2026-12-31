@@ -1579,3 +1579,34 @@ Continue with Alpaca native status parsing and adapter fixtures using only its d
 5. No builds, tests, compilers, formatters, scripts or CI. All new changes remain **UNTESTED**; no deployment or real broker order.
 
 - Latest HANDOFF update commit for Alpaca native status conformance: `71fba040b9443b47d5d9619868302345508e4e67`.
+
+
+## Immutable execution fee and FX evidence — 2026-12-30 — PARTIAL / UNTESTED
+
+Implemented directly in the existing close-accounting path:
+
+- `backend/rust-axum/src/execution_accounting.rs`
+  - Extended `FillJournal` to preserve the original provider fee amount, fee currency, fee evidence timestamp, conversion rate and conversion observation timestamp separately from account-currency fee totals. Older serialized journals deserialize with the new evidence fields absent.
+  - Extended `FillFee` with a required positive conversion observation timestamp. A missing fee remains `None`; explicit zero is retained as `Some(0)` and is distinguishable from missing evidence.
+  - Added immutable `ExecutionFeeEvidence` and `ExecutionFeeConversionEvidence` records and append-only MongoDB persistence functions. They are scoped by owner, broker, account, instrument, provider position and execution ID. Exact replays are idempotent; conflicting amount/currency/timestamp or conversion evidence is rejected instead of overwritten.
+  - Integrated fee and FX evidence appends into `persist_position_close_settlement` before the immutable fill row and aggregate summary writes. Fee and conversion evidence use separate collections to avoid overlapping uniqueness constraints.
+  - The close settlement calculation now requires an explicit positive timestamp for its conversion evidence. The Live close path passes the instrument specification's conversion observation timestamp and persists evidence to `broker_execution_fee_evidence` and `broker_execution_fee_conversion_evidence`.
+  - Added unit coverage for explicit zero fee versus missing fee and invalid conversion timestamps. Extended the ignored MongoDB integration scenario with fee evidence account isolation, conflicting fee rejection, idempotent FX replay and conflicting FX rejection.
+- `backend/rust-axum/src/live_execution.rs`
+  - Connected the existing Live close reconciliation to the existing accounting implementation and its two append-only evidence collections; no parallel accounting workflow was introduced.
+- Commits:
+  - `335a1fda04b18fb2311f83a4af0d14602c19c053` — immutable fee and FX evidence record types and append operations.
+  - `ebda1fda04b18fb2311f83a4af0d14602c19c053` — preserve original fee evidence in fill journals and connect persistence.
+  - `45aded37e186f610cba92d33df137b5e3798d200` — separate fee and FX evidence journals.
+  - `151cbab79c0581acf1463906d30a8c14e48eb6e9` — connect Live close settlement to immutable evidence collections.
+  - `e9df28f4c0495a8091c4de700a9344bdc6bd689b` — validate explicit zero fee and timestamped conversion evidence.
+  - `d5ce3947e3820e0988e4b32be54585c190243cda` — add idempotent/conflicting FX evidence integration fixtures.
+- No builds, tests, compilers, formatters, scripts or CI were run. Changes and fixtures are **UNTESTED**. No deployment or broker order was performed.
+
+### Remaining work — do not mark the overall task complete
+
+1. The current close calculator still returns `InvalidFee` when a provider execution report omits fee data. It therefore does not yet persist the immutable price/quantity/P&L fill journal while fee accounting remains pending, nor does it yet append a later-arriving fee to an already persisted fill without rewriting that fill. Implement that late-fee path and monotonic fee-summary advancement before calling delayed fee reconciliation complete.
+2. Confirm the fee conversion timestamp and rate are the exact conversion evidence used for the particular fee currency. The Live caller currently supplies the instrument quote-currency conversion observation time/rate; do not reuse it for a different fee currency. Add an explicit currency-keyed conversion evidence source if the fee currency differs.
+3. Complete remaining-position association quantity updates after each terminal partial close, using exact owner/broker/account/provider-position identity and the existing association fencing mechanism. Preserve the original opening decision/risk/edge/schema/session/worker metadata and keep the association active until exact fresh inventory confirms zero remaining quantity.
+4. Complete late-fill/restart recovery, pending-close idempotency review, and provider report consistency fixtures. Keep Binance Spot and COIN-M order status fail-closed.
+5. Update this HANDOFF after each completed stage. Do not run builds, tests, compilers, formatters, scripts or CI.
