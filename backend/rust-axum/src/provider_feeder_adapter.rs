@@ -330,9 +330,11 @@ pub(crate) async fn queue_edge_outcome_for_observed_workflows(
                 && feeder.quality > 0.0)
             .filter_map(|feeder| feeder.normalized_value.map(|value| (feeder.key.clone(), value)))
             .collect::<BTreeMap<_, _>>();
+        // Capture the adjusted output that actually fed the decision. The
+        // pre-relationship base value is not a substitute for the downstream
+        // mainstream coordinate in this decision's immutable feature vector.
         let mainstream_values = snapshot.mainstreams.iter()
-            .filter_map(|mainstream| mainstream.base_directional_value
-                .or(mainstream.directional_value)
+            .filter_map(|mainstream| mainstream.directional_value
                 .map(|value| (mainstream.key.clone(), value)))
             .collect::<BTreeMap<_, _>>();
         let market_value = snapshot.market_directional_value;
