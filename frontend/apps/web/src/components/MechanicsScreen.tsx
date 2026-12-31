@@ -33,10 +33,8 @@ type Vec3 = [number, number, number];
 type Domain = { key: string; name: string; short: string; feeders: string[] };
 type SceneNode = { id: string; label: string; point: Vec3; kind: "main" | "center" | "feeder"; radius: number; measure?: number | null; sign?: number };
 type SceneEdge = { from: number; to: number; strength?: number; terminal?: boolean };
-function terminalOutcome(decision: QoinVectorDecision | null, marketProfile: string): string | null {
-  const adaptive = decision as AdaptiveReplayDecision | null;
-  const action = adaptive?.action ?? adaptive?.decision
-    ?? (decision?.market_mechanics?.profile === marketProfile ? decision.market_mechanics.decision : undefined);
+function terminalOutcome(decision: QoinVectorDecision | null): string | null {
+  const action = decision?.market_mechanics?.decision ?? decision?.decision;
   const normalized = String(action ?? "").trim().toUpperCase();
   return normalized === "BUY" || normalized === "SELL" ? normalized : null;
 }
@@ -726,7 +724,7 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
     const timer = window.setInterval(loadTemporalHistory, 15000);
     return () => { active = false; window.clearInterval(timer); };
   }, [decision?.market_mechanics?.instrument_id, decision?.venue, instrumentId]);
-  const result = terminalOutcome(visibleDecision, mechanicsMarket);
+  const result = terminalOutcome(visibleDecision);
   const activeDomainIndex = selectedDomain == null ? null : Math.min(selectedDomain, Math.max(0, visibleDomains.length - 1));
   const activeDomain = activeDomainIndex == null ? null : visibleDomains[activeDomainIndex];
   useEffect(() => {
