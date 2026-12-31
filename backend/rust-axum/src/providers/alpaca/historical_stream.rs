@@ -34,7 +34,6 @@ pub(crate) struct AlpacaStatePacedBacktestRequest {
     pub market_impact_bps: Option<f64>,
     pub cost_overrides: Option<crate::providers::cost_schedule::ProviderCostOverrides>,
     pub account_id: Option<String>,
-    pub account_cost_overrides: Option<crate::providers::cost_schedule::ProviderCostOverrides>,
 }
 
 pub(crate) struct AlpacaHistoricalStream {
