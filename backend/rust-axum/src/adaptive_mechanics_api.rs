@@ -202,7 +202,7 @@ async fn live_executed_edge_ids(
     venue_id: &str,
     edge_ids: &[String],
     candidate_decision_times: &std::collections::BTreeMap<String, std::collections::BTreeSet<i64>>,
-) -> Result<std::collections::BTreeSet<String>, StatusCode> {
+) -> Result<std::collections::BTreeSet<(String, i64)>, StatusCode> {
     if edge_ids.is_empty() {
         return Ok(std::collections::BTreeSet::new());
     }
@@ -257,7 +257,7 @@ async fn live_executed_edge_ids(
                 .is_some_and(|timestamps| timestamps.contains(&decision_time_ms)) {
             return Err(StatusCode::CONFLICT);
         }
-        executed.insert(edge_id.to_owned());
+        executed.insert((edge_id.to_owned(), decision_time_ms));
     }
     Ok(executed)
 }
@@ -602,7 +602,7 @@ pub(super) async fn observe(
     if !executed_edge_ids.is_empty() {
         let mut forward_research = Vec::with_capacity(relationships.pending_directional_outcomes.len());
         for sample in std::mem::take(&mut relationships.pending_directional_outcomes) {
-            if sample.edge_id.as_ref().is_some_and(|edge| executed_edge_ids.contains(edge)) {
+            if sample.edge_id.as_ref().is_some_and(|edge| executed_edge_ids.contains(&(edge.clone(), sample.decision_ts_ms))) {
                 held_for_execution.push(sample);
             } else {
                 forward_research.push(sample);
@@ -710,7 +710,7 @@ pub(super) async fn observe(
     if let Some((hierarchy_schema, learner, hierarchy_snapshot)) = hierarchy_result.as_mut() {
         for evidence in relationships.directional_outcome_evidence.iter()
             .filter(|evidence| evidence.available_at_ms == request.snapshot.event_time_cutoff_ms
-                && !executed_edge_ids.contains(&evidence.edge_id)) {
+                && !executed_edge_ids.contains(&(evidence.edge_id.clone(), evidence.decision_ts_ms))) {
             let net_directional_bps = evidence.gross_directional_move_bps - evidence.transaction_cost_bps;
             let signed_outcome = (net_directional_bps / 25.0).tanh();
             learner.mature_edge_outcome(
