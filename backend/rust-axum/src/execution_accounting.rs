@@ -386,7 +386,10 @@ pub fn settle_position_close(
             return Err(AccountingError::InvalidFill);
         }
         let fee = match (report.fee_amount, report.fee_currency.as_deref()) {
-            (None, None) => None,
+            // Missing provider fee fields are not evidence of a zero fee.
+            // Require an explicit amount/currency pair (including an explicit
+            // zero) before this execution can be settled.
+            (None, None) => return Err(AccountingError::InvalidFee),
             (Some(amount), Some(currency)) if amount >= Decimal::ZERO && !currency.trim().is_empty() => {
                 let normalized = currency.trim().to_ascii_uppercase();
                 let rate = if normalized == account_currency.trim().to_ascii_uppercase() {
@@ -886,6 +889,18 @@ mod tests {
         assert_eq!(settlement.fees_paid, d("0.1"));
         assert_eq!(settlement.net_realized_pnl, d("0.9"));
         assert_eq!(settlement.remaining_quantity, d("0.5"));
+    }
+
+    #[test]
+    fn close_settlement_does_not_infer_zero_fee_from_missing_provider_fields() {
+        let reports = vec![close_report("deal-missing-fee", "0.5", "12", None, None, "0.5")];
+        assert_eq!(
+            settle_position_close(
+                &close_position(crate::broker_contract::OrderSide::Buy), "USD", &reports,
+                &std::collections::HashMap::new(), "USD", Decimal::ONE, Decimal::ONE, 1_200,
+            ),
+            Err(AccountingError::InvalidFee),
+        );
     }
 
     #[test]
