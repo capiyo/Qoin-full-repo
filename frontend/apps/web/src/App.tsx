@@ -2,15 +2,14 @@ import "./firebase";
 
 const QOIN_DEFAULT_AVATAR_URL = "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=160&h=160&fit=crop&crop=faces&auto=format";
 import { signInWithGoogle } from "./firebase";
-import { DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent";
+import { DemoProfileSummary } from "./components/DemoContent";
 import MechanicsScreen from "./components/MechanicsScreen";
-import DerivativesResearchPanel from "./components/DerivativesResearchPanel";
 import MarketCoveragePanel from "./components/MarketCoveragePanel";
 import PaymentsPage from "./components/PaymentsPage";
 import TradingChart from "./components/TradingChart";
 import BinanceSpotCredentialConnect from "./components/BinanceSpotCredentialConnect";
 import BrokerCredentialConnect from "./components/BrokerCredentialConnect";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { clearQoinPrivateCache } from "@qoin/cache";
@@ -1000,7 +999,8 @@ export default function App() {
   const pendingPaymentModeRef = useRef<"deposit" | "withdraw">("deposit");
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [selected, setSelected] = useState<Instrument | null>(null);
-  const [mechanicsTab, setMechanicsTab] = useState<"vector" | "history" | "insight">("vector");
+  const [, setHistoricalMechanicsFrames] = useState<null>(null);
+  const [, setMechanicsTab] = useState<"vector" | "history" | "insight">("vector");
   const [routePath, setRoutePath] = useState(() => window.location.pathname);
   const [exploreSocial,setExploreSocial]=useState<Record<string,ExploreSocialState>>(loadExploreSocialState);
   const [commentsTarget,setCommentsTarget]=useState<{id:string;symbol:string;name:string}|null>(null);
@@ -1048,17 +1048,16 @@ export default function App() {
   const mobileMarketInstruments = mobileMarketTab === "Forex" ? forexInstruments : mobileMarketTab === "Stocks" ? exploreStocks : derivativeInstruments;
   const searchMatches = (item: Instrument) => `${item.name} ${item.symbol} ${item.market} ${item.venue}`.toLowerCase().includes(instrumentSearch.trim().toLowerCase());
   const filteredMobileMarketInstruments = useMemo(() => instrumentSearch.trim() ? mobileMarketInstruments.filter(searchMatches) : mobileMarketInstruments, [mobileMarketInstruments, instrumentSearch]);
-  const [catalogue, setCatalogue] = useState<QoinAlgorithmCatalogue | null>(null);
-  const [catalogueStatus, setCatalogueStatus] = useState("loading");
+  const [, setCatalogue] = useState<QoinAlgorithmCatalogue | null>(null);
+  const [, setCatalogueStatus] = useState("loading");
   const [algorithmBySymbol, setAlgorithmBySymbol] = useState<Record<string,string>>({});
   const [algorithmDecisions, setAlgorithmDecisions] = useState<Record<string,QoinVectorDecision>>({});
   const selectedAlgorithmId = selected ? (algorithmBySymbol[selected.engineSymbol] === "qoin-measure-ledger-v2" ? "qoin-vector-baseline" : algorithmBySymbol[selected.engineSymbol] || "qoin-vector-baseline") : "qoin-vector-baseline";
   const [vector, setVector] = useState<QoinVectorDecision | null>(null);
-  const [vectorLoading, setVectorLoading] = useState(false);
-  const [vectorError, setVectorError] = useState("");
-  const [vectorHistory, setVectorHistory] = useState<QoinVectorHistory[]>([]);
-  const [rawEvents, setRawEvents] = useState<QoinMarketEvent[]>([]);
-  const [showRawEvents, setShowRawEvents] = useState(true);
+  const [, setVectorLoading] = useState(false);
+  const [, setVectorError] = useState("");
+  const [, setVectorHistory] = useState<QoinVectorHistory[]>([]);
+  const [, setRawEvents] = useState<QoinMarketEvent[]>([]);
   const [liveBySymbol, setLiveBySymbol] = useState<Record<string, { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"]; updatedAtMs?: number }>>({});
   const [scannerSnapshot, setScannerSnapshot] = useState<QoinScannerSnapshot | null>(null);
   const [globalScannerStatus, setGlobalScannerStatus] = useState<QoinGlobalScannerStatus | null>(null);
@@ -1068,7 +1067,7 @@ export default function App() {
   const marketScanning = scannerSnapshot?.desired_state === "running" && scannerSnapshot?.status === "scanning";
   const [marketState, setMarketState] = useState<QoinMarketState | null>(null);
   const [streamStatus, setStreamStatus] = useState("disconnected");
-  const [lastEvent, setLastEvent] = useState<QoinStreamUpdate["event"] | null>(null);
+  const [, setLastEvent] = useState<QoinStreamUpdate["event"] | null>(null);
   const [notifications, setNotifications] = useState<QoinNotification[]>([]);
   const [notificationPreferences, setNotificationPreferences] = useState<QoinNotificationPreferences | null>(null);
   const [notificationPreferencesStatus, setNotificationPreferencesStatus] = useState("loading");
@@ -1712,6 +1711,13 @@ export default function App() {
 
 
   void CardContributionGraph;
+  void VectorMap;
+  void FeatureSpace;
+  void DecisionTracePanel;
+  void DecisionInsightPanel;
+  void ResearchLedger;
+  void historicalProviderId;
+  void localDateTimeValue;
 
   function openExploreComments(id:string,symbol:string,name:string){setCommentsTarget({id,symbol,name});setCommentDraft("")}
   function submitExploreComment(){if(!commentsTarget||!commentDraft.trim())return;const comment:ExploreComment={id:"comment-"+Date.now(),author:qoinUser?.displayName||qoinUser?.email?.split("@")[0]||"Guest",body:commentDraft.trim(),createdAt:Date.now()};setExploreSocial(current=>({...current,[commentsTarget.id]:{liked:current[commentsTarget.id]?.liked||false,likes:current[commentsTarget.id]?.likes||0,comments:[...(current[commentsTarget.id]?.comments||[]),comment]}}));setCommentDraft("")}
