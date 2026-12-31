@@ -141,6 +141,10 @@ function isAdaptiveReplayDecision(decision: QoinVectorDecision | null): decision
     && learned.every(row => row.length === count);
 }
 
+function getHierarchySnapshot(decision: QoinVectorDecision | null): HierarchySnapshotView | undefined {
+  return (decision as AdaptiveReplayDecision | null)?.hierarchy?.normalized_snapshot;
+}
+
 function resolveMechanicsMarket(market: string): keyof typeof MARKET_DOMAINS {
   const value = market.toLowerCase().replace(/[^a-z]/g, "");
   if (/(forex|fx|currency|currencies|foreignexchange)/.test(value)) return "forex";
@@ -184,7 +188,7 @@ function fibonacciSphere(count: number, radius: number, phase = 0): Vec3[] {
   });
 }
 function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinVectorDecision | null, domains: Domain[], marketProfile: string): { nodes: SceneNode[]; edges: SceneEdge[] } {
-  const hierarchy = isAdaptiveReplayDecision(decision) ? decision.hierarchy?.normalized_snapshot : undefined;
+  const hierarchy = getHierarchySnapshot(decision);
   const influence = (key: string) => {
     const value = featureValue(decision, key, marketProfile);
     return value == null ? 0 : Math.max(-1, Math.min(1, value));
@@ -634,9 +638,7 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
   const adaptiveNames = isAdaptiveReplayDecision(visibleDecision)
     ? visibleDecision.feature_names
     : null;
-  const hierarchyFeeders = isAdaptiveReplayDecision(visibleDecision)
-    ? visibleDecision.hierarchy?.normalized_snapshot?.feeders ?? []
-    : [];
+  const hierarchyFeeders = getHierarchySnapshot(visibleDecision)?.feeders ?? [];
   const visibleDomains = adaptiveNames
     ? adaptiveNames.map(key => {
         const known = baseDomains.find(domain => domain.key === key);
@@ -843,8 +845,8 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
         <header className="qoin-vector-modal-header"><div><span>FEEDER GEOMETRY · SPACING 3</span><h2>{activeDomain.name}</h2><p>{activeDomain.feeders.length ? `Center vector plus ${activeDomain.feeders.length} defined feeders · each feeder connects to the center and other feeders.` : "No feeder definitions are currently published for this discovered variable."}</p></div><button type="button" onClick={() => setSelectedDomain(null)} aria-label="Close feeder modal">×</button></header>
         <FieldCanvas mode="feeder" domainIndex={selectedDomain ?? 0} decision={visibleDecision} domains={domains} marketProfile={mechanicsMarket} />
         <div style={{display:"grid",gap:8,padding:"12px 16px",maxHeight:220,overflowY:"auto"}}>
-          {(isAdaptiveReplayDecision(visibleDecision) ? visibleDecision.hierarchy?.normalized_snapshot?.feeders.filter(feeder => feeder.mainstream_key === activeDomain.key) ?? [] : []).map(feeder => {
-            const hierarchy = isAdaptiveReplayDecision(visibleDecision) ? visibleDecision.hierarchy?.normalized_snapshot : undefined;
+          {(getHierarchySnapshot(visibleDecision)?.feeders.filter(feeder => feeder.mainstream_key === activeDomain.key) ?? []).map(feeder => {
+            const hierarchy = getHierarchySnapshot(visibleDecision);
             const age = hierarchy?.event_time_ms != null && feeder.event_time_ms != null ? Math.max(0, hierarchy.event_time_ms - feeder.event_time_ms) : null;
             return <div key={feeder.key} style={{display:"grid",gap:3,padding:"7px 0",borderBottom:"1px solid #2B3139"}}>
               <strong style={{fontSize:11,color:"#EAECEF"}}>{feeder.key.replaceAll("_"," ")} · {feeder.normalized_value == null ? "UNAVAILABLE" : feeder.normalized_value.toFixed(4)}</strong>
@@ -855,11 +857,11 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
         </div>
         <div style={{display:"grid",gap:5,padding:"8px 16px",maxHeight:140,overflowY:"auto",borderTop:"1px solid #2B3139"}}>
            <strong style={{fontSize:10,color:"#EAECEF"}}>Validated feeder relationships</strong>
-           {(isAdaptiveReplayDecision(visibleDecision) ? visibleDecision.hierarchy?.normalized_snapshot?.feeder_relationship_states?.filter(link => activeDomain.feeders.includes(link.source_key) && activeDomain.feeders.includes(link.target_key)) ?? [] : []).map(link => <span key={link.source_key+"->"+link.target_key} style={{fontSize:10,color:"#848E9C"}}>{link.source_key} → {link.target_key} · {link.status.toUpperCase()} · signed {link.signed_influence.toFixed(3)} · weight {link.weight.toFixed(3)} · confidence {link.confidence.toFixed(3)} · train {link.training.count} / validate {link.validation_samples}</span>)}
+           {(getHierarchySnapshot(visibleDecision)?.feeder_relationship_states?.filter(link => activeDomain.feeders.includes(link.source_key) && activeDomain.feeders.includes(link.target_key)) ?? []).map(link => <span key={link.source_key+"->"+link.target_key} style={{fontSize:10,color:"#848E9C"}}>{link.source_key} → {link.target_key} · {link.status.toUpperCase()} · signed {link.signed_influence.toFixed(3)} · weight {link.weight.toFixed(3)} · confidence {link.confidence.toFixed(3)} · train {link.training.count} / validate {link.validation_samples}</span>)}
            <strong style={{fontSize:10,color:"#EAECEF",marginTop:4}}>Mainstream relationships</strong>
-           {(isAdaptiveReplayDecision(visibleDecision) ? visibleDecision.hierarchy?.normalized_snapshot?.mainstream_relationship_states?.filter(link => link.source_key === activeDomain.key || link.target_key === activeDomain.key) ?? [] : []).map(link => <span key={link.source_key+"->"+link.target_key} style={{fontSize:10,color:"#848E9C"}}>{link.source_key} → {link.target_key} · {link.status.toUpperCase()} · signed {link.signed_influence.toFixed(3)} · weight {link.weight.toFixed(3)} · confidence {link.confidence.toFixed(3)} · train {link.training.count} / validate {link.validation_samples}</span>)}
+           {(getHierarchySnapshot(visibleDecision)?.mainstream_relationship_states?.filter(link => link.source_key === activeDomain.key || link.target_key === activeDomain.key) ?? []).map(link => <span key={link.source_key+"->"+link.target_key} style={{fontSize:10,color:"#848E9C"}}>{link.source_key} → {link.target_key} · {link.status.toUpperCase()} · signed {link.signed_influence.toFixed(3)} · weight {link.weight.toFixed(3)} · confidence {link.confidence.toFixed(3)} · train {link.training.count} / validate {link.validation_samples}</span>)}
          </div>
-         <footer className="qoin-vector-modal-foot"><span><i className="qoin-vector-key center" /> Mainstream center</span><span><i className="qoin-vector-key feeder" /> Feeder variables</span><strong>{activeDomain.feeders.length} actual feeders · {isAdaptiveReplayDecision(visibleDecision) ? (visibleDecision.hierarchy?.normalized_snapshot?.feeder_relationship_states?.filter(link => link.status === "active" && activeDomain.feeders.includes(link.source_key)).length ?? 0) : 0} active outgoing links</strong></footer>
+         <footer className="qoin-vector-modal-foot"><span><i className="qoin-vector-key center" /> Mainstream center</span><span><i className="qoin-vector-key feeder" /> Feeder variables</span><strong>{activeDomain.feeders.length} actual feeders · {(getHierarchySnapshot(visibleDecision)?.feeder_relationship_states?.filter(link => link.status === "active" && activeDomain.feeders.includes(link.source_key)).length ?? 0)} active outgoing links</strong></footer>
       </section>
     </div>, document.body) : null}
 
