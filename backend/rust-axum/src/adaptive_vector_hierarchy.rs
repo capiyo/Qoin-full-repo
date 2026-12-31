@@ -856,7 +856,8 @@ impl HierarchicalVectorLearner {
         let old = Self::restore(old_schema, &self.checkpoint().map_err(|e| e.to_string())?)?;
         for (key, relationship) in &old.feeder_relationships {
             if key.starts_with("deactivated:") && relationship.status == "deactivated" {
-                if migrated.feeder_relationships.len() < MAX_HIERARCHY_RELATIONSHIPS {
+                if migrated.feeder_relationships.len().saturating_add(migrated.mainstream_relationships.len())
+                    < MAX_HIERARCHY_RELATIONSHIPS.saturating_add(2_048) {
                     migrated.feeder_relationships.insert(key.clone(), relationship.clone());
                 }
                 continue;
@@ -867,7 +868,8 @@ impl HierarchicalVectorLearner {
                     && next.target_provenance == relationship.target_provenance);
             if compatible && relationship.status != "deactivated" {
                 migrated.feeder_relationships.insert(key.clone(), relationship.clone());
-            } else if migrated.feeder_relationships.len() < MAX_HIERARCHY_RELATIONSHIPS {
+            } else if migrated.feeder_relationships.len().saturating_add(migrated.mainstream_relationships.len())
+                    < MAX_HIERARCHY_RELATIONSHIPS.saturating_add(2_048) {
                 let mut retired = relationship.clone();
                 retired.status = "deactivated".to_owned();
                 retired.weight = 0.0;
@@ -880,7 +882,8 @@ impl HierarchicalVectorLearner {
         }
         for (key, relationship) in &old.mainstream_relationships {
             if key.starts_with("deactivated:") && relationship.status == "deactivated" {
-                if migrated.mainstream_relationships.len() < MAX_HIERARCHY_RELATIONSHIPS {
+                if migrated.feeder_relationships.len().saturating_add(migrated.mainstream_relationships.len())
+                    < MAX_HIERARCHY_RELATIONSHIPS.saturating_add(2_048) {
                     migrated.mainstream_relationships.insert(key.clone(), relationship.clone());
                 }
                 continue;
@@ -891,7 +894,8 @@ impl HierarchicalVectorLearner {
                     && next.normalization_fingerprint == relationship.normalization_fingerprint);
             if compatible && relationship.status != "deactivated" {
                 migrated.mainstream_relationships.insert(key.clone(), relationship.clone());
-            } else if migrated.mainstream_relationships.len() < MAX_HIERARCHY_RELATIONSHIPS {
+            } else if migrated.feeder_relationships.len().saturating_add(migrated.mainstream_relationships.len())
+                    < MAX_HIERARCHY_RELATIONSHIPS.saturating_add(2_048) {
                 let mut retired = relationship.clone();
                 retired.status = "deactivated".to_owned();
                 retired.weight = 0.0;
@@ -1607,6 +1611,26 @@ mod tests {
         learner.observe(&s, 5_000, &available(5_000)).unwrap();
         assert_eq!(learner.feeder_relationships["ewma->atr"].status, "candidate");
         assert_eq!(learner.feeder_relationships["ewma->atr"].weight, 0.0);
+    }
+
+    #[test]
+    fn schema_migration_retains_removed_relationships_as_deactivated() {
+        let old_schema = schema();
+        let learner = HierarchicalVectorLearner::new(&old_schema).unwrap();
+        let mut next_schema = old_schema.clone();
+        next_schema.fingerprint = "hierarchy-removed-feeder-v2".into();
+        next_schema.mainstreams[0].feeders.retain(|feeder| feeder.key != "atr");
+
+        let migrated = learner.migrate_to_schema(&old_schema, &next_schema).unwrap();
+        assert!(migrated.feeder_relationships.values().any(|relationship|
+            relationship.source_key == "ewma" && relationship.target_key == "atr"
+                && relationship.status == "deactivated" && relationship.weight == 0.0));
+        let restored = HierarchicalVectorLearner::restore(
+            &next_schema, &migrated.checkpoint().unwrap(),
+        ).unwrap();
+        assert!(restored.feeder_relationships.values().any(|relationship|
+            relationship.status == "deactivated"
+                && relationship.status_reason == "schema_endpoint_or_normalization_contract_changed"));
     }
 
     #[test] fn checkpoints_preserve_hierarchical_learning() {
