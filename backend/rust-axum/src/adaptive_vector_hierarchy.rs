@@ -369,11 +369,12 @@ pub struct HierarchicalVectorLearner {
     pub feeder_outcome_counts: BTreeMap<String, u64>,
     #[serde(default)]
     pub pending_outcomes: Vec<PendingFeederOutcome>,
-    /// Directed feeder-to-feeder relationships, restricted to a shared parent
-    /// mainstream. Keys are stable source/target pairs and persist in checkpoints.
+    /// Existing feeder-target partition of the unified directed layer network.
+    /// Sources may be any feeder, mainstream, or the market aggregate.
     #[serde(default)]
     pub feeder_relationships: BTreeMap<String, FeederRelationshipState>,
-    /// Directed relationships across every mainstream node, including direct-only nodes.
+    /// Existing mainstream/market-target partition of the unified directed layer network.
+    /// Sources may be any feeder, mainstream, or the market aggregate.
     #[serde(default)]
     pub mainstream_relationships: BTreeMap<String, MainstreamRelationshipState>,
     /// Complete mainstream x mainstream relationship state, row-major.
@@ -1437,8 +1438,10 @@ mod tests {
         assert_eq!(liquidity.base_directional_value, Some(0.0));
         assert_eq!(liquidity.directional_value, Some(0.5),
             "the mainstream target must use the prior market aggregate");
-        assert_eq!(learner.previous_layer_values.get("feeder:ewma"), Some(&-0.5));
-        assert_eq!(learner.previous_layer_values.get("mainstream:liquidity"), Some(&0.5));
+        assert_eq!(learner.previous_layer_values.get("feeder:ewma"), Some(&0.0),
+            "future source coordinates retain the captured base feeder, not its adjusted target");
+        assert_eq!(learner.previous_layer_values.get("mainstream:liquidity"), Some(&0.0),
+            "future source coordinates retain the captured base mainstream, not its adjusted target");
     }
 
     #[test] fn checkpoints_preserve_hierarchical_learning() {
