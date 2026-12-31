@@ -949,7 +949,8 @@ pub async fn persist_position_close_settlement(
                         for field in [
                             "fee_account", "fee_amount", "fee_currency",
                             "fee_evidence_observed_at_ms", "fee_conversion_rate",
-                            "fee_conversion_observed_at_ms", "net_realized_pnl_account",
+                            "fee_conversion_observed_at_ms", "fee_conversion_source_id",
+                            "net_realized_pnl_account",
                         ] {
                             existing.remove(field);
                             row.remove(field);
@@ -1456,6 +1457,30 @@ mod tests {
         assert_eq!(settlement.fees_paid, d("0.1"));
         assert_eq!(settlement.net_realized_pnl, d("0.9"));
         assert_eq!(settlement.remaining_quantity, d("0.5"));
+    }
+
+    #[test]
+    fn close_settlement_preserves_each_currency_rate_source_and_observation_time() {
+        let reports = vec![
+            close_report("deal-eur", "0.25", "12", Some(d("0.1")), Some("EUR"), "0.25"),
+            close_report("deal-gbp", "0.25", "12", Some(d("0.2")), Some("GBP"), "0.5"),
+        ];
+        let rates = std::collections::HashMap::from([
+            ("EUR".to_owned(), (d("1.1"), "alpaca:eur-usd".to_owned(), 1_150)),
+            ("GBP".to_owned(), (d("1.25"), "alpaca:gbp-usd".to_owned(), 1_170)),
+        ]);
+        let settlement = settle_position_close(
+            &close_position(crate::broker_contract::OrderSide::Buy), "USD", &reports,
+            &rates, 1_180, "USD", Decimal::ONE, Decimal::ONE, 1_200,
+        ).unwrap();
+        assert_eq!(settlement.fees_paid, d("0.36"));
+        assert_eq!(settlement.fills[0].fee_conversion_rate, Some(d("1.1")));
+        assert_eq!(settlement.fills[0].fee_conversion_source_id.as_deref(), Some("alpaca:eur-usd"));
+        assert_eq!(settlement.fills[0].fee_conversion_observed_at_ms, Some(1_150));
+        assert_eq!(settlement.fills[1].fee_conversion_rate, Some(d("1.25")));
+        assert_eq!(settlement.fills[1].fee_conversion_source_id.as_deref(), Some("alpaca:gbp-usd"));
+        assert_eq!(settlement.fills[1].fee_conversion_observed_at_ms, Some(1_170));
+        assert!(!settlement.fee_reconciliation_pending);
     }
 
     #[test]
