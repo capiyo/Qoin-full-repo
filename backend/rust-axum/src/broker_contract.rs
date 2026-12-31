@@ -2512,3 +2512,53 @@ mod tests {
     }
 
 }
+
+#[cfg(test)]
+mod normalized_order_state_tests {
+    use super::*;
+
+    fn receipt(status: &str, raw_status: Option<&str>) -> BrokerOrderReceipt {
+        BrokerOrderReceipt {
+            broker_id: "mock".into(),
+            account_id: "account-a".into(),
+            client_order_id: "client-order".into(),
+            broker_order_id: "provider-order".into(),
+            status: status.into(),
+            accepted_at_ms: 1_700_000_000_000,
+            raw_status: raw_status.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn explicit_provider_order_states_are_distinguished() {
+        assert_eq!(receipt("accepted", None).normalized_state(), BrokerOrderState::Accepted);
+        assert_eq!(receipt("pending", None).normalized_state(), BrokerOrderState::Pending);
+        assert_eq!(receipt("partially_filled", None).normalized_state(), BrokerOrderState::PartiallyFilled);
+        assert_eq!(receipt("cancelled", None).normalized_state(), BrokerOrderState::Cancelled);
+        assert_eq!(receipt("canceled", None).normalized_state(), BrokerOrderState::Cancelled);
+        assert_eq!(receipt("expired", None).normalized_state(), BrokerOrderState::Expired);
+        assert_eq!(receipt("rejected", None).normalized_state(), BrokerOrderState::Rejected);
+        assert_eq!(receipt("confirmed", None).normalized_state(), BrokerOrderState::Filled);
+        assert_eq!(receipt("filled", None).normalized_state(), BrokerOrderState::Filled);
+    }
+
+    #[test]
+    fn unknown_or_cancel_requested_receipts_never_become_terminal() {
+        let unknown = receipt("", None);
+        assert_eq!(unknown.normalized_state(), BrokerOrderState::Unknown);
+        assert!(!unknown.is_terminal());
+        let unfamiliar = receipt("provider_done_maybe", None);
+        assert_eq!(unfamiliar.normalized_state(), BrokerOrderState::Unknown);
+        assert!(!unfamiliar.is_terminal());
+        let cancelling = receipt("cancel_requested", None);
+        assert_eq!(cancelling.normalized_state(), BrokerOrderState::Pending);
+        assert!(!cancelling.is_terminal());
+    }
+
+    #[test]
+    fn raw_status_is_only_a_fallback_for_unrecognized_primary_status() {
+        assert_eq!(receipt("pending", Some("filled")).normalized_state(), BrokerOrderState::Pending);
+        assert_eq!(receipt("provider_unknown", Some("cancelled")).normalized_state(), BrokerOrderState::Cancelled);
+    }
+}
+
