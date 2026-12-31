@@ -1624,6 +1624,12 @@ mod tests {
         account.retry_pending_paper_outcomes();
         assert!(account.pending_adaptive_execution_outcomes.is_empty());
         assert_eq!(account.adaptive_learner.as_ref().unwrap().directional_outcomes_matured, 1);
+        let mut conflicting_position = position.clone();
+        conflicting_position.adaptive_realized_net_pnl = 500.0;
+        account.enqueue_completed_paper_outcome(&conflicting_position, 2_200);
+        account.retry_pending_paper_outcomes();
+        assert_eq!(account.pending_adaptive_execution_outcomes.len(), 1);
+        assert_eq!(account.adaptive_learner.as_ref().unwrap().directional_outcomes_matured, 1);
     }
 
     #[test]
