@@ -543,13 +543,14 @@ pub(crate) async fn run_exness_state_paced_backtest(
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
     };
     let assumptions_for_run = assumptions.clone();
-    let execution = match crate::backtest_execution::replay_with_decimal_provider_execution(
+    let execution = match crate::backtest_execution::replay_with_decimal_provider_execution_with_funding_assumption(
         replay_events, &result.decisions, crate::state_paced::DEFAULT_MODEL_VERSION,
         &instrument_spec, assumptions, initial_equity, true,
         |ts_ms| {
             chrono::DateTime::<chrono::Utc>::from_timestamp_millis(ts_ms)
                 .is_some_and(|time| !matches!(time.weekday(), chrono::Weekday::Sat | chrono::Weekday::Sun))
         },
+        cost_schedule.funding.value,
     ) {
         Ok(value) => value,
         Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
