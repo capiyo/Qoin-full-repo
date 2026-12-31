@@ -2085,7 +2085,6 @@ pub(crate) async fn get_position_operation(
                                                                     operation.get_str("volume").ok().and_then(|value|value.parse::<Decimal>().ok())
                                                                 };
                                                                 if let Some(requested)=requested {
-                                                                    let expected_remaining=pre_close_position.quantity.checked_sub(filled);
                                                                     let position_converged=close_inventory_quantity_converged(
                                                                         pre_close_position.quantity,
                                                                         filled,
