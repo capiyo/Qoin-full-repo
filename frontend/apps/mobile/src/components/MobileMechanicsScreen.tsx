@@ -203,6 +203,9 @@ function isAdaptiveReplayDecision(decision:QoinVectorDecision|null):decision is 
   const count=names.length;
   return attention.length===count&&attention.every(row=>row.length===count)&&learned.length===count&&learned.every(row=>row.length===count);
 }
+function getHierarchySnapshot(decision:QoinVectorDecision|null):HierarchySnapshotView|undefined{
+  return (decision as AdaptiveReplayDecision|null)?.hierarchy?.normalized_snapshot;
+}
 function FeederCanvas({feeders,width,hierarchy,mainstreamKey}:{feeders:HierarchyFeederView[];width:number;hierarchy?:HierarchySnapshotView;mainstreamKey:string}){
   // Native renderer mirrors the desktop FieldCanvas camera, sphere geometry,
   // curved complete graph, guide planes, depth sorting and node lighting.
@@ -332,7 +335,7 @@ function DetailSheet({decision,vector,frame,marketProfile,feeders,onDismiss}:{de
   const gates=decision?.diagnostics?Object.entries(decision.diagnostics).filter(([,v])=>typeof v==="boolean"):[];
   const limits=decision?.diagnostics?Object.entries(decision.diagnostics).filter(([k,v])=>typeof v==="number"&&/threshold|limit/i.test(k)):[];
   const composition=decision?.adaptive_v2?.composition;
-  const hierarchy = isAdaptiveReplayDecision(decision) ? decision.hierarchy?.normalized_snapshot : undefined;
+  const hierarchy = getHierarchySnapshot(decision);
   return <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
     <Pressable style={[StyleSheet.absoluteFill,{backgroundColor:"rgba(100,116,139,0.16)"}]} onPress={onDismiss}/>
     <View style={styles.sheet} onTouchStart={e=>{touch.current=e.nativeEvent.pageY;}} onTouchEnd={e=>{if(!(vector&&feeders.length>0)&&touch.current!=null&&e.nativeEvent.pageY-touch.current>70)onDismiss();touch.current=null;}}>
@@ -396,7 +399,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     const base=buildMechanicsFrame(visibleDecision,mechanicsProfile);
     const adaptive=visibleDecision as AdaptiveReplayDecision|null;
     const positions=adaptive?.variable_positions??adaptive?.adaptive_v2?.variable_positions;
-    const hierarchy=adaptive?.hierarchy?.normalized_snapshot;
+    const hierarchy=getHierarchySnapshot(visibleDecision);
     const hierarchyWires=(hierarchy?.mainstream_relationship_states??[])
       .filter(link=>link.status==="active")
       .map(link=>({from:link.source_key,to:link.target_key,
@@ -424,8 +427,8 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
   },[visibleDecision,mechanicsProfile]);
   const displayFrame=useMemo(()=>getMechanicsMotionFrame(motion.current,clock()),[frameTick,frame]);
   const selected=selection.selectedId?frame.vectors.find(v=>v.name===selection.selectedId)??null:null;
-  const selectedFeeders = selected && isAdaptiveReplayDecision(visibleDecision)
-    ? visibleDecision.hierarchy?.normalized_snapshot?.feeders.filter(feeder => feeder.mainstream_key === selected.name) ?? []
+  const selectedFeeders = selected
+    ? getHierarchySnapshot(visibleDecision)?.feeders.filter(feeder => feeder.mainstream_key === selected.name) ?? []
     : [];
   useEffect(()=>{let active=true;AccessibilityInfo.isReduceMotionEnabled().then(v=>{if(active)setReducedMotion(v);}).catch(()=>undefined);const sub=AccessibilityInfo.addEventListener("reduceMotionChanged",setReducedMotion);return()=>{active=false;sub.remove();};},[]);
   useEffect(()=>{if(raf.current!=null)cancelAnimationFrame(raf.current);const now=clock();
