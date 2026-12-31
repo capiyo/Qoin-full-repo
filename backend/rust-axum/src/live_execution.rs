@@ -2209,6 +2209,34 @@ pub(crate) async fn get_position_operation(
                                                                                     &close_identity,&idempotency_key,&settlement
                                                                                 ).await {
                                                                                     Ok(())=>{
+                                                                                        // Rebuild the opening position outcome from every
+                                                                                        // durable partial-close summary. The outbox is
+                                                                                        // emitted only after a terminal zero-quantity
+                                                                                        // settlement and complete fee/FX evidence.
+                                                                                        let learning_outbox = state.database.collection::<Document>(
+                                                                                            "adaptive_live_position_outcomes",
+                                                                                        );
+                                                                                        match crate::execution_accounting::persist_finalized_position_outcome_outbox(
+                                                                                            &settlement_ledger, &learning_outbox,
+                                                                                            &owner_uid, &broker_id, &account_id,
+                                                                                            &settlement.instrument_id, &settlement.position_id,
+                                                                                            to_ms,
+                                                                                        ).await {
+                                                                                            Ok(Some(_)) => {
+                                                                                                tracing::info!(
+                                                                                                    owner_uid=%owner_uid, broker_id=%broker_id,
+                                                                                                    account_id=%account_id, position_id=%position_id,
+                                                                                                    "fully reconciled live position outcome durably queued for account-scoped Adaptive Mechanics consumption"
+                                                                                                );
+                                                                                            }
+                                                                                            Ok(None) => {}
+                                                                                            Err(error) => {
+                                                                                                reconciliation_error = Some(format!(
+                                                                                                    "position settlement is durable but final outcome outbox reconstruction is pending: {error}"
+                                                                                                ));
+                                                                                                reconciliation_status = Some("learning_outbox_pending".into());
+                                                                                            }
+                                                                                        }
                                                                                         match mongodb::bson::to_document(&settlement) {
                                                                                             Ok(settlement_doc)=>{
                                                                                                 if let Some(details)=execution_reconciliation.as_mut() {
