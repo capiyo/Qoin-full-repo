@@ -1912,6 +1912,7 @@ fn position_operation_requires_reconciliation(status: &str, operation: &str) -> 
         |"close_fill_exceeds_requested_volume"|"position_closed_but_fill_quantity_mismatch"
         |"position_quantity_not_converged"|"accounting_pending"|"provider_pending"
         |"provider_status_unavailable"|"partial_close_settled"
+        |"fee_reconciliation_pending"|"partial_close_fee_pending"
     ) && matches!(operation, "position_close" | "modify_position_protection")
 }
 
@@ -2264,7 +2265,9 @@ pub(crate) async fn get_position_operation(
                 }
                 if result=="settled" || result=="partial_close_settled" {
                     update.insert("accounting_status","settled");
-                } else if result=="accounting_pending" {
+                } else if result=="accounting_pending"
+                    || result=="fee_reconciliation_pending"
+                    || result=="partial_close_fee_pending" {
                     update.insert("accounting_status","pending");
                 }
                 if let Some(details)=execution_reconciliation.take() {
