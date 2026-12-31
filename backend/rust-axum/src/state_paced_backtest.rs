@@ -2214,6 +2214,12 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
                 "venue_id": schema.venue_id,
                 "market_type": schema.market_type,
                 "schema_fingerprint": schema.schema_fingerprint,
+                // Persist both learners: the Adaptive Mechanics variable learner
+                // and the exact feeder/mainstream/market hierarchy that produced
+                // the values consumed by those decisions.
+                "hierarchy_checkpoint_version": 1,
+                "hierarchy_schema": adaptive_hierarchy_schema.as_ref(),
+                "hierarchy_learner": adaptive_hierarchy_learner.as_ref(),
                 "variable_keys": learner.variable_keys,
                 "prior_directional_weights": schema.variables.iter()
                     .map(|item| item.prior_directional_weight).collect::<Vec<_>>(),
@@ -3279,6 +3285,11 @@ mod tests {
 
         assert_eq!(result.decisions.len(), 30);
         assert_eq!(result.valid_windows, 30);
+        let learning = result.adaptive_learning_snapshot.as_ref()
+            .expect("provider-backed replay persists both adaptive learners");
+        assert_eq!(learning.get("hierarchy_checkpoint_version").and_then(serde_json::Value::as_i64), Some(1));
+        assert!(learning.get("hierarchy_schema").is_some_and(|value| value.is_object()));
+        assert!(learning.get("hierarchy_learner").is_some_and(|value| value.is_object()));
         assert!(result.decisions.iter().all(|decision| {
             decision.adaptive_mechanics.is_some()
                 && decision.vector_trace == decision.adaptive_mechanics
