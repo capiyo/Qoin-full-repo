@@ -2519,13 +2519,13 @@ mod fold_event_slice_tests {
     }
     #[test]
     fn fold_slice_is_half_open_and_excludes_future_events() {
-        let events = vec![
+        let source_events = vec![
             event("a", 100),
             event("b", 200),
             event("c", 300),
             event("d", 400),
         ];
-        let slice = slice_events_for_fold(&events, 200, 400).unwrap();
+        let slice = slice_events_for_fold(&source_events, 200, 400).unwrap();
         assert_eq!(
             slice
                 .iter()
