@@ -1161,7 +1161,6 @@ impl AdaptiveRelationshipState {
             || available_at_ms <= 0
             || !signed_net_outcome.is_finite()
             || !(-1.0..=1.0).contains(&signed_net_outcome)
-            || self.last_directional_label_at_ms.is_some_and(|last| available_at_ms < last)
         {
             return Err("live position outcome identity or normalized result is invalid");
         }
@@ -1216,7 +1215,9 @@ impl AdaptiveRelationshipState {
         }
         self.pending_directional_outcomes.remove(index);
         self.directional_outcomes_matured = self.directional_outcomes_matured.saturating_add(1);
-        self.last_directional_label_at_ms = Some(available_at_ms);
+        self.last_directional_label_at_ms = Some(
+            self.last_directional_label_at_ms.map_or(available_at_ms, |last| last.max(available_at_ms)),
+        );
         Ok(true)
     }
 
