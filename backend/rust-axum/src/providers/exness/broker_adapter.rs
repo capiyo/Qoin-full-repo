@@ -623,7 +623,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             client_order_id:operation.get_str("idempotency_key").unwrap_or_default().into(),
             broker_order_id:broker_order_id.into(),
             status:Self::canonical_operation_state(Self::text(Self::data(&status), &["status"]).as_deref()).into(),
-            accepted_at_ms:operation.get_i64("created_at_ms").filter(|value| *value > 0)
+            accepted_at_ms:operation.get_i64("created_at_ms").ok().filter(|value| *value > 0)
                 .ok_or_else(||ContractError::Broker("Exness operation journal omitted its durable creation timestamp".into()))?,
             raw_status:Self::text(Self::data(&status), &["status"]),
         })
