@@ -1089,6 +1089,9 @@ pub async fn persist_position_close_settlement(
                 return Ok(());
             }
             if recovery_intent {
+                if &existing_settlement != settlement {
+                    return Err(AccountingError::DuplicateExecution);
+                }
                 let replacement = settlement_collection.replace_one(doc! {
                     "_id": existing_document.get("_id").cloned().unwrap_or(mongodb::bson::Bson::Null),
                     "record_type": "position_close_settlement_recovery",
