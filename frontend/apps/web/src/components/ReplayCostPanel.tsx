@@ -76,7 +76,7 @@ export default function ReplayCostPanel({ authenticated }: Props) {
       </div>
       {runs.length ? <label className="qoin-replay-run-select">Saved run
         <select value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>
-          {runs.map((run) => <option key={run.run_id} value={run.run_id}>{run.provider || "Provider"} · {run.symbol || run.run_id}</option>)}
+          {runs.map((run) => <option key={run.run_id} value={run.run_id}>{run.provider || run.config?.provider || run.config?.broker_id || "Replay"} · {run.symbol || run.run_id}</option>)}
         </select>
       </label> : null}
     </div>
