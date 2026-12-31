@@ -161,6 +161,7 @@ export default function ReplayCostPanel({ authenticated }: Props) {
     </div>
     {status ? <p role="status" className="disclaimer">{status}</p> : null}
     {loading ? <p className="disclaimer">Loading saved cost snapshot…</p> : null}
+    {summary && !schedule ? <p role="status" className="disclaimer">This saved run predates persisted provider cost snapshots; its effective cost schedule cannot be reconstructed safely.</p> : null}
     {schedule ? <>
       <div className="qoin-replay-cost-meta" style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", marginTop: 12, color: "#F0B90B" }}><strong>{schedule.provider_id}</strong><span>{title}</span><small>Run {summary?.run_id}</small></div>
       <div className="qoin-replay-cost-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 10, marginTop: 12 }}>
