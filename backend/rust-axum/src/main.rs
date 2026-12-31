@@ -53,8 +53,8 @@ mod research_statistics;
 mod set_ledger;
 mod order_safety;
 mod execution_lifecycle;
-#[allow(dead_code)] // Verified-fill journal recovery remains retained while the live dispatcher integration is completed.
-mod execution_accounting;
+#[allow(dead_code)] // Verified-fill journal recovery and finalized-position learning outbox are used by Live execution.
+pub(crate) mod execution_accounting;
 #[allow(dead_code)] // Unsupported provider financial lifecycle methods remain fail-closed until a real settlement adapter is certified.
 mod broker_contract;
 pub mod providers;
