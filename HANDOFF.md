@@ -1860,3 +1860,23 @@ Trace every production call to `mature_edge_outcome` and the MongoDB checkpoint/
 - Initial checkpoint creation is accepted only when MongoDB reports an upserted record. Existing-checkpoint writes require exactly one matched document.
 - This complements the existing single-document matured-outcome update, whose filter requires the exact pending edge/decision sample and whose replacement atomically stores the updated learner plus maturity metadata.
 - No build, compiler, formatter, test, script or CI was run. Source remains **UNTESTED**; no deployment or real broker order was performed.
+
+
+## Exact account-scoped fee FX quote validation — 2026-12-30 — PARTIAL / UNTESTED
+
+- `c92b261a8bcf906175fa2accc8f4df06de71bc5b` adds `AuthenticatedAccountFxQuote` and `resolve_account_scoped_fee_fx_rate` to the existing `execution_accounting.rs` module; no parallel accounting engine was introduced.
+- The resolver validates owner, broker, account, exact fee-currency base and account-currency quote pair, non-empty source identity, positive rate, positive observation time, future-time rejection and a 30-second maximum quote age. Same-currency conversion returns exactly one with `same_currency_identity`.
+- Source-level regression coverage was added for exact pair acceptance, same-currency identity, wrong pair, wrong account, stale quote, future timestamp, invalid rate and cross-owner rejection. This fixture is **UNTESTED** because the requested no-test restriction was respected.
+- Provider adapter inspection confirmed the current fee-history mappings: Alpaca accepts only explicit `fee_currency` alongside its fee/commission amount and rejects incomplete pairs; Exness preserves explicit commission/fee currency and rejects incomplete pairs; Binance USD-M preserves the native `commissionAsset`. No Alpaca USD fee-currency fallback was introduced. Binance USD-M and Exness still have provider-native account/instrument conversion fields, but those fields are not proof of an arbitrary fee-currency/account-currency FX pair.
+- Important limitation: the new resolver is a strict validation boundary, not yet a connected authenticated FX retrieval implementation. No existing provider method was found that returns a source-backed exact fee-currency/account-currency quote for these three adapters. It would be unsafe to label an instrument quote conversion or an unrelated market price as that source. Foreign-currency fees therefore remain pending until a real source adapter is integrated.
+- No build, test, compiler, formatter, script or CI was run. No deployment or real broker order was performed.
+
+### Remaining work — overall fee recovery task remains incomplete
+
+1. Implement a real authenticated exact-pair FX retrieval path, using a documented provider endpoint or an already-connected market-data source that proves the exact pair, source identity and observation time. Connect it to the resolver; do not manufacture source IDs.
+2. Append its returned evidence to the existing immutable FX collection after verifying the exact persisted fee identity and pair. Enforce idempotency/conflict rejection and freshness at persistence time.
+3. Reconstruct fees and net realized P&L from immutable fill/fee/FX records; advance settlement summaries through guarded monotonic CAS and independently recover interrupted append/advance stages.
+4. Add restart discovery and bounded retry/backoff to an existing durable worker, verifying owner, broker, account, lease and fencing generation before every mutation.
+5. Complete repeated partial-close association/inventory convergence, late-fill and confirmed-cancellation recovery, close dispatch idempotency, and remaining isolated fixtures.
+
+Continue on `master` only. Do not run builds, tests, compilers, formatters, scripts or CI.
