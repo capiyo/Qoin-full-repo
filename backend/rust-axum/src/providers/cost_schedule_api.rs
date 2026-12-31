@@ -45,6 +45,42 @@ async fn linked_account(
     })
 }
 
+/// Load the durable owner-scoped account override used by provider replay handlers.
+/// A caller-supplied account ID is never trusted without resolving the linked account.
+pub(crate) async fn load_account_cost_overrides(
+    state: &AppState,
+    owner: &str,
+    broker_id: &str,
+    account_id: Option<&str>,
+) -> Result<Option<ProviderCostOverrides>, StatusCode> {
+    let Some(account_id) = account_id else { return Ok(None); };
+    if !valid_identity(broker_id, account_id)
+        || !descriptor(broker_id).is_some_and(|provider| provider.historical) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let account = state.broker_accounts.find_one(doc! {
+        "owner_uid": owner,
+        "broker_id": broker_id,
+        "account_id": account_id,
+        "status": { "$in": ["active", "pending_verification"] }
+    }, None).await.map_err(|error| {
+        tracing::error!(%error, broker_id, account_id, "durable account cost override lookup failed");
+        StatusCode::SERVICE_UNAVAILABLE
+    })?;
+    let Some(account) = account else { return Err(StatusCode::NOT_FOUND); };
+    match account.get_document("cost_overrides") {
+        Ok(document) => {
+            let overrides = mongodb::bson::from_document::<ProviderCostOverrides>(document.clone())
+                .map_err(|error| {
+                    tracing::error!(%error, broker_id, account_id, "durable account cost overrides are invalid");
+                    StatusCode::UNPROCESSABLE_ENTITY
+                })?;
+            Ok(Some(overrides))
+        }
+        Err(_) => Ok(None),
+    }
+}
+
 pub(crate) async fn get_account_cost_overrides(
     State(state): State<AppState>,
     headers: HeaderMap,
