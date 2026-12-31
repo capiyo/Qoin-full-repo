@@ -1634,14 +1634,19 @@ mod tests {
             ("volatility".to_owned(), 0.4), ("liquidity".to_owned(), -0.2),
         ]);
         let source_values = BTreeMap::from([
-            ("feeder:ewma".to_owned(), 0.8), ("feeder:atr".to_owned(), 0.4),
-            ("feeder:depth".to_owned(), 0.2), ("mainstream:volatility".to_owned(), 0.3),
-            ("mainstream:liquidity".to_owned(), -0.1), ("market:aggregate".to_owned(), 0.05),
+            // Deliberately differ from the current decision features: relationship
+            // training must use this captured previous-bar source vector.
+            ("feeder:ewma".to_owned(), -0.6), ("feeder:atr".to_owned(), 0.1),
+            ("feeder:depth".to_owned(), 0.2), ("mainstream:volatility".to_owned(), -0.4),
+            ("mainstream:liquidity".to_owned(), 0.7), ("market:aggregate".to_owned(), -0.3),
         ]);
         learner.queue_edge_outcome_with_source_snapshot("cross-layer-edge", 100,
             feeder_values, mainstream_values, Some(0.1), source_values).unwrap();
         assert!(learner.mature_edge_outcome(&s, "cross-layer-edge", 100, 200, 0.8).unwrap());
         assert_eq!(learner.feeder_relationships["ewma->depth"].training.count, 1);
+        assert!((learner.feeder_relationships["ewma->depth"].training.mean_left - (-0.36)).abs() < 1e-9,
+            "relationship fitting must use the previous source coordinate and current target coordinate");
+        assert_eq!(learner.feeder_relationships["ewma->depth"].matured_outcomes, 1);
         assert_eq!(learner.feeder_relationships["mainstream:liquidity->feeder:ewma"].training.count, 1);
         assert_eq!(learner.mainstream_relationships["feeder:ewma->liquidity"].training.count, 1);
         assert_eq!(learner.mainstream_relationships["feeder:depth->market:aggregate"].training.count, 1);
@@ -1680,6 +1685,8 @@ mod tests {
                 status:FeederStatus::Available },
         ]).unwrap();
 
+        assert_eq!(snapshot.source_layer_values.get("mainstream:liquidity"), Some(&-1.0));
+        assert_eq!(snapshot.source_layer_values.get("market:aggregate"), Some(&1.0));
         let ewma = snapshot.feeders.iter().find(|feeder| feeder.key == "ewma").unwrap();
         assert_eq!(ewma.directional_value, Some(0.0));
         assert_eq!(ewma.interconnected_directional_value, Some(-0.5),
