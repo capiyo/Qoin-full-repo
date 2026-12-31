@@ -1880,3 +1880,12 @@ Trace every production call to `mature_edge_outcome` and the MongoDB checkpoint/
 5. Complete repeated partial-close association/inventory convergence, late-fill and confirmed-cancellation recovery, close dispatch idempotency, and remaining isolated fixtures.
 
 Continue on `master` only. Do not run builds, tests, compilers, formatters, scripts or CI.
+
+
+## Adaptive Mechanics outcome/checkpoint lost-update fencing — 2026-12-30 — PARTIAL / UNTESTED
+
+- `e285353f94d60d52c7ea906863815a656feb0f55` extends hierarchy checkpoint compare-and-set to include the exact pre-update BSON learner document for observation, outcome-queue and outcome-maturity writes.
+- This closes the race left by event-cursor-only fencing: queue/maturity operations can mutate the learner without advancing the provider event cursor, so a concurrently prepared observation could otherwise overwrite and erase those changes. Queue and maturity writes now also reject stale learner snapshots; maturity retains its exact pending edge/decision predicate.
+- The hierarchy schema, latest snapshot, learner state and provider event cursor remain in the same MongoDB checkpoint document. Each successful write replaces the learner only if the exact prior learner and expected event identity still match.
+- Conflicts fail closed and require the caller to retry from the latest checkpoint. No cross-document transaction is needed for these learner mutations because the causal sample and all hierarchy learner state share one document.
+- No build, compiler, formatter, test, script or CI was run. Source remains **UNTESTED**. No deployment or real broker order was performed.
