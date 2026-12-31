@@ -345,9 +345,9 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
         Ok(value) => value,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
     };
-    let execution = match crate::backtest_execution::replay_with_decimal_provider_execution(
+    let execution = match crate::backtest_execution::replay_with_decimal_provider_execution_with_funding_assumption(
         replay_events, &result.decisions, DEFAULT_MODEL_VERSION, &instrument, assumptions,
-        initial_equity, false, calendar::is_regular_session_bar_close,
+        initial_equity, false, calendar::is_regular_session_bar_close, cost_schedule.funding.value,
     ) {
         Ok(value) => value,
         Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
