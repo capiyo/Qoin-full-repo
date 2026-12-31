@@ -460,6 +460,167 @@ pub(crate) async fn mature_edge_outcome_for_workflows(
     Ok(matured)
 }
 
+/// Apply one immutable finalized Live position to both account-local learners.
+/// The account-session checkpoint is the atomic acknowledgement boundary: both
+/// learners and the outcome idempotency marker advance in one Mongo CAS write.
+pub(crate) async fn mature_finalized_live_position(
+    database: &mongodb::Database,
+    outcome_document: &Document,
+) -> Result<bool, String> {
+    use crate::execution_accounting::FinalizedPositionOutcome;
+    use mongodb::bson::{from_document, to_document};
+    let outcome: FinalizedPositionOutcome = from_document(outcome_document.clone())
+        .map_err(|error| format!("live learning outbox decode failed: {error}"))?;
+    let outcome_id = outcome_document.get_str("outcome_id")
+        .map_err(|_| "live learning outbox identity is missing")?.to_owned();
+    let available_at_ms = outcome.finalized_at_ms;
+    if outcome_id.trim().is_empty() || available_at_ms <= 0 {
+        return Err("live learning outbox identity or finalization time is invalid".into());
+    }
+
+    let associations = database.collection::<Document>("live_position_timing_associations");
+    let association = associations.find_one(doc! {
+        "owner_uid": &outcome.owner_uid, "broker_id": &outcome.broker_id,
+        "account_id": &outcome.account_id, "instrument_id": &outcome.instrument_id,
+        "provider_position_id": &outcome.position_id,
+        "opening_edge_id": &outcome.opening_edge_id,
+        "schema_fingerprint": &outcome.opening_schema_fingerprint,
+        "edge_generation": outcome.opening_edge_generation,
+        "session_generation": outcome.opening_session_generation,
+        "worker_fencing_generation": outcome.opening_worker_fencing_generation,
+        "association_fencing_generation": outcome.association_fencing_generation,
+        "account_mechanics_decision_id": &outcome.opening_account_mechanics_decision_id,
+    }, None).await.map_err(|error| format!("live learning association lookup failed: {error}"))?
+        .ok_or_else(|| "finalized Live outcome no longer matches its exact opening association fence".to_owned())?;
+
+    let decisions = database.collection::<Document>("account_live_mechanics_decisions");
+    let decision = decisions.find_one(doc! {
+        "_id": &outcome.opening_account_mechanics_decision_id,
+        "owner_uid": &outcome.owner_uid, "broker_id": &outcome.broker_id,
+        "account_id": &outcome.account_id, "instrument_id": &outcome.instrument_id,
+        "schema_fingerprint": &outcome.opening_schema_fingerprint,
+    }, None).await.map_err(|error| format!("opening Mechanics decision lookup failed: {error}"))?
+        .ok_or_else(|| "opening account Mechanics decision is missing".to_owned())?;
+    let venue_id = decision.get_str("venue_id")
+        .map_err(|_| "opening account Mechanics decision venue is missing")?.to_owned();
+    let decision_ts_ms = decision.get_i64("event_time_ms")
+        .or_else(|_| decision.get_i32("event_time_ms").map(i64::from))
+        .map_err(|_| "opening account Mechanics decision timestamp is missing")?;
+    if decision_ts_ms <= 0 || available_at_ms <= decision_ts_ms
+        || association.get_str("provider_position_id").ok() != Some(outcome.position_id.as_str()) {
+        return Err("finalized Live outcome does not mature after its exact opening decision".into());
+    }
+
+    let plans = database.collection::<Document>("account_live_execution_risk_plans");
+    let plan = plans.find_one(doc! {
+        "_id": &outcome.opening_account_mechanics_decision_id,
+        "owner_uid": &outcome.owner_uid, "broker_id": &outcome.broker_id,
+        "account_id": &outcome.account_id, "instrument_id": &outcome.instrument_id,
+        "edge_id": &outcome.opening_edge_id,
+        "edge_generation": outcome.opening_edge_generation,
+        "schema_fingerprint": &outcome.opening_schema_fingerprint,
+    }, None).await.map_err(|error| format!("opening risk plan lookup failed: {error}"))?
+        .ok_or_else(|| "immutable opening risk budget is unavailable for Live learning".to_owned())?;
+    let risk_budget = plan.get_decimal128("risk_budget_account_currency")
+        .map_err(|_| "opening account-currency risk budget is missing")?
+        .to_string().parse::<f64>()
+        .map_err(|_| "opening account-currency risk budget is invalid")?;
+    let net_pnl = outcome.net_realized_pnl.to_string().parse::<f64>()
+        .map_err(|_| "finalized account-currency P&L is invalid")?;
+    if !risk_budget.is_finite() || risk_budget <= 0.0 || !net_pnl.is_finite() {
+        return Err("finalized Live outcome has no valid positive risk denominator".into());
+    }
+    let signed_net_outcome = (net_pnl / risk_budget).tanh();
+    if !signed_net_outcome.is_finite() || !(-1.0..=1.0).contains(&signed_net_outcome) {
+        return Err("normalized finalized Live outcome is outside [-1,1]".into());
+    }
+
+    let sessions = database.collection::<Document>("adaptive_mechanics_account_sessions");
+    let session = sessions.find_one(doc! {
+        "owner_uid": &outcome.owner_uid, "broker_id": &outcome.broker_id,
+        "account_id": &outcome.account_id, "instrument_id": &outcome.instrument_id,
+        "venue_id": &venue_id, "schema_fingerprint": &outcome.opening_schema_fingerprint,
+        "schema_version": 4_i32,
+    }, None).await.map_err(|error| format!("account learning checkpoint lookup failed: {error}"))?
+        .ok_or_else(|| "account-local learning checkpoint is missing".to_owned())?;
+    if session.get_array("applied_live_position_outcome_ids").ok()
+        .is_some_and(|ids| ids.iter().any(|value| value.as_str() == Some(outcome_id.as_str()))) {
+        return Ok(false);
+    }
+    let revision = session.get_i64("checkpoint_revision")
+        .or_else(|_| session.get_i32("checkpoint_revision").map(i64::from))
+        .map_err(|_| "account learning checkpoint revision is missing")?;
+    let schema: crate::adaptive_mechanics::AdaptiveVariableSchema =
+        from_document(session.get_document("schema")
+            .map_err(|_| "account learning schema is missing")?.clone())
+            .map_err(|error| format!("account learning schema decode failed: {error}"))?;
+    if schema.instrument_id != outcome.instrument_id || schema.venue_id != venue_id
+        || schema.schema_fingerprint != outcome.opening_schema_fingerprint {
+        return Err("account learning schema does not match finalized Live outcome".into());
+    }
+    let mut relationships: crate::adaptive_mechanics::AdaptiveRelationshipState =
+        from_document(session.get_document("relationship_state")
+            .map_err(|_| "account directional learner checkpoint is missing")?.clone())
+            .map_err(|error| format!("account directional learner decode failed: {error}"))?;
+    let pending = relationships.pending_directional_outcomes.iter()
+        .find(|sample| sample.edge_id.as_deref() == Some(outcome.opening_edge_id.as_str())
+            && sample.decision_ts_ms == decision_ts_ms)
+        .map(|sample| sample.decision_id.clone())
+        .ok_or_else(|| "exact executed directional decision is not pending in its account learner".to_owned())?;
+
+    let hierarchy_schema: HierarchicalVectorSchema = from_document(
+        session.get_document("hierarchy_schema")
+            .map_err(|_| "account hierarchy schema is missing")?.clone())
+        .map_err(|error| format!("account hierarchy schema decode failed: {error}"))?;
+    let hierarchy_document = session.get_document("hierarchy_state")
+        .map_err(|_| "account hierarchy learner checkpoint is missing")?.clone();
+    let hierarchy_bytes = mongodb::bson::to_vec(&hierarchy_document)
+        .map_err(|error| format!("account hierarchy checkpoint encoding failed: {error}"))?;
+    let mut hierarchy = HierarchicalVectorLearner::restore(&hierarchy_schema, &hierarchy_bytes)?;
+    if !hierarchy.pending_outcomes.iter().any(|sample|
+        sample.edge_id == outcome.opening_edge_id && sample.decision_ts_ms == decision_ts_ms) {
+        return Err("exact executed hierarchy vector is not pending in its account learner".into());
+    }
+
+    if !relationships.mature_live_position_outcome(
+        &schema, &pending, available_at_ms, signed_net_outcome,
+    )? {
+        return Err("exact executed directional sample was already consumed without its outcome marker".into());
+    }
+    if !hierarchy.mature_edge_outcome(
+        &hierarchy_schema, &outcome.opening_edge_id, decision_ts_ms,
+        available_at_ms, signed_net_outcome,
+    )? {
+        return Err("exact executed hierarchy sample was already consumed without its outcome marker".into());
+    }
+
+    let relationship_document = to_document(&relationships)
+        .map_err(|error| format!("updated directional learner encoding failed: {error}"))?;
+    let hierarchy_bytes = hierarchy.checkpoint()?;
+    let hierarchy_document = mongodb::bson::from_slice::<Document>(&hierarchy_bytes)
+        .map_err(|error| format!("updated hierarchy learner encoding failed: {error}"))?;
+    let result = sessions.update_one(doc! {
+        "_id": session.get("_id").cloned().ok_or("account learning checkpoint id is missing")?,
+        "checkpoint_revision": revision,
+        "relationship_state": session.get_document("relationship_state")
+            .map_err(|_| "account directional learner checkpoint disappeared")?.clone(),
+        "hierarchy_state": hierarchy_document.clone().into(),
+        "applied_live_position_outcome_ids": { "$ne": &outcome_id },
+    }, doc! {
+        "$set": {
+            "relationship_state": relationship_document,
+            "hierarchy_state": hierarchy_document,
+            "checkpoint_revision": revision.saturating_add(1),
+            "updated_at_ms": chrono::Utc::now().timestamp_millis(),
+        },
+        "$addToSet": { "applied_live_position_outcome_ids": &outcome_id },
+    }, None).await.map_err(|error| format!("atomic account learner checkpoint update failed: {error}"))?;
+    if result.matched_count != 1 {
+        return Err("account learner checkpoint changed concurrently; retry finalized Live outcome".into());
+    }
+    Ok(true)
+}
+
 /// Persist this Poke session's own pending and matured edge labels into
 /// its own hierarchy checkpoint. No label is borrowed from the global Live learner.
 pub(crate) async fn sync_poke_workflow_outcomes(
