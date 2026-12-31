@@ -871,7 +871,16 @@ fn scanner_edge_lifecycle_allows(candidate: &Document) -> bool {
 }
 
 fn scanner_decision_is_supported(decision: &str) -> bool {
-    matches!(decision.trim().to_ascii_uppercase().as_str(), "BUY" | "SELL" | "CLOSE")
+    matches!(decision.trim().to_ascii_uppercase().as_str(), "BUY" | "SELL" | "CLOSE" | "EXIT")
+}
+
+fn scanner_normalize_execution_action(decision: &str) -> Option<&'static str> {
+    match decision.trim().to_ascii_uppercase().as_str() {
+        "BUY" => Some("BUY"),
+        "SELL" => Some("SELL"),
+        "CLOSE" | "EXIT" => Some("CLOSE"),
+        _ => None,
+    }
 }
 fn scanner_provider_is_live_ready(live_ready: bool) -> bool { live_ready }
 
@@ -905,8 +914,9 @@ async fn dispatch_account_mechanics_decisions_for_owner(
     selected_instruments: &std::collections::HashSet<String>,
     instrument_scope: &str,
 ) {
-    // A scanner worker lease is never a Live authorization. Order dispatch requires
-    // a distinct, explicit owner session state and all durable authorization flags.
+    // Scanner only forwards engine decisions. Live remains the execution authority.
+    // Entry instructions require an active Live session; reduce-only exits are
+    // deliberately not disabled by the entry switch or kill switch.
     let live_control = match controls.find_one(doc! {"owner_uid":owner_uid},
         Some(FindOneOptions::builder().projection(doc! {"_id":0,"desired_state":1,
             "execution_enabled":1,"execution_mode":1,"live_session_state":1}).build())).await {
@@ -917,7 +927,7 @@ async fn dispatch_account_mechanics_decisions_for_owner(
             return;
         }
     };
-    if !live_session_authorized(live_control.as_ref()) { return; }
+    let entries_authorized = live_session_authorized(live_control.as_ref());
     let now_ms = chrono::Utc::now().timestamp_millis();
     let current_cutoff_ms = now_ms.saturating_sub(300_000);
     if owner_accounts.is_empty() {
@@ -944,7 +954,10 @@ async fn dispatch_account_mechanics_decisions_for_owner(
                 "broker_id": &broker_id,
                 "account_id": &account_id,
                 "decision_source": "completed_window",
-                "edge_execution_eligible": true,
+                "$or": [
+                    { "edge_execution_eligible": true },
+                    { "decision.action": { "$in": ["CLOSE", "EXIT"] } }
+                ],
                 "event_time_ms": { "$gte": current_cutoff_ms, "$lte": now_ms + 5_000_i64 },
             },
             Some(FindOptions::builder().sort(doc! { "event_time_ms": -1_i32 }).limit(50).build()),
@@ -986,11 +999,21 @@ async fn dispatch_account_mechanics_decisions_for_owner(
                 Ok(value) => value,
                 Err(_) => continue,
             };
-            let decision_side = account_mechanics.get_str("action").unwrap_or_default().to_ascii_uppercase();
-            if !matches!(decision_side.as_str(), "BUY" | "SELL") { continue; }
-            let signal_side = match decision_side.as_str() {
+            let raw_action = account_mechanics.get_str("action").unwrap_or_default();
+            let Some(decision_side) = scanner_normalize_execution_action(raw_action) else { continue; };
+            let is_exit_instruction = decision_side == "CLOSE";
+            if !is_exit_instruction && !entries_authorized {
+                record_scanner_opportunity_status(
+                    state, controls, owner_uid, &account_mechanics_decision_id,
+                    "skipped_live_entry_not_authorized",
+                    "Live entry session is not active; engine exit instructions remain eligible",
+                ).await;
+                continue;
+            }
+            let signal_side = match decision_side {
                 "BUY" => Some(crate::broker_contract::OrderSide::Buy),
                 "SELL" => Some(crate::broker_contract::OrderSide::Sell),
+                "CLOSE" => None,
                 _ => continue,
             };
             let raw_symbol = account_record.get_str("instrument_id").unwrap_or_default();
@@ -1242,13 +1265,15 @@ async fn dispatch_account_mechanics_decisions_for_owner(
                 account_edge_id: None,
                 account_edge_generation: None,
             };
-            if let Err(reason) = scanner_kill_switch_is_clear(state, owner_uid).await {
-                record_state_paced_execution(state, owner_uid, &decision_id, &broker_id, &account_id,
-                    "skipped_kill_switch", Some(&reason), Some(&client_order_id),
-                    chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null).await;
-                record_scanner_opportunity_status(state, controls, owner_uid, &decision_id,
-                    "skipped_kill_switch", &reason).await;
-                continue;
+            if !reduce_only {
+                if let Err(reason) = scanner_kill_switch_is_clear(state, owner_uid).await {
+                    record_state_paced_execution(state, owner_uid, &decision_id, &broker_id, &account_id,
+                        "skipped_kill_switch", Some(&reason), Some(&client_order_id),
+                        chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null).await;
+                    record_scanner_opportunity_status(state, controls, owner_uid, &decision_id,
+                        "skipped_kill_switch", &reason).await;
+                    continue;
+                }
             }
             let lease_still_owned = scanner_lease_is_owned(
                 controls, owner_uid, generation, worker_id, chrono::Utc::now().timestamp_millis()
@@ -3026,12 +3051,18 @@ mod scanner_live_dispatch_gate_tests {
     }
 
     #[test]
-    fn wait_never_opens_and_close_is_a_supported_reduce_only_intent() {
+    fn wait_never_opens_and_engine_exit_actions_normalize_to_reduce_only_close() {
         assert!(!scanner_decision_is_supported("WAIT"));
         assert!(!scanner_decision_is_supported("wait"));
         assert!(scanner_decision_is_supported("BUY"));
         assert!(scanner_decision_is_supported("SELL"));
         assert!(scanner_decision_is_supported("CLOSE"));
+        assert!(scanner_decision_is_supported("EXIT"));
+        assert_eq!(scanner_normalize_execution_action("BUY"), Some("BUY"));
+        assert_eq!(scanner_normalize_execution_action("SELL"), Some("SELL"));
+        assert_eq!(scanner_normalize_execution_action("CLOSE"), Some("CLOSE"));
+        assert_eq!(scanner_normalize_execution_action("EXIT"), Some("CLOSE"));
+        assert_eq!(scanner_normalize_execution_action("WAIT"), None);
     }
 
     #[test]
