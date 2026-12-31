@@ -526,6 +526,61 @@ pub struct ExecutionFeeConversionEvidence {
     pub observed_at_ms: i64,
 }
 
+/// A quote returned by an authenticated, account-scoped FX adapter. The
+/// adapter must bind this value to the credentials/account used for the read;
+/// this validator independently checks the requested identity and exact pair.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AuthenticatedAccountFxQuote {
+    pub owner_uid: String,
+    pub broker_id: String,
+    pub account_id: String,
+    pub base_currency: String,
+    pub quote_currency: String,
+    pub source_id: String,
+    /// Quote-currency units per one base-currency unit.
+    pub rate: Decimal,
+    pub observed_at_ms: i64,
+}
+
+pub const MAX_ACCOUNT_FEE_FX_AGE_MS: i64 = 30_000;
+
+/// Validate a provider-authenticated quote for the exact fee/account currency
+/// pair. Instrument quote conversion is deliberately not an input. Same
+/// currency is an identity operation and does not require a market quote.
+pub fn resolve_account_scoped_fee_fx_rate(
+    owner_uid: &str,
+    broker_id: &str,
+    account_id: &str,
+    fee_currency: &str,
+    account_currency: &str,
+    quote: Option<&AuthenticatedAccountFxQuote>,
+    now_ms: i64,
+) -> Result<(Decimal, String, i64), AccountingError> {
+    let fee = fee_currency.trim().to_ascii_uppercase();
+    let account = account_currency.trim().to_ascii_uppercase();
+    if owner_uid.trim().is_empty() || broker_id.trim().is_empty()
+        || account_id.trim().is_empty() || fee.is_empty() || account.is_empty()
+        || now_ms <= 0
+    {
+        return Err(AccountingError::InvalidIdentity);
+    }
+    if fee == account {
+        return Ok((Decimal::ONE, "same_currency_identity".into(), now_ms));
+    }
+    let quote = quote.ok_or(AccountingError::CurrencyMismatch)?;
+    if quote.owner_uid != owner_uid || !quote.broker_id.eq_ignore_ascii_case(broker_id)
+        || quote.account_id != account_id
+        || !quote.base_currency.eq_ignore_ascii_case(&fee)
+        || !quote.quote_currency.eq_ignore_ascii_case(&account)
+        || quote.source_id.trim().is_empty() || quote.rate <= Decimal::ZERO
+        || quote.observed_at_ms <= 0 || quote.observed_at_ms > now_ms
+        || now_ms.saturating_sub(quote.observed_at_ms) > MAX_ACCOUNT_FEE_FX_AGE_MS
+    {
+        return Err(AccountingError::CurrencyMismatch);
+    }
+    Ok((quote.rate, quote.source_id.clone(), quote.observed_at_ms))
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PositionCloseIdentity {
     pub owner_uid: String,
@@ -975,6 +1030,57 @@ pub async fn persist_position_close_settlement(
 mod tests {
     use super::*;
     fn d(v: &str) -> Decimal { v.parse().unwrap() }
+
+    #[test]
+    fn account_fee_fx_requires_exact_fresh_authenticated_identity_and_pair() {
+        let now = 1_800_000_000_000_i64;
+        let quote = AuthenticatedAccountFxQuote {
+            owner_uid: "owner-a".into(), broker_id: "exness".into(),
+            account_id: "account-a".into(), base_currency: "EUR".into(),
+            quote_currency: "USD".into(), source_id: "provider-native:fx-quote-1".into(),
+            rate: d("1.08"), observed_at_ms: now - 1_000,
+        };
+        assert_eq!(
+            resolve_account_scoped_fee_fx_rate(
+                "owner-a", "exness", "account-a", "EUR", "USD", Some(&quote), now,
+            ).unwrap(),
+            (d("1.08"), "provider-native:fx-quote-1".into(), now - 1_000),
+        );
+        assert_eq!(
+            resolve_account_scoped_fee_fx_rate(
+                "owner-a", "exness", "account-a", "USD", "USD", None, now,
+            ).unwrap(),
+            (Decimal::ONE, "same_currency_identity".into(), now),
+        );
+        let mut wrong_pair = quote.clone();
+        wrong_pair.base_currency = "GBP".into();
+        assert!(resolve_account_scoped_fee_fx_rate(
+            "owner-a", "exness", "account-a", "EUR", "USD", Some(&wrong_pair), now,
+        ).is_err());
+        let mut wrong_account = quote.clone();
+        wrong_account.account_id = "account-b".into();
+        assert!(resolve_account_scoped_fee_fx_rate(
+            "owner-a", "exness", "account-a", "EUR", "USD", Some(&wrong_account), now,
+        ).is_err());
+        let mut stale = quote.clone();
+        stale.observed_at_ms = now - MAX_ACCOUNT_FEE_FX_AGE_MS - 1;
+        assert!(resolve_account_scoped_fee_fx_rate(
+            "owner-a", "exness", "account-a", "EUR", "USD", Some(&stale), now,
+        ).is_err());
+        let mut future = quote.clone();
+        future.observed_at_ms = now + 1;
+        assert!(resolve_account_scoped_fee_fx_rate(
+            "owner-a", "exness", "account-a", "EUR", "USD", Some(&future), now,
+        ).is_err());
+        let mut invalid_rate = quote.clone();
+        invalid_rate.rate = Decimal::ZERO;
+        assert!(resolve_account_scoped_fee_fx_rate(
+            "owner-a", "exness", "account-a", "EUR", "USD", Some(&invalid_rate), now,
+        ).is_err());
+        assert!(resolve_account_scoped_fee_fx_rate(
+            "owner-b", "exness", "account-a", "EUR", "USD", Some(&quote), now,
+        ).is_err());
+    }
     fn fill(id: &str, side: FillSide, qty: &str, price: &str) -> VerifiedFill {
         VerifiedFill {
             execution_id:id.into(), account_id:"acct-1".into(), instrument_id:"EURUSD".into(),
