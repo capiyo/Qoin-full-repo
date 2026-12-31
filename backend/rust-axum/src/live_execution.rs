@@ -2117,10 +2117,10 @@ pub(crate) async fn get_position_operation(
                                                                             "position_quantity_not_converged"
                                                                         }.into());
                                                                     } else {
-                                                                        // Instrument quote conversion prices the execution economics; it is
-                                                                        // not provenance for an arbitrary provider commission currency.
-                                                                        // Until an exact fee-currency resolver supplies source-backed FX,
-                                                                        // all foreign-currency commissions remain durably fee-pending.
+                                                                        // Instrument quote conversion prices execution economics only.
+                                                                        // Each foreign commission is converted exclusively with its own
+                                                                        // authenticated exact-pair FX evidence; unsupported currencies
+                                                                        // remain durably fee-pending.
                                                                         let mut fee_conversion_rates: std::collections::HashMap<
                                                                             String, (Decimal, String, i64)
                                                                         > = std::collections::HashMap::new();
@@ -2171,8 +2171,7 @@ pub(crate) async fn get_position_operation(
                                                                         }
                                                                         match crate::execution_accounting::settle_position_close(
                                                                             &pre_close_position,&account_currency,&reports,
-                                                                            &fee_conversion_rates,instrument_spec.conversion_rate_observed_at_ms,
-                                                                            &instrument_spec.quote_currency,
+                                                                            &fee_conversion_rates,&instrument_spec.quote_currency,
                                                                             instrument_spec.price_currency_to_account_rate,
                                                                             instrument_spec.contract_multiplier,to_ms
                                                                         ) {
