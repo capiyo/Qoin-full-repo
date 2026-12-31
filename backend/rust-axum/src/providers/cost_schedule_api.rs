@@ -207,7 +207,7 @@ pub(crate) async fn put_account_cost_overrides(
 
 #[cfg(test)]
 mod account_cost_override_persistence_tests {
-    use super::ProviderCostOverrides;
+    use super::{load_account_cost_overrides_from_collection, persist_account_cost_overrides_to_collection, ProviderCostOverrides};
     use mongodb::bson::{doc, Document};
 
     #[tokio::test]
@@ -234,26 +234,14 @@ mod account_cost_override_persistence_tests {
             funding_bps_per_interval: Some(-1.25),
             ..Default::default()
         };
-        let bson = mongodb::bson::to_bson(&overrides).expect("serialize cost overrides");
-        let document = bson.as_document().expect("override BSON document").clone();
-        let filter = doc! {
-            "owner_uid":"owner-a",
-            "broker_id":"binance_usdm",
-            "account_id":"account-1",
-            "status": { "$in": ["active", "pending_verification"] }
-        };
-        let saved = accounts.update_one(
-            filter.clone(),
-            doc! { "$set": { "cost_overrides": document, "cost_overrides_updated_at": mongodb::bson::DateTime::now() } },
-            None,
+        let saved = persist_account_cost_overrides_to_collection(
+            &accounts, "owner-a", "binance_usdm", "account-1", &overrides,
         ).await.expect("persist account cost overrides");
-        assert_eq!(saved.matched_count, 1);
-        assert_eq!(saved.modified_count, 1);
+        assert!(saved);
 
-        let stored = accounts.find_one(filter, None).await.expect("read persisted override").unwrap();
-        let restored: ProviderCostOverrides = mongodb::bson::from_document(
-            stored.get_document("cost_overrides").unwrap().clone()
-        ).expect("deserialize persisted overrides");
+        let restored = load_account_cost_overrides_from_collection(
+            &accounts, "owner-a", "binance_usdm", "account-1",
+        ).await.expect("read persisted override").expect("override exists");
         assert_eq!(restored, overrides);
 
         for (owner, broker, account) in [
@@ -261,18 +249,15 @@ mod account_cost_override_persistence_tests {
             ("owner-a", "alpaca", "account-1"),
             ("owner-b", "binance_usdm", "account-1"),
         ] {
-            let untouched = accounts.find_one(doc! {
-                "owner_uid":owner, "broker_id":broker, "account_id":account
-            }, None).await.expect("read isolated account").unwrap();
-            assert!(!untouched.contains_key("cost_overrides"));
+            let isolated = load_account_cost_overrides_from_collection(
+                &accounts, owner, broker, account,
+            ).await.expect("read isolated account");
+            assert!(isolated.is_none());
         }
-        let disabled = accounts.update_one(
-            doc! { "owner_uid":"owner-a", "broker_id":"binance_usdm", "account_id":"disabled",
-                "status": { "$in": ["active", "pending_verification"] } },
-            doc! { "$set": { "cost_overrides": mongodb::bson::to_document(&overrides).unwrap() } },
-            None,
+        let disabled = persist_account_cost_overrides_to_collection(
+            &accounts, "owner-a", "binance_usdm", "disabled", &overrides,
         ).await.expect("attempt disabled account update");
-        assert_eq!(disabled.matched_count, 0);
+        assert!(!disabled);
 
         database.drop(None).await.expect("drop isolated MongoDB test database");
     }
