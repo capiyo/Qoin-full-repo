@@ -4626,7 +4626,7 @@ mod causal_dependency_promotion_tests {
         assert_eq!(migrated_v1.variable_registry_version, ADAPTIVE_VARIABLE_REGISTRY_VERSION);
 
         let next_index = 40;
-        let next_target = (39.0 * 0.37).sin() * 0.8;
+        let next_target = (39.0_f64 * 0.37).sin() * 0.8;
         let next = window(&schema, next_index, next_target);
         let decision = evaluate_adaptive_snapshot(&schema, &restored, &next,
             &AdaptiveMechanicsConfig::default()).unwrap();
