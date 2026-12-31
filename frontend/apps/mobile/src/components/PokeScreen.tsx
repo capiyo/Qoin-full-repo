@@ -313,7 +313,7 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
       }
       await refresh(true);
       authRequested.current = false;
-      setStatus(action === "stop" ? "Poke and Scanner stopped." : action === "start" ? "Poke started with Scanner." : action === "pause" ? "Poke paused." : action === "resume" ? "Poke resumed with Scanner." : "Poke configuration saved.");
+      setStatus(action === "stop" ? "Poke stopped. Scanner remains available." : action === "start" ? "Poke started with Scanner." : action === "pause" ? "Poke paused." : action === "resume" ? "Poke resumed with Scanner." : "Poke configuration saved.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Poke action failed.";
       setStatus(message);
