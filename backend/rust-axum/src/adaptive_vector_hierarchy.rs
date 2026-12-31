@@ -1174,19 +1174,26 @@ impl HierarchicalVectorLearner {
                 || relationship.normalization_fingerprint.is_empty()) {
             state.feeder_relationships = expected.feeder_relationships.clone();
         } else if state.feeder_relationships.keys().collect::<Vec<_>>()
-            != expected.feeder_relationships.keys().collect::<Vec<_>>() {
+            != expected.feeder_relationships.keys().collect::<Vec<_>>()
+            || state.feeder_relationships.values().any(|relationship|
+                relationship.source_layer.is_empty() || relationship.target_layer.is_empty()) {
             // Expand older same-parent-only checkpoints into the global feeder
             // candidate set while preserving every compatible learned edge.
             let previous = std::mem::take(&mut state.feeder_relationships);
             let mut expanded = expected.feeder_relationships.clone();
-            for (key, relationship) in previous {
+            for (key, mut relationship) in previous {
                 if key.starts_with("deactivated:") && relationship.status == "deactivated" {
                     expanded.insert(key, relationship);
-                } else if expanded.get(&key).is_some_and(|candidate|
-                    candidate.source_provenance == relationship.source_provenance
+                } else if let Some(candidate) = expanded.get(&key).cloned() {
+                    if candidate.source_provenance == relationship.source_provenance
                         && candidate.target_provenance == relationship.target_provenance
-                        && candidate.normalization_fingerprint == relationship.normalization_fingerprint) {
-                    expanded.insert(key, relationship);
+                        && candidate.normalization_fingerprint == relationship.normalization_fingerprint
+                        && (relationship.source_layer.is_empty() || relationship.source_layer == candidate.source_layer)
+                        && (relationship.target_layer.is_empty() || relationship.target_layer == candidate.target_layer) {
+                        if relationship.source_layer.is_empty() { relationship.source_layer = candidate.source_layer; }
+                        if relationship.target_layer.is_empty() { relationship.target_layer = candidate.target_layer; }
+                        expanded.insert(key, relationship);
+                    }
                 }
             }
             state.feeder_relationships = expanded;
@@ -1196,19 +1203,26 @@ impl HierarchicalVectorLearner {
                 || relationship.normalization_fingerprint.is_empty()) {
             state.mainstream_relationships = expected.mainstream_relationships.clone();
         } else if state.mainstream_relationships.keys().collect::<Vec<_>>()
-            != expected.mainstream_relationships.keys().collect::<Vec<_>>() {
+            != expected.mainstream_relationships.keys().collect::<Vec<_>>()
+            || state.mainstream_relationships.values().any(|relationship|
+                relationship.source_layer.is_empty() || relationship.target_layer.is_empty()) {
             // Expand legacy mainstream-only checkpoints while retaining compatible
             // learned mainstream-to-mainstream coefficients and validation history.
             let previous = std::mem::take(&mut state.mainstream_relationships);
             let mut expanded = expected.mainstream_relationships.clone();
-            for (key, relationship) in previous {
+            for (key, mut relationship) in previous {
                 if key.starts_with("deactivated:") && relationship.status == "deactivated" {
                     expanded.insert(key, relationship);
-                } else if expanded.get(&key).is_some_and(|candidate|
-                    candidate.source_provenance == relationship.source_provenance
+                } else if let Some(candidate) = expanded.get(&key).cloned() {
+                    if candidate.source_provenance == relationship.source_provenance
                         && candidate.target_provenance == relationship.target_provenance
-                        && candidate.normalization_fingerprint == relationship.normalization_fingerprint) {
-                    expanded.insert(key, relationship);
+                        && candidate.normalization_fingerprint == relationship.normalization_fingerprint
+                        && (relationship.source_layer.is_empty() || relationship.source_layer == candidate.source_layer)
+                        && (relationship.target_layer.is_empty() || relationship.target_layer == candidate.target_layer) {
+                        if relationship.source_layer.is_empty() { relationship.source_layer = candidate.source_layer; }
+                        if relationship.target_layer.is_empty() { relationship.target_layer = candidate.target_layer; }
+                        expanded.insert(key, relationship);
+                    }
                 }
             }
             state.mainstream_relationships = expanded;
@@ -1237,10 +1251,14 @@ impl HierarchicalVectorLearner {
                     || relationship.target_provenance.trim().is_empty()
                     || relationship.normalization_fingerprint.trim().is_empty()
                     || (relationship.status != "deactivated" && (
-                        previous_relationship_source_key(&relationship.source_key,
+                        relationship_source_layer(&relationship.source_key,
                             &expected.feeder_keys, &expected.mainstream_keys).is_none()
+                        || relationship.source_layer != relationship_source_layer(&relationship.source_key,
+                            &expected.feeder_keys, &expected.mainstream_keys).unwrap_or("unknown")
                         || (!expected.mainstream_keys.contains(&relationship.target_key)
-                            && relationship.target_key != "market:aggregate")))
+                            && relationship.target_key != "market:aggregate")
+                        || relationship.target_layer != (if relationship.target_key == "market:aggregate" {
+                            "market" } else { "mainstream" })))
                     || !relationship.signed_influence.is_finite() || !(-1.0..=1.0).contains(&relationship.signed_influence)
                     || !relationship.weight.is_finite() || !(0.0..=1.0).contains(&relationship.weight)
                     || !relationship.confidence.is_finite() || !(0.0..=1.0).contains(&relationship.confidence)
@@ -1297,9 +1315,12 @@ impl HierarchicalVectorLearner {
                     || relationship.target_provenance.trim().is_empty()
                     || relationship.normalization_fingerprint.trim().is_empty()
                     || (relationship.status != "deactivated" && (
-                        previous_relationship_source_key(&relationship.source_key,
+                        relationship_source_layer(&relationship.source_key,
                             &expected.feeder_keys, &expected.mainstream_keys).is_none()
-                        || !expected.feeder_keys.contains(&relationship.target_key)))
+                        || relationship.source_layer != relationship_source_layer(&relationship.source_key,
+                            &expected.feeder_keys, &expected.mainstream_keys).unwrap_or("unknown")
+                        || !expected.feeder_keys.contains(&relationship.target_key)
+                        || relationship.target_layer != "feeder"))
                     || relationship.matured_outcomes > 10_000_000
                     || relationship.consecutive_missing_observations > 10_000_000
                     || relationship.last_evaluated_event_time_ms.is_some_and(|timestamp|
