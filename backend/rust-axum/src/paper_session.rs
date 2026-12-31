@@ -392,8 +392,10 @@ impl PaperAccount {
             let sample_pending = learner.pending_directional_outcomes.iter()
                 .any(|sample| sample.decision_id == pending.decision_id);
             if !sample_pending {
-                // Already matured or this legacy checkpoint never had the
-                // exact prediction. Do not synthesize a replacement sample.
+                // The worker may still be restoring the exact decision
+                // checkpoint. Retain the outcome; never guess that a missing
+                // sample was consumed or synthesize a replacement.
+                remaining.push(pending);
                 continue;
             }
             if !pending.risk_budget.is_finite() || pending.risk_budget <= 0.0
@@ -496,6 +498,9 @@ impl PaperAccount {
             self.adaptive_schema = Some(schema.clone());
             self.adaptive_learner = Some(learner);
         }
+        // Re-attempt persisted completed-position labels whenever the exact
+        // Mechanics worker resumes producing ticks after a restart.
+        self.retry_pending_paper_outcomes();
         let price = event.price.or_else(|| match (event.bid, event.ask) {
             (Some(bid), Some(ask)) if bid.is_finite() && ask.is_finite() && bid > 0.0 && ask >= bid =>
                 Some((bid + ask) / 2.0),
