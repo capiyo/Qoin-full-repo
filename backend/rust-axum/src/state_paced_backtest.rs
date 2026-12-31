@@ -2498,7 +2498,7 @@ pub(crate) fn slice_events_for_fold(
 #[cfg(test)]
 mod fold_event_slice_tests {
     use super::*;
-    fn event(id: &str, ts: i64) -> MarketEvent {
+    fn make_event(id: &str, ts: i64) -> MarketEvent {
         MarketEvent {
             event_id: id.into(),
             venue: "test".into(),
@@ -2520,10 +2520,10 @@ mod fold_event_slice_tests {
     #[test]
     fn fold_slice_is_half_open_and_excludes_future_events() {
         let source_events = vec![
-            event("a", 100),
-            event("b", 200),
-            event("c", 300),
-            event("d", 400),
+            make_event("a", 100),
+            make_event("b", 200),
+            make_event("c", 300),
+            make_event("d", 400),
         ];
         let slice = slice_events_for_fold(&source_events, 200, 400).unwrap();
         assert_eq!(
@@ -2537,7 +2537,7 @@ mod fold_event_slice_tests {
     }
     #[test]
     fn fold_slice_rejects_invalid_ranges_and_unordered_input() {
-        assert!(slice_events_for_fold(&[event("a", 200), event("b", 100)], 100, 300).is_err());
+        assert!(slice_events_for_fold(&[make_event("a", 200), make_event("b", 100)], 100, 300).is_err());
         assert!(slice_events_for_fold(&[], 300, 300).is_err());
     }
 }
