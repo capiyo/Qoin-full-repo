@@ -2007,3 +2007,25 @@ Continue directly on `master` only. No builds, tests, compilers, formatters, scr
 ### Exact next implementation action
 
 Implement the restart-safe position-level live execution outcome aggregator and connect its finalized, fee-resolved net result to both directional and hierarchy learning under the exact opening account workflow. Prevent the existing forward-market label path from consuming an executed edge before the actual execution outcome is finalized; preserve a distinct research-only path for unexecuted decisions. Reconcile all partial-close summaries and immutable execution/fee/FX evidence, require confirmed zero remaining provider position and no unresolved execution/fee records, and mature the original edge/decision exactly once using its captured decision-time vector. Persist a durable outcome outbox/consumption marker with CAS and worker fencing so restart or duplicate close events cannot lose or double-apply the label. Add tests for multiple partial closes, delayed fills/fees/FX, cancelled zero-fill orders, restart at every persistence boundary and cross-account/workflow isolation. Continue on master only; do not run builds, tests, compilers, formatters, scripts or CI.
+
+
+## Restart-safe close-settlement recovery envelope — 2026-12-30 — PARTIAL / UNTESTED
+
+- `257c2b2174c6ff8f5949de805466f18edd0a494f` changes the existing `persist_position_close_settlement` boundary to persist a durable `position_close_settlement_recovery` envelope in `broker_position_settlements` before the first immutable execution, fee or FX append. The envelope retains the full settlement candidate, owner/broker/account/position/instrument identity, opening Mechanics/risk/edge/session/worker/association attribution, deterministic idempotency key, retry-attempt counter and initial retry timestamp.
+- The existing deterministic `_id` and owner/idempotency identity make exact retries discoverable and prevent a second intent from being created for the same close key. The existing fee and FX append helpers remain independently idempotent and reject conflicting evidence.
+- `11cef47a827169d71ae06469c0f5c196a02017cc` hardens recovery-intent finalization: a pending intent is promoted to the final settlement summary only when the replayed settlement exactly matches the immutable persisted candidate; a different candidate is rejected as a conflicting execution.
+- This establishes a durable intent-before-append boundary, but it does **not** yet implement the background worker that discovers and claims these intents after restart. Nor does it yet independently rebuild totals from the full immutable journal or revalidate the live opening association and worker fencing lease before every internal append. Those remain required before this recovery envelope can be considered operationally restart-safe.
+- No build, test, compiler, formatter, script or CI was run. Changes remain **UNTESTED**. No deployment or real broker order was performed.
+
+### Exact next implementation action
+
+1. Integrate recovery into the existing instrument-worker supervisor/startup lifecycle. Do not introduce a parallel worker framework.
+2. Add a bounded, restart-discoverable claim loop for `position_close_settlement_recovery` records using durable `next_retry_at_ms`, attempt counters, capped exponential backoff, terminal classification and an explicit recovery lease owner/fencing generation.
+3. Before each append, conversion append, retry-state update and summary CAS, revalidate the current instrument-worker lease (owner, broker, account, instrument, lease owner, fencing generation, heartbeat and expiry) and the exact opening position association (all persisted opening decision/risk/edge/session/worker/association generations). A stale worker must perform no mutation.
+4. Recover each stage independently: exact immutable fill replay, fee append, FX append, then final summary advancement. A failure after one stage must resume from persisted evidence without duplicating it.
+5. Reconstruct fees and net realized P&L from the immutable fill ledger, fee evidence and conversion evidence; verify each journal row's exact owner/broker/account/position/instrument/execution/currency identity and reject conflicting/missing evidence.
+6. Add delayed provider-native commission retrieval for Alpaca, Exness and Binance USD-M using their existing authenticated execution history. Never infer fee currency, timestamps or execution association. Keep FX fail-closed for unsupported pairs.
+7. Add fixtures for restart after every append boundary, lease expiry/fencing races, opening association mismatch, duplicate and conflicting fees, late fills, multiple partial closes and monotonic summary CAS.
+8. Continue partial-close/inventory/cancellation reconciliation and idempotent close dispatch.
+
+Continue directly on `master` only. No builds, tests, compilers, formatters, scripts or CI.
