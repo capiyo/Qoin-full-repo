@@ -1,4 +1,5 @@
 //! Alpaca historical market-data provider.
+pub mod cost_schedule;
 pub mod calendar;
 pub mod historical_stream;
 pub mod broker_adapter;
