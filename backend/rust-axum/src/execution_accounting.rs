@@ -861,11 +861,16 @@ pub async fn persist_position_close_settlement(
                 &fill_collection, &fee_evidence_collection, identity,
                 settlement, &fill.execution_id, amount, currency, observed_at_ms,
             ).await?;
-            if !currency.eq_ignore_ascii_case(&settlement.account_currency) {
-                // Fee evidence can arrive before a trustworthy conversion. Keep
-                // it immutable and unresolved; never substitute quote-currency FX.
+            if currency.eq_ignore_ascii_case(&settlement.account_currency) {
+                // Identity conversion is valid only when the provider fee is
+                // already denominated in this exact account's currency. A
+                // foreign-currency fee must wait for a separately sourced FX
+                // quote; never label it as an identity conversion.
                 if let (Some(rate), Some(conversion_time)) =
                     (fill.fee_conversion_rate, fill.fee_conversion_observed_at_ms) {
+                    if rate != Decimal::ONE {
+                        return Err(AccountingError::InvalidFee);
+                    }
                     persist_execution_fee_conversion_evidence(&fee_evidence_collection, &fee_conversion_evidence_collection, &ExecutionFeeConversionEvidence {
                         owner_uid: identity.owner_uid.clone(), broker_id: settlement.broker_id.clone(),
                         account_id: identity.account_id.clone(), instrument_id: settlement.instrument_id.clone(),
