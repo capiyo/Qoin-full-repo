@@ -595,20 +595,27 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
     };
     let as_decimal = |value: f64| value.to_string().parse::<rust_decimal::Decimal>()
         .map_err(|_| "Binance USD-M execution assumption cannot be represented as Decimal".to_owned());
-    let fee = match as_decimal(request.fee_bps.unwrap_or(10.0)) {
+    let cost_schedule = match crate::providers::cost_schedule::resolve_for_run(
+        crate::providers::binance_usdm::cost_schedule::default_schedule(&canonical.instrument_id, None),
+        request.cost_overrides.as_ref(), request.fee_bps, request.slippage_bps,
+    ) {
+        Ok(schedule) => schedule,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let fee = match as_decimal(cost_schedule.commission.value.unwrap_or(10.0)) {
         Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
     };
-    let slippage = match as_decimal(request.slippage_bps.unwrap_or(5.0) + request.market_impact_bps.unwrap_or(5.0)) {
+    let slippage = match as_decimal(cost_schedule.slippage.value.unwrap_or(5.0) + request.market_impact_bps.unwrap_or(5.0)) {
         Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
     };
     let participation = match as_decimal(request.max_participation_rate.unwrap_or(0.10)) {
         Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
     };
     let assumptions = crate::backtest_execution::ExecutionAssumptions {
-        maker_fee_bps: fee, taker_fee_bps: fee, spread_bps: rust_decimal::Decimal::ZERO,
+        maker_fee_bps: fee, taker_fee_bps: fee, spread_bps: match as_decimal(cost_schedule.spread.value.unwrap_or(5.0)) { Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))) },
         slippage_bps: slippage, latency_ms: request.latency_ms.unwrap_or(0),
-        max_participation: participation, leverage: rust_decimal::Decimal::ONE,
-        maintenance_margin_rate: rust_decimal::Decimal::new(5, 3),
+        max_participation: participation, leverage: match as_decimal(cost_schedule.leverage.value.unwrap_or(1.0)) { Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))) },
+        maintenance_margin_rate: match as_decimal(cost_schedule.maintenance_margin.value.unwrap_or(0.5)) { Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))) },
         stop_out_equity_to_margin: rust_decimal::Decimal::ONE,
         contract_model: crate::backtest_execution::ExecutionContractModel::Linear,
         remainder_policy: crate::backtest_execution::RemainderPolicy::Cancel,
@@ -696,7 +703,8 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
         if persisted_decision_count != result.decisions.len() {
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest decision persistence verification failed"})));
         }
-        if let Err(error) = crate::state_paced_backtest::persist_backtest_run_once(&state.backtest_runs, &result.run).await {
+        if let Some(config) = result.run.config.as_object_mut() { config.insert("provider_cost_schedule".into(), serde_json::json!(cost_schedule.clone())); }
+    if let Err(error) = crate::state_paced_backtest::persist_backtest_run_once(&state.backtest_runs, &result.run).await {
         tracing::error!(error=%error,run_id=%result.run.run_id,"Binance stream backtest metadata persistence failed");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest run metadata persistence failed"})));
     }
