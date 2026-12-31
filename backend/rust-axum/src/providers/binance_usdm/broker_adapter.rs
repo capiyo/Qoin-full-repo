@@ -807,7 +807,7 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
         account_id: &str,
         instrument_id: &str,
     ) -> Result<Option<BrokerCommissionSchedule>, ContractError> {
-        let _account_currency = self.authorize_account(owner_uid, account_id)?;
+        let _account_currency = self.authorize_account(owner_uid, account_id).await?;
         let instrument = self.instrument_spec(owner_uid, account_id, instrument_id).await?;
         let payload = self.signed_get(
             "/fapi/v1/commissionRate",
