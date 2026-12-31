@@ -1631,3 +1631,24 @@ Implemented directly in the existing close-accounting path:
 6. Add the requested regression fixtures. No tests have been run; do not claim verification.
 
 Latest verified branch head after this handoff update is recorded by the commit returned for this HANDOFF change. Continue on `master` only; do not run builds, tests, compilers, formatters, scripts or CI.
+
+
+## Authenticated delayed-fee replay and monotonic summary advancement — 2026-12-30 — PARTIAL / UNTESTED
+
+- `695d0727560782f63678702baa16992372fe39fe` permits replay of the same immutable execution economics when provider fee fields arrive later. The original `broker_execution_ledger` fill row is not rewritten; fee-specific fields are excluded from the duplicate economics comparison because fee evidence is stored separately. Settlement summaries now permit a fee-only compare-and-swap advancement when the exact execution set and filled/remaining quantities are unchanged, the prior summary was fee-pending, the new summary has complete fee evidence, and aggregate fees do not decrease. Existing monotonic late-fill advancement remains in place.
+- `81bba892ead957396ea7bb1cbf12838eb78175ed` adds `fee_reconciliation_pending` and `partial_close_fee_pending` to the existing durable operation reconciliation retry states. Repeated owner-authenticated operation reconciliation therefore re-queries the provider's authenticated execution history instead of leaving a fee-pending operation permanently idle.
+- `19c796c9d689a19bd61cf5b32f3c42306ff02b86` adds `append_delayed_execution_fee_evidence`. It requires the exact persisted fill row and validates owner, broker, account, instrument, internal provider-position association and execution ID before appending immutable fee evidence. The existing settlement persistence path now appends evidence only after the fill row is durably present.
+- `53a8244e3cc1dbc5db6549d3e2ab2512515b8201` replaces the old missing-fee rejection fixture with coverage asserting that verified fill quantity/economics are retained and the settlement remains explicitly fee-pending with fee amount/currency unresolved.
+- Existing authenticated native execution-history adapters were inspected: Alpaca reads order-linked account activities; Exness reads authenticated deal history; Binance USD-M reads the signed order and paginated signed `/fapi/v1/userTrades` history. The existing Live close reconciliation already calls these adapter methods. This stage connects retries to that existing retrieval path; it does not invent an alternate provider API.
+- Binance Spot and Binance COIN-M were not enabled or modified. Alpaca's adapter does not expose a native immutable provider position ID on its fill activity; the delayed fee append is bound to Qoin's exact persisted opening-position association, not a fabricated provider ID.
+- No builds, tests, compilers, formatters, scripts or CI were run. All changes are **UNTESTED**.
+
+### Still unfinished
+
+1. Complete fee-currency-specific FX evidence with a trustworthy source identifier, currency pair, positive rate and observation timestamp. The Live conversion map still only has the instrument quote currency; it must not be treated as valid for a different fee currency. Missing FX must keep the fee unresolved rather than reject otherwise verified fill economics.
+2. Extend the existing fee evidence record flow so fee amount/currency can be durably appended while its required FX conversion is pending, then append conversion evidence and advance settlement only after both are present.
+3. Ensure the settlement summary is reconstructed from immutable fill plus fee and conversion journals after a restart, including the case where the fee journal append succeeded but summary advancement was interrupted.
+4. Verify and extend regression coverage for duplicate/conflicting delayed fee reports, delayed FX, restart recovery, out-of-order reports and cross-account isolation. Tests have not been run.
+5. Continue exact remaining-position quantity association lifecycle, close dispatch idempotency and worker fencing through timing-exit recovery. Do not mark associations closed until fresh exact-account provider inventory confirms zero.
+
+Latest branch head after this HANDOFF update is the commit returned by the HANDOFF update. Continue on `master` only; do not run builds, tests, compilers, formatters, scripts or CI.
