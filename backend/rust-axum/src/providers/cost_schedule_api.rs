@@ -328,7 +328,7 @@ mod tests {
             StatusCode::NOT_FOUND,
         );
 
-        accounts.delete_many(doc! { "owner_uid": { "$in": [&owner_a, &owner_b] } }, None)
+        accounts.delete_many(doc! { "owner_uid": { "$in": [owner_a.clone(), owner_b.clone()] } }, None)
             .await.expect("clean up test broker accounts");
     }
 }
