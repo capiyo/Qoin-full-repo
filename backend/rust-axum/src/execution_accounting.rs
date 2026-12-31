@@ -518,6 +518,9 @@ pub struct ExecutionFeeConversionEvidence {
     pub execution_id: String,
     pub fee_currency: String,
     pub account_currency: String,
+    /// Stable identifier of the actual FX source, or "same_currency_identity"
+    /// when no market conversion is required.
+    pub source_id: String,
     /// Account-currency units per one fee-currency unit.
     pub rate: Decimal,
     pub observed_at_ms: i64,
@@ -637,8 +640,12 @@ pub async fn persist_execution_fee_conversion_evidence(
         || evidence.account_id.trim().is_empty() || evidence.instrument_id.trim().is_empty()
         || evidence.provider_position_id.trim().is_empty() || evidence.execution_id.trim().is_empty()
         || evidence.fee_currency.trim().is_empty() || evidence.account_currency.trim().is_empty()
+        || evidence.source_id.trim().is_empty()
         || evidence.rate <= Decimal::ZERO || evidence.observed_at_ms <= 0
-        || (evidence.fee_currency.eq_ignore_ascii_case(&evidence.account_currency) && evidence.rate != Decimal::ONE)
+        || (evidence.fee_currency.eq_ignore_ascii_case(&evidence.account_currency)
+            && (evidence.rate != Decimal::ONE || evidence.source_id != "same_currency_identity"))
+        || (!evidence.fee_currency.eq_ignore_ascii_case(&evidence.account_currency)
+            && evidence.source_id == "same_currency_identity")
     { return Err(AccountingError::InvalidFee); }
 
     // FX evidence is meaningful only for the exact immutable fee record it
@@ -865,6 +872,7 @@ pub async fn persist_position_close_settlement(
                         provider_position_id: settlement.position_id.clone(), execution_id: fill.execution_id.clone(),
                         fee_currency: currency.to_ascii_uppercase(),
                         account_currency: settlement.account_currency.to_ascii_uppercase(),
+                        source_id: "same_currency_identity".into(),
                         rate, observed_at_ms: conversion_time,
                     }).await?;
                 }
@@ -1084,7 +1092,8 @@ mod tests {
             owner_uid:"owner-1".into(), broker_id:"exness".into(), account_id:"account-a".into(),
             instrument_id:"EURUSD".into(), provider_position_id:"position-a".into(),
             execution_id:"execution-a".into(), fee_currency:"EUR".into(),
-            account_currency:"USD".into(), rate:d("1.1"), observed_at_ms:1_700_000_000_100,
+            account_currency:"USD".into(), source_id:"fixture:explicit-eur-usd".into(),
+            rate:d("1.1"), observed_at_ms:1_700_000_000_100,
         };
         persist_execution_fee_evidence(&fee_evidence, &ExecutionFeeEvidence {
             owner_uid:"owner-1".into(), broker_id:"exness".into(), account_id:"account-a".into(),
