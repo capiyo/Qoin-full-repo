@@ -1560,3 +1560,11 @@ Inspect every active provider adapter's `order_status` implementation and map it
 ### Next unfinished implementation task
 
 Continue with Alpaca native status parsing and adapter fixtures using only its documented order-status values; add strict validation that status, filled quantity and activity reports do not contradict each other. Then implement append-only delayed fee-evidence and explicit FX-conversion reconciliation in the existing `execution_accounting.rs` journal, followed by exact remaining-position association quantity updates under existing fencing. Do not enable Binance Spot or COIN-M status reconciliation while their authenticated native order-history implementations remain unavailable. Do not run builds, tests, compilers, formatters, scripts or CI.
+
+
+- Additional Alpaca adapter hardening:
+  - Added adapter-local mapping for documented statuses: `new`, `accepted`, `accepted_for_bidding`, `pending_new`, `pending_cancel`, `pending_replace`, `done_for_day`, `partially_filled`, `filled`, `canceled`, `expired`, and `rejected`.
+  - Unknown states including `replaced`, `stopped`, `suspended` and `calculated` remain unknown/nonterminal.
+  - Receipt parsing rejects contradictory native status and filled quantity: an unfilled native state cannot carry positive fill quantity; partially-filled requires (0 < filled\_qty < qty); filled requires (filled\_qty = qty). Pending cancellation/replacement and done-for-day may retain already executed quantity.
+  - Added native status and contradictory quantity fixtures.
+  - Commits: `db45f381c347e3f03e27162d462febec3af0d003` (native status mapping), `a25f02917a1d0c54ffb5d9022fc7e4c5ef37418f` (contradictory evidence validation), `dd8607d455e39f4f2c1a9d36a4f00a0e550b53c7` (allow existing fills while cancellation/replacement is pending).
