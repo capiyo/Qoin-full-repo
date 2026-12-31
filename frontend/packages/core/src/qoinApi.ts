@@ -1697,6 +1697,76 @@ export function getQoinStrategy(): Promise<QoinStrategy> {
 }
 
 
+export type QoinCostSource = "published" | "assumed";
+export type QoinCostAvailability = "available" | "unavailable" | "not_applicable";
+export type QoinCostOverrideLevel = "provider_instrument_default" | "account" | "run";
+export type QoinCostField = {
+  value: number | null;
+  unit: string;
+  availability: QoinCostAvailability;
+  source: QoinCostSource | null;
+  source_reference: string | null;
+  override_level: QoinCostOverrideLevel | null;
+};
+export type QoinProviderCostSchedule = {
+  provider_id: string;
+  instrument_id: string;
+  account_id: string | null;
+  commission: QoinCostField;
+  spread: QoinCostField;
+  slippage: QoinCostField;
+  leverage: QoinCostField;
+  initial_margin: QoinCostField;
+  maintenance_margin: QoinCostField;
+  funding: QoinCostField;
+};
+export type QoinProviderCostOverrides = {
+  commission_bps?: number | null;
+  spread_bps?: number | null;
+  slippage_bps?: number | null;
+  leverage?: number | null;
+  initial_margin_ratio?: number | null;
+  maintenance_margin_ratio?: number | null;
+  funding_bps_per_interval?: number | null;
+};
+export type QoinBacktestRunSummary = {
+  run_id: string;
+  symbol?: string;
+  provider?: string;
+  created_at_ms?: number;
+  range_start_ms?: number;
+  range_end_ms?: number;
+  aggregate_metrics?: Record<string, unknown>;
+  provider_cost_schedule?: QoinProviderCostSchedule | null;
+  [key: string]: unknown;
+};
+export type QoinBacktestRunHistory = {
+  runs: QoinBacktestRunSummary[];
+  count: number;
+  next_cursor?: string | null;
+  has_more: boolean;
+};
+export function getQoinBacktestRuns(limit = 50): Promise<QoinBacktestRunHistory> {
+  const bounded = Math.max(1, Math.min(200, Math.trunc(limit)));
+  return authenticatedQoinRequest("/internal/backtest/runs?limit=" + encodeURIComponent(String(bounded)));
+}
+export function getQoinBacktestRunSummary(runId: string): Promise<QoinBacktestRunSummary> {
+  if (!/^[a-zA-Z0-9_-]{1,160}$/.test(runId)) return Promise.reject(new Error("Invalid replay run identifier"));
+  return authenticatedQoinRequest("/internal/backtest/runs/" + encodeURIComponent(runId) + "/summary");
+}
+export function getQoinAccountCostOverrides(brokerId: string, accountId: string): Promise<{
+  broker_id: string; account_id: string; cost_overrides: QoinProviderCostOverrides;
+}> {
+  return authenticatedQoinRequest("/internal/brokers/" + encodeURIComponent(brokerId) + "/accounts/" + encodeURIComponent(accountId) + "/cost-overrides");
+}
+export function putQoinAccountCostOverrides(
+  brokerId: string, accountId: string, overrides: QoinProviderCostOverrides,
+): Promise<{ saved: boolean; broker_id: string; account_id: string; cost_overrides: QoinProviderCostOverrides }> {
+  return authenticatedQoinRequest("/internal/brokers/" + encodeURIComponent(brokerId) + "/accounts/" + encodeURIComponent(accountId) + "/cost-overrides", {
+    method: "PUT", body: JSON.stringify(overrides),
+  });
+}
+
 export type QoinReplayDecision = {
   decision_id?: string;
   action: string; reason: string;
