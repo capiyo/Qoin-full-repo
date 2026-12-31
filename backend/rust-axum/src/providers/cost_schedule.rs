@@ -132,6 +132,20 @@ impl ProviderCostSchedule {
     }
 }
 
+/// Resolve account settings and per-run overrides without mutating the provider default.
+pub fn resolve_for_run_with_account(
+    defaults: ProviderCostSchedule,
+    account: Option<&ProviderCostOverrides>,
+    run: Option<&ProviderCostOverrides>,
+    legacy_commission_bps: Option<f64>,
+    legacy_slippage_bps: Option<f64>,
+) -> Result<ProviderCostSchedule, String> {
+    let mut run_values = run.cloned().unwrap_or_default();
+    run_values.commission_bps = run_values.commission_bps.or(legacy_commission_bps);
+    run_values.slippage_bps = run_values.slippage_bps.or(legacy_slippage_bps);
+    resolve_schedule(defaults, account, Some(&run_values))
+}
+
 /// Resolve each field independently using run > account > provider/instrument default.
 /// Overrides inherit the default's unit and carry explicit assumed provenance.
 pub fn resolve_for_run(
