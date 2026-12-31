@@ -574,7 +574,9 @@ pub(crate) async fn mature_finalized_live_position(
         .map_err(|error| format!("account hierarchy schema decode failed: {error}"))?;
     let original_hierarchy_document = session.get_document("hierarchy_state")
         .map_err(|_| "account hierarchy learner checkpoint is missing")?.clone();
-    let hierarchy_bytes = mongodb::bson::to_vec(&original_hierarchy_document)
+    let stored_hierarchy: HierarchicalVectorLearner = from_document(original_hierarchy_document.clone())
+        .map_err(|error| format!("account hierarchy checkpoint decode failed: {error}"))?;
+    let hierarchy_bytes = serde_json::to_vec(&stored_hierarchy)
         .map_err(|error| format!("account hierarchy checkpoint encoding failed: {error}"))?;
     let mut hierarchy = HierarchicalVectorLearner::restore(&hierarchy_schema, &hierarchy_bytes)?;
     if !hierarchy.pending_outcomes.iter().any(|sample|
@@ -596,9 +598,7 @@ pub(crate) async fn mature_finalized_live_position(
 
     let relationship_document = to_document(&relationships)
         .map_err(|error| format!("updated directional learner encoding failed: {error}"))?;
-    let hierarchy_bytes = hierarchy.checkpoint()
-        .map_err(|error| format!("updated hierarchy learner checkpoint serialization failed: {error}"))?;
-    let hierarchy_document = mongodb::bson::from_slice::<Document>(&hierarchy_bytes)
+    let hierarchy_document = to_document(&hierarchy)
         .map_err(|error| format!("updated hierarchy learner encoding failed: {error}"))?;
     let result = sessions.update_one(doc! {
         "_id": session.get("_id").cloned().ok_or("account learning checkpoint id is missing")?,
