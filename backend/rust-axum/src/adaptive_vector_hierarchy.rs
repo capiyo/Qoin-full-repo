@@ -363,6 +363,12 @@ impl FeederRelationshipState {
         if self.validation_samples < 8 { return; }
         let baseline_sse = self.validation_baseline_sse;
         let model_sse = self.validation_model_sse;
+        // A delayed matured label may arrive while an endpoint is currently
+        // stale or after schema deactivation. Keep the evidence but do not
+        // let that old label reactivate an unavailable relationship.
+        if self.status == "stale" || self.status == "deactivated" {
+            return;
+        }
         let improvement = if baseline_sse > EPSILON {
             ((baseline_sse - model_sse) / baseline_sse).clamp(0.0, 1.0)
         } else { 0.0 };
