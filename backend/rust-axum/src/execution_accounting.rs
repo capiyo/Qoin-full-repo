@@ -639,24 +639,49 @@ pub async fn persist_execution_fee_conversion_evidence(
         || evidence.rate <= Decimal::ZERO || evidence.observed_at_ms <= 0
         || (evidence.fee_currency.eq_ignore_ascii_case(&evidence.account_currency) && evidence.rate != Decimal::ONE)
     { return Err(AccountingError::InvalidFee); }
+
+    // FX evidence is meaningful only for the exact immutable fee record it
+    // converts. Do not permit an otherwise well-formed rate to be attached to
+    // another execution, instrument, position, account or fee currency.
+    let fee_collection = collection.clone_with_type::<mongodb::bson::Document>();
+    let fee_record = fee_collection.find_one(doc! {
+        "owner_uid": &evidence.owner_uid,
+        "broker_id": &evidence.broker_id,
+        "account_id": &evidence.account_id,
+        "instrument_id": &evidence.instrument_id,
+        "provider_position_id": &evidence.provider_position_id,
+        "execution_id": &evidence.execution_id,
+    }, None).await.map_err(|error| AccountingError::Persistence(error.to_string()))?
+        .ok_or(AccountingError::InvalidFee)?;
+    if fee_record.get_str("currency").ok()
+        .is_none_or(|currency| !currency.eq_ignore_ascii_case(evidence.fee_currency.trim()))
+        || fee_record.get_str("instrument_id").ok() != Some(evidence.instrument_id.as_str())
+    {
+        return Err(AccountingError::InvalidFee);
+    }
+
+    let mut normalized = evidence.clone();
+    normalized.fee_currency = evidence.fee_currency.trim().to_ascii_uppercase();
+    normalized.account_currency = evidence.account_currency.trim().to_ascii_uppercase();
+
     let index = IndexModel::builder()
         .keys(doc! { "owner_uid": 1, "broker_id": 1, "account_id": 1, "provider_position_id": 1, "execution_id": 1, "fee_currency": 1, "account_currency": 1 })
         .options(IndexOptions::builder().unique(true).name(Some("uq_execution_fee_conversion_identity".to_string())).build())
         .build();
     collection.create_index(index, None).await
         .map_err(|error| AccountingError::Persistence(error.to_string()))?;
-    let mut document = mongodb::bson::to_document(evidence)
+    let mut document = mongodb::bson::to_document(&normalized)
         .map_err(|error| AccountingError::Persistence(error.to_string()))?;
-    document.insert("_id", format!("{}|{}|{}|{}|{}|{}|{}", evidence.owner_uid, evidence.broker_id, evidence.account_id, evidence.provider_position_id, evidence.execution_id, evidence.fee_currency.to_ascii_uppercase(), evidence.account_currency.to_ascii_uppercase()));
+    document.insert("_id", format!("{}|{}|{}|{}|{}|{}|{}", normalized.owner_uid, normalized.broker_id, normalized.account_id, normalized.provider_position_id, normalized.execution_id, normalized.fee_currency, normalized.account_currency));
     document.insert("record_type", "execution_fee_conversion_evidence");
     match collection.insert_one(document.clone(), None).await {
         Ok(_) => Ok(()),
         Err(insert_error) => {
             let existing = collection.find_one(doc! {
-                "owner_uid": &evidence.owner_uid, "broker_id": &evidence.broker_id,
-                "account_id": &evidence.account_id, "provider_position_id": &evidence.provider_position_id,
-                "execution_id": &evidence.execution_id, "fee_currency": &evidence.fee_currency,
-                "account_currency": &evidence.account_currency,
+                "owner_uid": &normalized.owner_uid, "broker_id": &normalized.broker_id,
+                "account_id": &normalized.account_id, "provider_position_id": &normalized.provider_position_id,
+                "execution_id": &normalized.execution_id, "fee_currency": &normalized.fee_currency,
+                "account_currency": &normalized.account_currency,
             }, None).await.map_err(|error| AccountingError::Persistence(error.to_string()))?;
             match existing {
                 Some(mut existing) => {
