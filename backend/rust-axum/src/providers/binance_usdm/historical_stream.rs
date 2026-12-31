@@ -596,9 +596,9 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
     };
     let as_decimal = |value: f64| value.to_string().parse::<rust_decimal::Decimal>()
         .map_err(|_| "Binance USD-M execution assumption cannot be represented as Decimal".to_owned());
-    let cost_schedule = match crate::providers::cost_schedule::resolve_for_run(
+    let cost_schedule = match crate::providers::cost_schedule::resolve_for_run_with_account(
         crate::providers::binance_usdm::cost_schedule::default_schedule(&canonical.instrument_id, None),
-        request.cost_overrides.as_ref(), request.fee_bps, request.slippage_bps,
+        request.account_cost_overrides.as_ref(), request.cost_overrides.as_ref(), request.fee_bps, request.slippage_bps,
     ) {
         Ok(schedule) => schedule,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
