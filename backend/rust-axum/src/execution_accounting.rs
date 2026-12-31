@@ -495,6 +495,26 @@ fn validate_position_close_identity(
     Ok(())
 }
 
+/// A later provider reconciliation may reveal another execution after an
+/// earlier terminal-state observation. Existing fill economics remain immutable;
+/// only a strict superset of the exact prior fill journals may advance the summary.
+fn position_close_settlement_is_monotonic_extension(
+    existing: &PositionCloseSettlement,
+    next: &PositionCloseSettlement,
+) -> bool {
+    existing.broker_id == next.broker_id
+        && existing.account_id == next.account_id
+        && existing.position_id == next.position_id
+        && existing.instrument_id == next.instrument_id
+        && existing.account_currency == next.account_currency
+        && existing.quote_currency == next.quote_currency
+        && existing.contract_multiplier == next.contract_multiplier
+        && next.filled_quantity > existing.filled_quantity
+        && next.remaining_quantity < existing.remaining_quantity
+        && next.fills.len() > existing.fills.len()
+        && existing.fills.iter().all(|prior| next.fills.iter().any(|candidate| candidate == prior))
+}
+
 /// Persist every close execution and its aggregate settlement as immutable,
 /// idempotent MongoDB records. The summary is written only after all fill rows
 /// are durable, so retries can safely finish a partially completed append.
@@ -577,18 +597,53 @@ pub async fn persist_position_close_settlement(
     summary.insert("record_type", "position_close_settlement");
     match settlement_collection.insert_one(summary.clone(), None).await {
         Ok(_) => Ok(()),
-        Err(error) => {
-            let existing = settlement_collection.find_one(doc! {
+        Err(insert_error) => {
+            let existing_document = settlement_collection.find_one(doc! {
                 "owner_uid": &identity.owner_uid,
                 "idempotency_key": idempotency_key,
             }, None).await.map_err(|lookup| AccountingError::Persistence(lookup.to_string()))?;
-            match existing {
-                Some(mut existing) => {
-                    existing.remove("_id");
-                    summary.remove("_id");
-                    if existing == summary { Ok(()) } else { Err(AccountingError::DuplicateExecution) }
+            let Some(existing_document) = existing_document else {
+                return Err(AccountingError::Persistence(insert_error.to_string()));
+            };
+
+            // Identity metadata is immutable even when a provider reveals a
+            // previously unseen late execution for this same close operation.
+            for field in [
+                "owner_uid", "idempotency_key", "broker_id", "account_id",
+                "position_id", "instrument_id",
+                "opening_account_mechanics_decision_id", "opening_account_risk_plan_id",
+                "opening_schema_fingerprint", "opening_edge_id", "opening_edge_generation",
+                "opening_session_generation", "opening_worker_fencing_generation",
+                "association_fencing_generation",
+            ] {
+                if existing_document.get(field) != summary.get(field) {
+                    return Err(AccountingError::DuplicateExecution);
                 }
-                None => Err(AccountingError::Persistence(error.to_string())),
+            }
+            let existing_settlement: PositionCloseSettlement =
+                mongodb::bson::from_document(existing_document.clone())
+                    .map_err(|_| AccountingError::DuplicateExecution)?;
+            if existing_settlement == *settlement {
+                return Ok(());
+            }
+            if !position_close_settlement_is_monotonic_extension(&existing_settlement, settlement) {
+                return Err(AccountingError::DuplicateExecution);
+            }
+
+            // Compare-and-swap the aggregate only if the previous cumulative
+            // quantity is still current. The immutable per-execution rows above
+            // are the recovery source if this update is interrupted or races.
+            let previous_quantity = existing_document.get("filled_quantity")
+                .cloned().unwrap_or(mongodb::bson::Bson::Null);
+            let replacement = settlement_collection.replace_one(doc! {
+                "_id": existing_document.get("_id").cloned().unwrap_or(mongodb::bson::Bson::Null),
+                "filled_quantity": previous_quantity,
+            }, summary, None).await
+                .map_err(|error| AccountingError::Persistence(error.to_string()))?;
+            if replacement.matched_count == 1 {
+                Ok(())
+            } else {
+                Err(AccountingError::Persistence("settlement summary changed during monotonic close-fill advancement; retry reconciliation".into()))
             }
         }
     }
@@ -712,6 +767,42 @@ mod tests {
         );
     }
 
+
+    #[test]
+    fn close_settlement_summary_advances_only_by_immutable_new_fills() {
+        let mut partial = close_settlement();
+        partial.filled_quantity = d("0.5");
+        partial.remaining_quantity = d("0.5");
+        partial.gross_realized_pnl = d("1");
+        partial.fees_paid = d("0.05");
+        partial.net_realized_pnl = d("0.95");
+        partial.fills[0].signed_quantity = d("-0.5");
+        partial.fills[0].gross_realized_pnl_account = d("1");
+        partial.fills[0].fee_account = d("0.05");
+        partial.fills[0].net_realized_pnl_account = d("0.95");
+        partial.fills[0].resulting_position_quantity = d("0.5");
+
+        let mut extended = partial.clone();
+        extended.filled_quantity = d("1");
+        extended.remaining_quantity = Decimal::ZERO;
+        extended.gross_realized_pnl = d("2");
+        extended.fees_paid = d("0.1");
+        extended.net_realized_pnl = d("1.9");
+        let mut second = partial.fills[0].clone();
+        second.execution_id = "execution-b".into();
+        second.signed_quantity = d("-0.5");
+        second.gross_realized_pnl_account = d("1");
+        second.fee_account = d("0.05");
+        second.net_realized_pnl_account = d("0.95");
+        second.resulting_position_quantity = Decimal::ZERO;
+        extended.fills.push(second);
+
+        assert!(position_close_settlement_is_monotonic_extension(&partial, &extended));
+        let mut changed_prior = extended.clone();
+        changed_prior.fills[0].fill_price = d("99");
+        assert!(!position_close_settlement_is_monotonic_extension(&partial, &changed_prior));
+        assert!(!position_close_settlement_is_monotonic_extension(&extended, &partial));
+    }
 
     #[test]
     fn fifo_partial_close_realizes_only_closed_inventory() {
