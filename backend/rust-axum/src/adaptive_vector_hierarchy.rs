@@ -1716,10 +1716,10 @@ mod tests {
         assert_eq!(liquidity.base_directional_value, Some(0.0));
         assert_eq!(liquidity.directional_value, Some(0.5),
             "the mainstream target must use the prior market aggregate");
-        assert_eq!(learner.previous_layer_values.get("feeder:ewma"), Some(&0.0),
-            "future source coordinates retain the captured base feeder, not its adjusted target");
-        assert_eq!(learner.previous_layer_values.get("mainstream:liquidity"), Some(&0.0),
-            "future source coordinates retain the captured base mainstream, not its adjusted target");
+        assert_eq!(learner.previous_layer_values.get("feeder:ewma"), Some(&-0.5),
+            "the next completed bar must receive the fully interconnected feeder output");
+        assert_eq!(learner.previous_layer_values.get("mainstream:liquidity"), Some(&0.5),
+            "the next completed bar must receive the fully interconnected mainstream output");
     }
 
     #[test]
