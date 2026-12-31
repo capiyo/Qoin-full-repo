@@ -5,6 +5,7 @@ import {
   getQoinBacktestRuns,
   getQoinAccountCostOverrides,
   putQoinAccountCostOverrides,
+  getQoinCostScheduleRows,
   type QoinBacktestRunSummary,
   type QoinCostField,
   type QoinProviderCostSchedule,
@@ -21,18 +22,6 @@ const overrideFields: Array<[keyof QoinProviderCostOverrides, string, keyof Qoin
   ["maintenance_margin_ratio", "Maintenance margin · ratio", "maintenance_margin"],
   ["funding_bps_per_interval", "Funding · bps / interval", "funding"],
 ];
-const fields: Array<[keyof Omit<QoinProviderCostSchedule, "provider_id" | "instrument_id" | "account_id">, string]> = [
-  ["commission", "Commission"], ["spread", "Spread"], ["slippage", "Slippage"],
-  ["leverage", "Leverage"], ["initial_margin", "Initial margin"],
-  ["maintenance_margin", "Maintenance margin"], ["funding", "Funding"],
-];
-function displayValue(field: QoinCostField): string {
-  if (field.availability !== "available" || field.value == null) {
-    return field.availability === "not_applicable" ? "Not applicable" : "Unavailable";
-  }
-  return `${field.value} ${field.unit.replaceAll("_", " ")}`;
-}
-
 export default function ReplayCostPanel({ visible, authenticated }: Props) {
   const [runs, setRuns] = useState<QoinBacktestRunSummary[]>([]);
   const [selectedId, setSelectedId] = useState("");
@@ -153,18 +142,15 @@ export default function ReplayCostPanel({ visible, authenticated }: Props) {
     {loading ? <Text style={styles.status}>Loading saved cost snapshot…</Text> : null}
     {schedule ? <>
       <Text style={styles.meta}>{schedule.provider_id} · {schedule.instrument_id}</Text>
-      {fields.map(([key, label]) => {
-        const field = schedule[key] as QoinCostField;
-        return <View key={key} style={styles.costRow}>
-          <View style={styles.rowTop}>
-            <Text style={styles.label}>{label}</Text>
-            {field.source ? <Text style={[styles.source, field.source === "published" ? styles.published : styles.assumed]}>{field.source.toUpperCase()}</Text> : null}
-          </View>
-          <Text style={styles.value}>{displayValue(field)}</Text>
-          <Text style={styles.override}>Override: {field.override_level?.replaceAll("_", " ") || "—"}</Text>
-          <Text style={styles.reference}>{field.source_reference || "No source reference recorded."}</Text>
-        </View>;
-      })}
+      {getQoinCostScheduleRows(schedule).map((row) => <View key={row.key} style={styles.costRow}>
+        <View style={styles.rowTop}>
+          <Text style={styles.label}>{row.label}</Text>
+          {row.sourceLabel ? <Text style={[styles.source, row.source === "published" ? styles.published : styles.assumed]}>{row.sourceLabel}</Text> : null}
+        </View>
+        <Text style={styles.value}>{row.valueLabel}</Text>
+        <Text style={styles.override}>Override: {row.overrideLabel}</Text>
+        <Text style={styles.reference}>{row.sourceReference}</Text>
+      </View>)}}
       {schedule.account_id ? <View style={styles.accountEditor}>
         <Text style={styles.accountEditorTitle}>Account-level overrides</Text>
         <Text style={styles.reference}>Saved to this linked account in MongoDB. Blank fields inherit provider defaults. Changes apply to future runs only.</Text>
