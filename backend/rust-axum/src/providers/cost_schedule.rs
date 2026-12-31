@@ -36,6 +36,10 @@ impl CostField {
         Self { value: None, unit: unit.to_owned(), availability: CostAvailability::NotApplicable,
             source: None, source_reference: Some(reason.to_owned()), override_level: None }
     }
+    pub fn unavailable(unit: &str, reason: &str) -> Self {
+        Self { value: None, unit: unit.to_owned(), availability: CostAvailability::Unavailable,
+            source: None, source_reference: Some(reason.to_owned()), override_level: None }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -96,11 +100,18 @@ impl ProviderCostSchedule {
         if self.provider_id.trim().is_empty() || self.instrument_id.trim().is_empty() {
             return Err("cost schedule requires provider and instrument identity".into());
         }
-        for (name, field) in [
-            ("commission", &self.commission), ("spread", &self.spread), ("slippage", &self.slippage),
-            ("leverage", &self.leverage), ("initial_margin", &self.initial_margin),
-            ("maintenance_margin", &self.maintenance_margin), ("funding", &self.funding),
+        for (name, field, expected_unit) in [
+            ("commission", &self.commission, "basis_points_of_notional"),
+            ("spread", &self.spread, "basis_points_of_mid_price"),
+            ("slippage", &self.slippage, "basis_points_of_fill_notional"),
+            ("leverage", &self.leverage, "leverage_multiple"),
+            ("initial_margin", &self.initial_margin, "fraction_of_position_notional"),
+            ("maintenance_margin", &self.maintenance_margin, "fraction_of_position_notional"),
+            ("funding", &self.funding, "basis_points_per_funding_interval"),
         ] {
+            if field.unit != expected_unit {
+                return Err(format!("{name} has an invalid normalized unit"));
+            }
             match field.availability {
                 CostAvailability::Available => {
                     let value = field.value.ok_or_else(|| format!("{name} value is missing"))?;
@@ -115,7 +126,10 @@ impl ProviderCostSchedule {
                     }
                 }
                 CostAvailability::Unavailable | CostAvailability::NotApplicable => {
-                    if field.value.is_some() { return Err(format!("{name} unavailable field must not contain a value")); }
+                    if field.value.is_some() || field.source.is_some()
+                        || field.source_reference.as_deref().is_none_or(str::is_empty) {
+                        return Err(format!("{name} unavailable field has inconsistent provenance"));
+                    }
                 }
             }
         }
@@ -128,6 +142,11 @@ impl ProviderCostSchedule {
             return Err("leverage and margin schedule are internally inconsistent".into());
         }
         Ok(())
+    }
+
+    /// Mark financing unavailable when a provider has no verifiable funding/swap model.
+    pub fn mark_funding_unavailable(&mut self, reason: &str) {
+        self.funding = CostField::unavailable("basis_points_per_funding_interval", reason);
     }
 
     /// Cap execution leverage by the initial-margin requirement.
@@ -257,6 +276,15 @@ mod tests {
             let run = ProviderCostOverrides { commission_bps: Some(value), ..Default::default() };
             assert!(resolve_schedule(defaults.clone(), None, Some(&run)).is_err());
         }
+    }
+
+    #[test]
+    fn units_are_validated_and_funding_can_be_signed() {
+        let mut schedule = ProviderCostSchedule::conservative_assumed("binance_usdm", "BTCUSDT", None, true);
+        schedule.funding.value = Some(-2.5);
+        schedule.validate().unwrap();
+        schedule.spread.unit = "percent".into();
+        assert!(schedule.validate().is_err());
     }
 
     #[test]
