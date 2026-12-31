@@ -445,6 +445,24 @@ pub fn descriptor(id: &str) -> Option<&'static ProviderDescriptor> {
     PROVIDERS.iter().find(|provider| provider.id.eq_ignore_ascii_case(id.trim()))
 }
 
+/// Resolve the provider-owned historical cost baseline through one registry.
+/// The actual values and applicability rules remain inside each provider module.
+pub fn default_cost_schedule(
+    provider_id: &str,
+    instrument_id: &str,
+    account_id: Option<&str>,
+) -> Option<cost_schedule::ProviderCostSchedule> {
+    match provider_id.trim().to_ascii_lowercase().as_str() {
+        "alpaca" => Some(alpaca::cost_schedule::default_schedule(instrument_id, account_id)),
+        "exness" => Some(exness::cost_schedule::default_schedule(instrument_id, account_id)),
+        "binance_usdm" => Some(binance_usdm::cost_schedule::default_schedule(instrument_id, account_id)),
+        "binance_spot" => Some(binance_spot::cost_schedule::default_schedule(instrument_id, account_id)),
+        "binance_coinm" => Some(binance_coinm::cost_schedule::default_schedule(instrument_id, account_id)),
+        _ => None,
+    }
+}
+
+
 /// Credentials or an OAuth client configuration must exist before a concrete
 /// adapter is inserted into the runtime registry. Metadata alone never registers it.
 pub fn is_configured(id: &str, environment: &BrokerEnvironment) -> bool {
