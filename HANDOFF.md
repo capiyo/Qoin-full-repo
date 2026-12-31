@@ -2154,3 +2154,35 @@ Implement a restart-discoverable consumer for `adaptive_live_position_outcomes` 
 - `bfd0811b51388dc1cfaaff7e8cdbf3ffd8926f91` makes Live revalidate every reduce-only instruction against a fresh account Mechanics decision scoped to the exact owner, broker, account and instrument. Explicit CLOSE/EXIT does not require a still-valid entry edge; a reverse-signal reduction requires an eligible BUY/SELL edge.
 - `f28f1e5a551c90296dde7d7e8384d4c88cf3c623` adds regression coverage for the separate exit conformance contract. `e372049f048b61110719627e6d8d86126fd44b74` accepts lowercase CLOSE/EXIT actions in the Scanner decision query.
 - This corrects the previously unreachable CLOSE branch and the entry-only gating that could suppress exits. It does not prove the complete runtime loop: Rust formatting/compilation/tests, MongoDB integration, multi-replica lease behavior, provider close/reconciliation behavior and end-to-end engine → Scanner → Live → broker → finalized outcome learning still need validation. No deployment or real broker order was performed.
+
+
+## Step 3 provider-neutral trading cost schedules — continuation — 2026-12-31 — IMPLEMENTED / CI PENDING
+
+This section supersedes the earlier Step 3 note above for the items explicitly completed here.
+
+- Durable account override integration:
+  - Added `cost_schedule_api::load_account_cost_overrides`. It loads only the selected owner + provider + linked account from the existing MongoDB `broker_accounts` document, rejects unlinked/inactive accounts, and fails closed on MongoDB or BSON errors.
+  - Wired all five historical replay handlers (Alpaca, Exness, Binance USD-M, Binance Spot and Binance COIN-M) to resolve provider defaults → persisted account overrides → per-run overrides. Caller-supplied `account_cost_overrides` is no longer trusted as account authority.
+  - Existing GET/PUT routes persist overrides in the linked account's MongoDB record. The Drogon `/api/v1/brokers/{broker}/accounts/{account}/cost-overrides` proxy forwards to the owner-authenticated Axum route.
+  - UI account override editors on web and React Native load/save the same durable API settings. A saved run remains immutable; account changes apply to future runs.
+- Funding:
+  - Provider historical funding rates attached to Binance `mark_price` events are now treated as funding observations by the shared Decimal execution path, not ignored because the event's primary type is `mark_price`.
+  - USD-M and COIN-M schedule provenance now summarizes every observed funding rate (using the official provider history endpoint reference), while execution still applies each original timestamped rate and mark independently.
+  - When no provider funding observations exist, the shared Decimal path can apply the explicitly Assumed schedule rate at the instrument's configured funding interval, only when an eligible pre-settlement mark and open position exist. The run records inferred assumed settlement counts and the no-settlement reason.
+  - Spot/cash models remain NotApplicable; Exness rollover financing remains explicitly Unavailable until an instrument/account/date-specific provider schedule can be verified. No Exness financing value is fabricated.
+- Frontend:
+  - Web Archive and React Native Archive expose the persisted run cost schedule, value/unit, Published or Assumed provenance, source reference, override level, and Unavailable/Not applicable state.
+  - Both clients expose the linked account's durable override editor and identify that updates affect future runs only. UI prevents stale values for fields that the selected instrument marks unavailable from being resubmitted.
+- Regression coverage:
+  - Added a Decimal replay regression test proving a Binance-style funding rate attached to a `mark_price` event is charged to the open position and retained in replay metrics.
+  - Existing cost schedule unit tests cover the five provider defaults, provenance, normalized units, run/account/default precedence, invalid values, signed funding, account isolation, and BSON-compatible serialized schedule data.
+- Commits in this continuation include:
+  - `a77fac231d1875d14e5f84c5937660979cfb24e0` — durable owner-scoped account override loader.
+  - `95d3441d9b5562ce39fcf947108134efc7942481`, `554266a5b98749e912e5a13a29e614a4d9dc33f8`, `66fc30490400e5dbecf6c6e4317c9966edf0bb4e`, `265654680faeaa34b21b7c1f823c746ae35456bc`, `9b11406b8151693ea3185a1748bd3296f0c64553` — account override loading in all five provider handlers.
+  - `65fc101d325639defcce8feab84a2493cfc08152`, `bdd8094d5acdab44e790761c77d164114833e7b1`, `7c63ee0694c989ee36acabdedd088c0d1e7526e4` — funding event classification and provider schedule provenance.
+  - `03841c378be16f6ac22989a304bd81263646486c` — mark-price funding replay regression test.
+  - `85331ef465931c39bc08da29bff9712420423bbd`, `5ede707a86e8f79df8c82b75481e7d87076ac84d` — web/mobile override editor safety and negative funding input.
+- Verification status at this handoff update:
+  - No local Rust formatter, Cargo compilation/tests, MongoDB integration tests, web typecheck, React Native typecheck, or Android build was executed in this environment.
+  - GitHub Actions push workflows for the exact source head `5ede707a86e8f79df8c82b75481e7d87076ac84d` were observed queued: Rust workspace, engine checks, React Native, broker integration verification, and retired-terminal reference verification. They have not yet reported results.
+  - Therefore the code path and UI wiring are implemented at source level, but Step 3 is **not marked fully verified or complete** until those exact-head workflows finish successfully and Mongo-backed account override persistence is exercised by the integration workflow.
