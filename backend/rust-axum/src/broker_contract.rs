@@ -690,12 +690,11 @@ pub struct BrokerOrderReceipt {
 }
 
 impl BrokerOrderReceipt {
-    /// Normalize only explicit provider states. Missing or unfamiliar states
-    /// remain Unknown and can never authorize settlement.
+    /// Normalize only the adapter's canonical status field. raw_status is
+    /// diagnostic evidence only and can never promote an unknown status to a
+    /// terminal state. Missing or unfamiliar canonical states remain Unknown.
     pub fn normalized_state(&self) -> BrokerOrderState {
-        let primary = normalized_order_state(&self.status);
-        if primary != BrokerOrderState::Unknown { return primary; }
-        self.raw_status.as_deref().map(normalized_order_state).unwrap_or(BrokerOrderState::Unknown)
+        normalized_order_state(&self.status)
     }
 
     /// True only when the provider's normalized receipt explicitly says that
@@ -2556,9 +2555,10 @@ mod normalized_order_state_tests {
     }
 
     #[test]
-    fn raw_status_is_only_a_fallback_for_unrecognized_primary_status() {
+    fn raw_status_never_promotes_an_unknown_canonical_status_to_terminal() {
         assert_eq!(receipt("pending", Some("filled")).normalized_state(), BrokerOrderState::Pending);
-        assert_eq!(receipt("provider_unknown", Some("cancelled")).normalized_state(), BrokerOrderState::Cancelled);
+        assert_eq!(receipt("provider_unknown", Some("cancelled")).normalized_state(), BrokerOrderState::Unknown);
+        assert!(!receipt("provider_unknown", Some("cancelled")).is_terminal());
     }
 }
 
