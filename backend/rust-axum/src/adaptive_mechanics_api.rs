@@ -199,7 +199,9 @@ async fn live_executed_edge_ids(
     broker_id: &str,
     account_id: &str,
     instrument_id: &str,
+    venue_id: &str,
     edge_ids: &[String],
+    candidate_decision_times: &std::collections::BTreeMap<String, i64>,
 ) -> Result<std::collections::BTreeSet<String>, StatusCode> {
     if edge_ids.is_empty() {
         return Ok(std::collections::BTreeSet::new());
@@ -212,23 +214,49 @@ async fn live_executed_edge_ids(
         "instrument_id": instrument_id,
         "opening_edge_id": { "$in": edge_ids },
     }, None).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let decisions = state.database.collection::<Document>("account_live_mechanics_decisions");
     let mut executed = std::collections::BTreeSet::new();
-    while let Some(document) = cursor.try_next().await
+    while let Some(association) = cursor.try_next().await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)? {
-        let edge_id = document.get_str("opening_edge_id")
+        let edge_id = association.get_str("opening_edge_id")
             .map_err(|_| StatusCode::CONFLICT)?;
-        let decision_id = document.get_str("account_mechanics_decision_id")
+        let decision_id = association.get_str("account_mechanics_decision_id")
             .map_err(|_| StatusCode::CONFLICT)?;
-        let provider_position_id = document.get_str("provider_position_id")
+        let provider_position_id = association.get_str("provider_position_id")
             .map_err(|_| StatusCode::CONFLICT)?;
-        if !edge_id.trim().is_empty() && !decision_id.trim().is_empty()
-            && !provider_position_id.trim().is_empty() {
-            executed.insert(edge_id.to_owned());
+        let schema_fingerprint = association.get_str("schema_fingerprint")
+            .map_err(|_| StatusCode::CONFLICT)?;
+        let edge_generation = association.get_i64("edge_generation")
+            .map_err(|_| StatusCode::CONFLICT)?;
+        if edge_id.trim().is_empty() || decision_id.trim().is_empty()
+            || provider_position_id.trim().is_empty() || schema_fingerprint.trim().is_empty()
+            || edge_generation <= 0 {
+            return Err(StatusCode::CONFLICT);
         }
+        let decision = decisions.find_one(doc! {
+            "_id": decision_id,
+            "owner_uid": owner_uid,
+            "broker_id": broker_id,
+            "account_id": account_id,
+            "instrument_id": instrument_id,
+            "venue_id": venue_id,
+            "schema_fingerprint": schema_fingerprint,
+        }, None).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+            .ok_or(StatusCode::CONFLICT)?;
+        let decision_time_ms = decision.get_i64("event_time_ms")
+            .map_err(|_| StatusCode::CONFLICT)?;
+        let edge = decision.get_document("edge_lifecycle")
+            .map_err(|_| StatusCode::CONFLICT)?;
+        if edge.get_str("edge_id").ok() != Some(edge_id)
+            || edge.get_i64("generation").ok() != Some(edge_generation)
+            || edge.get_str("schema_fingerprint").ok() != Some(schema_fingerprint)
+            || candidate_decision_times.get(edge_id) != Some(&decision_time_ms) {
+            return Err(StatusCode::CONFLICT);
+        }
+        executed.insert(edge_id.to_owned());
     }
     Ok(executed)
 }
-
 // Evaluate using relationships from earlier windows, then learn from the
 /// current completed window and persist only compact sufficient statistics.
 /// The order is intentional: today's window cannot train its own decision.
@@ -551,13 +579,15 @@ pub(super) async fn observe(
     // their exact captured directional sample until the reconciled execution
     // outbox supplies the account-currency result. An association read failure
     // fails closed: no pending label is matured on this request.
-    let candidate_edge_ids = relationships.pending_directional_outcomes.iter()
-        .filter_map(|sample| sample.edge_id.clone())
-        .collect::<std::collections::BTreeSet<_>>()
-        .into_iter().collect::<Vec<_>>();
+    let candidate_decision_times = relationships.pending_directional_outcomes.iter()
+        .filter_map(|sample| sample.edge_id.as_ref()
+            .map(|edge_id| (edge_id.clone(), sample.decision_ts_ms)))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let candidate_edge_ids = candidate_decision_times.keys().cloned().collect::<Vec<_>>();
     let executed_edge_ids = live_executed_edge_ids(
         &state, &owner_uid, &request.broker_id, &request.account_id,
-        &schema.instrument_id, &candidate_edge_ids,
+        &schema.instrument_id, &schema.venue_id, &candidate_edge_ids,
+        &candidate_decision_times,
     ).await?;
     let mut held_for_execution = Vec::new();
     if !executed_edge_ids.is_empty() {
