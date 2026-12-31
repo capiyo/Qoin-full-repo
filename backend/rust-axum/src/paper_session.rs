@@ -382,7 +382,7 @@ impl PaperAccount {
 
     /// Retry durable execution outcomes until the exact learner sample is
     /// matured. A transient learner/schema failure never discards the label.
-    /// Missing samples are treated as already consumed (idempotent replay).
+    /// Missing samples are cleared only when the learner's persisted maturity marker proves exact prior application.
     fn retry_pending_paper_outcomes(&mut self) {
         if self.pending_adaptive_execution_outcomes.is_empty() { return; }
         let Some(schema) = self.adaptive_schema.clone() else { return; };
@@ -1617,6 +1617,11 @@ mod tests {
             assert_eq!(learner.directional_weight_observations, vec![1]);
         }
         // A duplicate learner delivery cannot advance the matured count.
+        assert_eq!(account.adaptive_learner.as_ref().unwrap().directional_outcomes_matured, 1);
+        // Simulate a stale paper checkpoint replaying after the learner commit.
+        account.enqueue_completed_paper_outcome(&position, 2_100);
+        account.retry_pending_paper_outcomes();
+        assert!(account.pending_adaptive_execution_outcomes.is_empty());
         assert_eq!(account.adaptive_learner.as_ref().unwrap().directional_outcomes_matured, 1);
     }
 
