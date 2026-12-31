@@ -999,10 +999,24 @@ impl HierarchicalVectorLearner {
                 }
             }
         }
+        let retained_mainstream_keys = migrated.mainstream_keys.iter().cloned().collect::<BTreeSet<_>>();
+        let same_schema = old.schema_fingerprint == schema.fingerprint;
         migrated.pending_outcomes = old.pending_outcomes.into_iter().filter_map(|mut sample| {
             sample.feeder_values.retain(|key, _| compatible_feeder_keys.contains(key));
-            sample.mainstream_values.retain(|key, _| migrated.mainstream_keys.contains(key));
-            if sample.feeder_values.is_empty() && sample.mainstream_values.is_empty() && sample.market_value.is_none() { None } else { Some(sample) }
+            sample.mainstream_values.retain(|key, _| retained_mainstream_keys.contains(key));
+            sample.source_layer_values.retain(|key, _| {
+                if let Some(feeder_key) = key.strip_prefix("feeder:") {
+                    compatible_feeder_keys.contains(feeder_key)
+                } else if let Some(mainstream_key) = key.strip_prefix("mainstream:") {
+                    retained_mainstream_keys.contains(mainstream_key)
+                } else if key == "market:aggregate" {
+                    same_schema
+                } else { false }
+            });
+            if !same_schema { sample.market_value = None; }
+            if sample.feeder_values.is_empty() && sample.mainstream_values.is_empty() && sample.market_value.is_none() {
+                None
+            } else { Some(sample) }
         }).take(512).collect();
         migrated.observations = old.observations;
         migrated.last_event_time_ms = old.last_event_time_ms;
@@ -1010,6 +1024,7 @@ impl HierarchicalVectorLearner {
         migrated.previous_layer_values = old.previous_layer_values.into_iter()
             .filter(|(key, value)| retained_layer_keys.contains(key) && value.is_finite() && (-1.0..=1.0).contains(value))
             .filter(|(key, _)| !key.starts_with("feeder:") || compatible_feeder_keys.contains(&key[7..]))
+            .filter(|(key, _)| key != "market:aggregate" || same_schema)
             .collect();
         // Re-normalize retained priors and learned weights within each new mainstream.
         for mainstream in &schema.mainstreams {
@@ -1377,7 +1392,9 @@ impl HierarchicalVectorLearner {
                     || !value.is_finite() || !(0.0..=1.0).contains(value))
                 || sample.mainstream_values.iter().any(|(key,value)| !expected.mainstream_keys.contains(key)
                     || !value.is_finite() || !(-1.0..=1.0).contains(value))
-                || sample.market_value.is_some_and(|value| !value.is_finite() || !(-1.0..=1.0).contains(&value)))
+                || sample.market_value.is_some_and(|value| !value.is_finite() || !(-1.0..=1.0).contains(&value))
+                || sample.source_layer_values.iter().any(|(key,value)| !expected.layer_keys.contains(key)
+                    || !value.is_finite() || !(-1.0..=1.0).contains(value)))
             || state.feeder_influence.values().any(|v|!v.is_finite()||*v<0.0||*v>1.0)
             || schema.mainstreams.iter().any(|mainstream| {
                 let total = mainstream.feeders.iter()
