@@ -123,6 +123,10 @@ export default function ReplayCostPanel({ authenticated }: Props) {
       maintenance_margin_ratio: parse("maintenance_margin_ratio"),
       funding_bps_per_interval: parse("funding_bps_per_interval"),
     };
+    // Do not resubmit a stale value for a field that this instrument marks unavailable.
+    for (const [key, , costKey] of overrideFields) {
+      if ((schedule[costKey] as QoinCostField).availability !== "available") overrides[key] = null;
+    }
     if (Object.values(overrides).some((value) => value != null && !Number.isFinite(value))) {
       setAccountOverrideStatus("Every populated override must be a finite number.");
       return;
