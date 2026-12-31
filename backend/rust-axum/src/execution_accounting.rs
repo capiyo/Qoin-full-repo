@@ -82,6 +82,9 @@ pub struct FillJournal {
     pub fee_conversion_rate: Option<Decimal>,
     #[serde(default)]
     pub fee_conversion_observed_at_ms: Option<i64>,
+    /// Actual authenticated source for a foreign-currency fee conversion.
+    #[serde(default)]
+    pub fee_conversion_source_id: Option<String>,
     pub net_realized_pnl_account: Decimal,
     pub resulting_position_quantity: Decimal,
     pub account_currency: String,
@@ -208,6 +211,7 @@ impl PositionBook {
             fee_evidence_observed_at_ms: fill.fee.as_ref().map(|_| fill.observed_at_ms),
             fee_conversion_rate: fill.fee.as_ref().map(|fee| fee.to_account_rate),
             fee_conversion_observed_at_ms: fill.fee.as_ref().map(|fee| fee.conversion_observed_at_ms),
+            fee_conversion_source_id: None,
             net_realized_pnl_account: net_realized,
             resulting_position_quantity: resulting_quantity,
             account_currency: self.account_currency.clone(),
@@ -346,7 +350,7 @@ pub fn settle_position_close(
     position: &crate::broker_contract::BrokerPositionSnapshot,
     account_currency: &str,
     reports: &[crate::broker_contract::BrokerExecutionReport],
-    fee_conversion_rates: &std::collections::HashMap<String, Decimal>,
+    fee_conversion_rates: &std::collections::HashMap<String, (Decimal, String, i64)>,
     fee_conversion_observed_at_ms: i64,
     price_currency: &str,
     price_currency_to_account_rate: Decimal,
@@ -418,8 +422,7 @@ pub fn settle_position_close(
                 let conversion = if normalized == account_currency.trim().to_ascii_uppercase() {
                     Some((Decimal::ONE, report.event_time_ms))
                 } else {
-                    fee_conversion_rates.get(&normalized).copied()
-                        .map(|rate| (rate, fee_conversion_observed_at_ms))
+                    fee_conversion_rates.get(&normalized).map(|(rate, _, observed_at_ms)| (*rate, *observed_at_ms))
                 };
                 match conversion {
                     Some((rate, observed_at_ms)) if rate > Decimal::ZERO && observed_at_ms > 0
@@ -457,6 +460,13 @@ pub fn settle_position_close(
             journal.fee_evidence_observed_at_ms = Some(report.event_time_ms);
             journal.fee_conversion_rate = None;
             journal.fee_conversion_observed_at_ms = None;
+        } else if let Some(currency) = report.fee_currency.as_deref() {
+            let normalized = currency.trim().to_ascii_uppercase();
+            if normalized != account_currency.trim().to_ascii_uppercase() {
+                journal.fee_conversion_source_id = fee_conversion_rates.get(&normalized).map(|(_, source, _)| source.clone());
+            } else {
+                journal.fee_conversion_source_id = Some("same_currency_identity".into());
+            }
         }
         fees_paid = fees_paid.checked_add(journal.fee_account).ok_or(AccountingError::Arithmetic)?;
         fills.push(journal);
@@ -959,26 +969,31 @@ pub async fn persist_position_close_settlement(
                 &fill_collection, &fee_evidence_collection, identity,
                 settlement, &fill.execution_id, amount, currency, observed_at_ms,
             ).await?;
-            if currency.eq_ignore_ascii_case(&settlement.account_currency) {
-                // Identity conversion is valid only when the provider fee is
-                // already denominated in this exact account's currency. A
-                // foreign-currency fee must wait for a separately sourced FX
-                // quote; never label it as an identity conversion.
-                if let (Some(rate), Some(conversion_time)) =
-                    (fill.fee_conversion_rate, fill.fee_conversion_observed_at_ms) {
-                    if rate != Decimal::ONE {
+            if let (Some(rate), Some(conversion_time), Some(source_id)) = (
+                fill.fee_conversion_rate, fill.fee_conversion_observed_at_ms,
+                fill.fee_conversion_source_id.as_deref(),
+            ) {
+                let same_currency = currency.eq_ignore_ascii_case(&settlement.account_currency);
+                if same_currency {
+                    if rate != Decimal::ONE || source_id != "same_currency_identity" {
                         return Err(AccountingError::InvalidFee);
                     }
-                    persist_execution_fee_conversion_evidence(&fee_evidence_collection, &fee_conversion_evidence_collection, &ExecutionFeeConversionEvidence {
+                } else if source_id.trim().is_empty() || source_id == "same_currency_identity" {
+                    return Err(AccountingError::InvalidFee);
+                }
+                persist_execution_fee_conversion_evidence_at(
+                    &fee_evidence_collection, &fee_conversion_evidence_collection,
+                    &ExecutionFeeConversionEvidence {
                         owner_uid: identity.owner_uid.clone(), broker_id: settlement.broker_id.clone(),
                         account_id: identity.account_id.clone(), instrument_id: settlement.instrument_id.clone(),
                         provider_position_id: settlement.position_id.clone(), execution_id: fill.execution_id.clone(),
                         fee_currency: currency.to_ascii_uppercase(),
                         account_currency: settlement.account_currency.to_ascii_uppercase(),
-                        source_id: "same_currency_identity".into(),
+                        source_id: source_id.to_owned(),
                         rate, observed_at_ms: conversion_time,
-                    }).await?;
-                }
+                    },
+                    chrono::Utc::now().timestamp_millis(),
+                ).await?;
             }
         }
     }
@@ -1165,7 +1180,7 @@ mod tests {
                 gross_realized_pnl_account:d("2"), fee_account:d("0.1"),
                 fee_amount:Some(d("0.1")), fee_currency:Some("USD".into()),
                 fee_evidence_observed_at_ms:Some(1_700_000_000_000),
-                fee_conversion_rate:Some(Decimal::ONE), fee_conversion_observed_at_ms:Some(1_700_000_000_000),
+                fee_conversion_rate:Some(Decimal::ONE), fee_conversion_observed_at_ms:Some(1_700_000_000_000), fee_conversion_source_id:Some("same_currency_identity".into()),
                 net_realized_pnl_account:d("1.9"), resulting_position_quantity:Decimal::ZERO,
                 account_currency:"USD".into(), observed_at_ms:1_700_000_000_000,
             }]
@@ -1470,7 +1485,7 @@ mod tests {
         assert_eq!(unresolved.fills[0].fee_currency.as_deref(), Some("EUR"));
         assert_eq!(unresolved.fills[0].fee_conversion_rate, None);
         assert_eq!(unresolved.fees_paid, Decimal::ZERO);
-        let rates = std::collections::HashMap::from([("EUR".to_owned(), d("1.1"))]);
+        let rates = std::collections::HashMap::from([("EUR".to_owned(), (d("1.1"), "fixture:authenticated-fx".to_owned(), 1_150))]);
         let settlement = settle_position_close(
             &close_position(crate::broker_contract::OrderSide::Sell), "USD", &reports, &rates, 1_150, "USD", Decimal::ONE, Decimal::ONE, 1_200,
         ).unwrap();
@@ -1517,7 +1532,7 @@ mod tests {
     #[test]
     fn close_settlement_converts_quote_currency_to_account_currency() {
         let reports = vec![close_report("deal-fx", "1", "12", Some(d("0.1")), Some("USD"), "1")];
-        let fee_rates = std::collections::HashMap::from([("USD".to_owned(), d("0.9"))]);
+        let fee_rates = std::collections::HashMap::from([("USD".to_owned(), (d("0.9"), "fixture:authenticated-fx".to_owned(), 1_150))]);
         let settlement = settle_position_close(
             &close_position(crate::broker_contract::OrderSide::Buy), "EUR", &reports,
             &fee_rates, 1_150, "USD", d("0.9"), Decimal::ONE, 1_200,
