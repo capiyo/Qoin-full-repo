@@ -4,6 +4,8 @@ import {
   getQoinBacktestRuns,
   getQoinAccountCostOverrides,
   putQoinAccountCostOverrides,
+  getQoinCostScheduleRows,
+  type QoinCostScheduleRow,
   type QoinBacktestRunSummary,
   type QoinCostField,
   type QoinProviderCostSchedule,
@@ -21,17 +23,16 @@ const overrideFields: Array<[keyof QoinProviderCostOverrides, string, keyof Qoin
   ["maintenance_margin_ratio", "Maintenance margin (ratio)", "maintenance_margin"],
   ["funding_bps_per_interval", "Funding (bps / interval)", "funding"],
 ];
-const fields: Array<[keyof Omit<QoinProviderCostSchedule, "provider_id" | "instrument_id" | "account_id">, string]> = [
-  ["commission", "Commission"], ["spread", "Spread"], ["slippage", "Slippage"],
-  ["leverage", "Leverage"], ["initial_margin", "Initial margin"],
-  ["maintenance_margin", "Maintenance margin"], ["funding", "Funding"],
-];
-
-function displayValue(field: QoinCostField): string {
-  if (field.availability !== "available" || field.value == null) {
-    return field.availability === "not_applicable" ? "Not applicable" : "Unavailable";
-  }
-  return `${field.value} ${field.unit.replaceAll("_", " ")}`;
+export function ReplayCostFieldCard({ row }: { row: QoinCostScheduleRow }) {
+  return <article className="qoin-replay-cost-item" style={{ padding: 12, border: "1px solid #303843", borderRadius: 10, background: "#0B0E11" }}>
+    <div className="qoin-replay-cost-title" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+      <strong>{row.label}</strong>
+      {row.sourceLabel ? <span className={row.source === "published" ? "qoin-cost-source published" : "qoin-cost-source assumed"} style={{ color: row.source === "published" ? "#9BE2B0" : "#FFD36A", background: row.source === "published" ? "#183326" : "#3A2D13", borderRadius: 8, padding: "3px 7px", fontSize: 10, fontWeight: 800 }}>{row.sourceLabel}</span> : null}
+    </div>
+    <strong className="qoin-replay-cost-value" style={{ display: "block", marginTop: 8, color: "#FFFFFF", fontSize: 14 }}>{row.valueLabel}</strong>
+    <small style={{ display: "block", marginTop: 5, color: "#AAB3BF" }}>Override: {row.overrideLabel}</small>
+    <p style={{ color: "#8D98A6", fontSize: 11, lineHeight: 1.5, overflowWrap: "anywhere" }}>{row.sourceReference}</p>
+  </article>;
 }
 
 export default function ReplayCostPanel({ authenticated }: Props) {
@@ -163,17 +164,7 @@ export default function ReplayCostPanel({ authenticated }: Props) {
     {schedule ? <>
       <div className="qoin-replay-cost-meta" style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", marginTop: 12, color: "#F0B90B" }}><strong>{schedule.provider_id}</strong><span>{title}</span><small>Run {summary?.run_id}</small></div>
       <div className="qoin-replay-cost-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 10, marginTop: 12 }}>
-        {fields.map(([key, label]) => {
-          const field = schedule[key] as QoinCostField;
-          return <article className="qoin-replay-cost-item" key={key} style={{ padding: 12, border: "1px solid #303843", borderRadius: 10, background: "#0B0E11" }}>
-            <div className="qoin-replay-cost-title" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}><strong>{label}</strong>
-              {field.source ? <span className={field.source === "published" ? "qoin-cost-source published" : "qoin-cost-source assumed"} style={{ color: field.source === "published" ? "#9BE2B0" : "#FFD36A", background: field.source === "published" ? "#183326" : "#3A2D13", borderRadius: 8, padding: "3px 7px", fontSize: 10, fontWeight: 800 }}>{field.source}</span> : null}
-            </div>
-            <strong className="qoin-replay-cost-value" style={{ display: "block", marginTop: 8, color: "#FFFFFF", fontSize: 14 }}>{displayValue(field)}</strong>
-            <small style={{ display: "block", marginTop: 5, color: "#AAB3BF" }}>Override: {field.override_level?.replaceAll("_", " ") || "—"}</small>
-            <p style={{ color: "#8D98A6", fontSize: 11, lineHeight: 1.5, overflowWrap: "anywhere" }}>{field.source_reference || "No source reference was recorded."}</p>
-          </article>;
-        })}
+        {getQoinCostScheduleRows(schedule).map((row) => <ReplayCostFieldCard key={row.key} row={row} />)}}
       </div>
       {schedule.account_id ? <div style={{ marginTop: 18, paddingTop: 14, borderTop: "1px solid #303843" }}>
         <strong style={{ color: "#F4F6F8" }}>Account-level overrides</strong>
