@@ -1046,6 +1046,40 @@ mod provider_execution_tests {
     }
 
     #[test]
+    fn decimal_replay_applies_funding_rate_carried_on_mark_price_event() {
+        let spec = linear_perpetual_spec();
+        let mut model = assumptions(Decimal::ZERO);
+        model.contract_model = ExecutionContractModel::Linear;
+        model.account_currency = "USDT".into();
+        let event = |event_id: &str, event_type: &str, ts_ms: i64, price: f64, funding_rate: Option<f64>| ReplayEvent {
+            event_id: event_id.into(), venue: "binance_usdm".into(), symbol: "BTCUSDT".into(),
+            event_type: event_type.into(), ts_ms, price: Some(price), size: Some(10.0),
+            side: None, bid: None, ask: None, bid_size: None, ask_size: None,
+            funding_rate, open_interest: None, liquidation_side: None,
+        };
+        let events = vec![
+            event("decision-1", "trade", 1_000, 100.0, None),
+            event("fill-window", "trade", 2_000, 100.0, None),
+            // Binance carries the funding rate on this mark_price event.
+            event("funding-mark", "mark_price", 28_800_000, 100.0, Some(0.01)),
+        ];
+        let decisions = [crate::state_paced_backtest::StatePacedBacktestDecision {
+            decision_at_ms: 1_000,
+            decision_event_id: "decision-1".into(),
+            action: "buy".into(),
+            decision_size: Some(1.0),
+            ..Default::default()
+        }];
+        let result = replay_with_decimal_provider_execution_with_funding_assumption(
+            events, &decisions, "cost-schedule-test", &spec, model,
+            Decimal::from(1_000), true, |_| true, Some(10.0),
+        ).unwrap();
+        assert_eq!(result.funding_settlements, 1);
+        assert_eq!(result.net_funding_cashflow, -1.0);
+        assert!(result.assumptions.iter().all(|note| !note.contains("provider funding events were absent")));
+    }
+
+    #[test]
     fn perpetual_funding_is_charged_to_open_long_positions_at_provider_mark() {
         let spec = linear_perpetual_spec();
         let mut model = assumptions(Decimal::ZERO);
