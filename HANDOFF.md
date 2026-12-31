@@ -2114,3 +2114,12 @@ Implement a restart-discoverable consumer for `adaptive_live_position_outcomes` 
 - `5e8a76b97a2139c1d910e25b82caa3cf05a058dd` aligns the regression fixture with the retained-missing-sample contract.
 - These changes close a failure mode where a transient learner error at final paper close could discard the only realized execution label. They do not certify the full Step 2 acceptance.
 - No Rust build, formatter, tests, MongoDB integration test, frontend checks, Android build or CI result has been observed for these exact commits. All changes remain **UNTESTED**. No deployment or real broker order was performed.
+
+
+## Poke execution-outcome replay idempotency — 2026-12-31 — PARTIAL / UNTESTED
+
+- `36b4791007725d799d79030e3bf81d73262d02ff` adds persisted exact decision IDs to the existing adaptive learner checkpoint after a live-position outcome is applied. Replaying the same decision after a crash returns already-applied without updating directional coefficients or observation counters a second time.
+- `7808bd99f6f0da13f8abe6a5591dbb2952a62b93` makes Poke's durable pending-outcome retry path clear an outcome only when the learner's exact maturity marker proves it was already applied; genuinely missing decision samples remain pending for exact checkpoint recovery.
+- `579e3eefd5709355e7e84dca83323c802cdb3993` adds a checkpoint-restore regression test for replaying the same executed decision with a conflicting second result and asserting no second learner update.
+- The marker history is bounded at 4,096 identities and fails closed at capacity. This does not complete the broader Step 2 Poke/Mechanics/paper-execution acceptance.
+- No Rust build, formatter, tests, MongoDB integration test, frontend check, Android build or CI result has been observed for these exact commits. Changes remain **UNTESTED**. No deployment or real broker order was performed.
