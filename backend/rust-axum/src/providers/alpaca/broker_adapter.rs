@@ -266,11 +266,12 @@ impl AlpacaBrokerAdapter {
         let canonical_status = Self::canonical_order_status(native_status.as_deref());
         let filled_quantity = Self::decimal(value, &["filled_qty"]);
         let order_quantity = Self::decimal(value, &["qty"]);
-        match canonical_status {
-            "accepted" | "pending" if filled_quantity.is_some_and(|quantity| quantity > Decimal::ZERO) => {
-                return Err(ContractError::Broker("Alpaca order status contradicts a nonzero filled_qty".into()));
+        match native_status.as_deref() {
+            Some("new" | "accepted" | "accepted_for_bidding" | "pending_new")
+                if filled_quantity.is_some_and(|quantity| quantity > Decimal::ZERO) => {
+                return Err(ContractError::Broker("Alpaca unfilled native status contradicts a nonzero filled_qty".into()));
             }
-            "partially_filled" => {
+            Some("partially_filled") => {
                 let filled = filled_quantity.filter(|quantity| *quantity > Decimal::ZERO)
                     .ok_or_else(|| ContractError::Broker("Alpaca partially_filled status omitted positive filled_qty".into()))?;
                 let total = order_quantity.filter(|quantity| *quantity > Decimal::ZERO)
@@ -279,7 +280,7 @@ impl AlpacaBrokerAdapter {
                     return Err(ContractError::Broker("Alpaca partially_filled status contradicts filled_qty >= qty".into()));
                 }
             }
-            "filled" => {
+            Some("filled") => {
                 let filled = filled_quantity.filter(|quantity| *quantity > Decimal::ZERO)
                     .ok_or_else(|| ContractError::Broker("Alpaca filled status omitted positive filled_qty".into()))?;
                 let total = order_quantity.filter(|quantity| *quantity > Decimal::ZERO)
