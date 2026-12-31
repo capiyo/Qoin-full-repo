@@ -714,16 +714,30 @@ pub(super) async fn observe(
             if let Some(pending) = relationships.pending_directional_outcomes.last() {
                 if let Some(edge_id) = pending.edge_id.as_deref() {
                     let feeder_values = hierarchy_snapshot.feeders.iter()
-                        .filter_map(|feeder| feeder.normalized_value.map(|value| (feeder.key.clone(), value)))
+                        .filter(|feeder| feeder.status == crate::adaptive_vector_hierarchy::FeederStatus::Available
+                            && feeder.quality.is_finite() && feeder.quality > 0.0)
+                        .filter_map(|feeder| feeder.normalized_value
+                            .filter(|value| value.is_finite() && (0.0..=1.0).contains(value))
+                            .map(|value| (feeder.key.clone(), value)))
                         .collect::<std::collections::BTreeMap<_, _>>();
+                    // Use the post-relationship mainstream output that was fed
+                    // into this decision, not the pre-network base coordinate.
                     let mainstream_values = hierarchy_snapshot.mainstreams.iter()
-                        .filter_map(|mainstream| mainstream.base_directional_value
-                            .or(mainstream.directional_value)
+                        .filter_map(|mainstream| mainstream.directional_value
+                            .filter(|value| value.is_finite() && (-1.0..=1.0).contains(value))
                             .map(|value| (mainstream.key.clone(), value)))
                         .collect::<std::collections::BTreeMap<_, _>>();
-                    if !feeder_values.is_empty() || !mainstream_values.is_empty() {
-                        learner.queue_edge_outcome_with_mainstreams(
-                            edge_id, pending.decision_ts_ms, feeder_values, mainstream_values,
+                    let market_value = hierarchy_snapshot.market_directional_value
+                        .filter(|value| value.is_finite() && (-1.0..=1.0).contains(value));
+                    if !feeder_values.is_empty() || !mainstream_values.is_empty() || market_value.is_some() {
+                        learner.queue_edge_outcome_with_source_snapshot(
+                            edge_id,
+                            pending.decision_ts_ms,
+                            feeder_values,
+                            mainstream_values,
+                            market_value,
+                            hierarchy_snapshot.source_layer_values.clone(),
+                            hierarchy_snapshot.source_event_time_ms,
                         ).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
                     }
                 }
