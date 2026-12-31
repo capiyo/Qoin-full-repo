@@ -1424,14 +1424,23 @@ fn decision_from_boundary(
                         adaptive_hierarchy_learner.as_deref_mut(),
                         hierarchy_snapshot.as_ref(),
                     ) {
-                        let feeder_values = hierarchy.feeders.iter().filter(|feeder| feeder.quality >= 0.25).filter_map(|feeder|
-                            feeder.normalized_value.map(|value| (feeder.key.clone(), value))
-                        ).collect::<std::collections::BTreeMap<_, _>>();
-                        if feeder_values.is_empty() {
-                            return Err("eligible adaptive backtest edge has no available feeder coordinates".to_owned());
+                        let feeder_values = hierarchy.feeders.iter()
+                            .filter(|feeder| feeder.quality >= 0.25
+                                && feeder.status == crate::adaptive_vector_hierarchy::FeederStatus::Available)
+                            .filter_map(|feeder| feeder.normalized_value
+                                .map(|value| (feeder.key.clone(), value)))
+                            .collect::<std::collections::BTreeMap<_, _>>();
+                        let mainstream_values = hierarchy.mainstreams.iter()
+                            .filter_map(|mainstream| mainstream.base_directional_value
+                                .or(mainstream.directional_value)
+                                .map(|value| (mainstream.key.clone(), value)))
+                            .collect::<std::collections::BTreeMap<_, _>>();
+                        let market_value = hierarchy.market_directional_value;
+                        if feeder_values.is_empty() && mainstream_values.is_empty() && market_value.is_none() {
+                            return Err("eligible adaptive backtest edge has no available hierarchy coordinates".to_owned());
                         }
-                        hierarchy_learner.queue_edge_outcome(
-                            hierarchy_schema, &next_edge.edge_id, event.ts_ms, feeder_values,
+                        hierarchy_learner.queue_edge_outcome_with_market(
+                            &next_edge.edge_id, event.ts_ms, feeder_values, mainstream_values, market_value,
                         )?;
                     }
                 }
