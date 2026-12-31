@@ -2507,6 +2507,46 @@ pub(crate) async fn dispatch_state_paced_order(
     let now_ms = chrono::Utc::now().timestamp_millis();
     let max_age_ms = crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS
         .saturating_mul(2).max(60_000);
+    if submission.order.reduce_only {
+        // A reduce-only order may bypass entry-session and kill-switch gates,
+        // but it must still be causally tied to a fresh decision from this exact
+        // owner/account/instrument. CLOSE/EXIT does not require a still-valid
+        // entry edge; reverse-signal reductions require the original eligible edge.
+        let decisions = state.database.collection::<Document>("account_live_mechanics_decisions");
+        let record = match decisions.find_one(doc! {
+            "_id": &decision_id,
+            "owner_uid": &owner_uid,
+            "broker_id": submission.broker_id.trim().to_ascii_lowercase(),
+            "account_id": &account_id,
+            "instrument_id": &submission.order.instrument_id,
+            "decision_source": "completed_window",
+            "event_time_ms": { "$lte": now_ms, "$gte": now_ms.saturating_sub(max_age_ms) },
+        }, None).await {
+            Ok(Some(value)) => value,
+            Ok(None) => return (StatusCode::CONFLICT, Json(serde_json::json!({
+                "error":"reduce-only instruction is not backed by a fresh account Mechanics decision for this exact instrument",
+                "decision_id":decision_id,
+                "dispatch_started":false
+            }))).into_response(),
+            Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":format!("reduce-only Mechanics decision validation unavailable: {error}"),
+                "dispatch_started":false
+            }))).into_response(),
+        };
+        let action = record.get_document("decision").ok()
+            .and_then(|value| value.get_str("action").ok())
+            .unwrap_or_default().to_ascii_uppercase();
+        let is_engine_exit = matches!(action.as_str(), "CLOSE" | "EXIT");
+        let reverse_signal = matches!(action.as_str(), "BUY" | "SELL")
+            && record.get_bool("edge_execution_eligible").unwrap_or(false);
+        if !is_engine_exit && !reverse_signal {
+            return (StatusCode::CONFLICT, Json(serde_json::json!({
+                "error":"reduce-only instruction has no valid engine exit or eligible reverse-signal decision",
+                "decision_id":decision_id,
+                "dispatch_started":false
+            }))).into_response();
+        }
+    }
     let adaptive_edge_link = if submission.order.reduce_only {
         None
     } else {
