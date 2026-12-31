@@ -329,6 +329,10 @@ pub struct HierarchicalVectorLearner {
     pub layer_pairs: Vec<PairAccumulator>,
     pub observations: u64,
     pub last_event_time_ms: Option<i64>,
+    /// Immutable directional coordinates from the last completed observation.
+    /// Learned links may read only this prior-bar vector, never the current pass.
+    #[serde(default)]
+    pub previous_layer_values: BTreeMap<String, f64>,
 }
 impl HierarchicalVectorLearner {
     pub fn new(schema: &HierarchicalVectorSchema) -> Result<Self, String> {
@@ -381,7 +385,7 @@ impl HierarchicalVectorLearner {
             feeder_relationships, mainstream_relationships,
             mainstream_pairs: vec![PairAccumulator::default(); n*n], layer_keys,
             layer_pairs: vec![PairAccumulator::default(); layer_n*layer_n],
-            observations: 0, last_event_time_ms: None })
+            observations: 0, last_event_time_ms: None, previous_layer_values: BTreeMap::new() })
     }
 
     pub fn observe(&mut self, schema: &HierarchicalVectorSchema, event_time_ms: i64,
@@ -491,8 +495,9 @@ impl HierarchicalVectorLearner {
                 let directional = base.map(|item| item.1);
                 let interaction_delta = self.feeder_relationships.values()
                     .filter(|relationship| relationship.target_key == f.key && relationship.status == "active")
-                    .filter_map(|relationship| base_feeder_values.get(&relationship.source_key)
-                        .map(|source| source.1 * (0.5 + 0.5 * directional.unwrap_or(0.0).abs())
+                    .filter_map(|relationship| self.previous_layer_values.get(&format!("feeder:{}", relationship.source_key))
+                        .copied().zip(directional)
+                        .map(|(source, target_value)| source * (0.5 + 0.5 * target_value.abs())
                             * relationship.signed_influence * relationship.weight * relationship.confidence))
                     .sum::<f64>();
                 let interconnected_directional = directional.map(|raw| (raw + interaction_delta).clamp(-1.0, 1.0));
@@ -540,13 +545,11 @@ impl HierarchicalVectorLearner {
         }
         // Apply validated mainstream links from the immutable base vector. This
         // includes direct-only variables and avoids order-dependent propagation.
-        let base_mainstream = mainstreams.iter().map(|value|
-            (value.key.clone(), value.directional_value)).collect::<BTreeMap<_, _>>();
         for target in mainstreams.iter_mut() {
             let delta = self.mainstream_relationships.values()
                 .filter(|relationship| relationship.target_key == target.key && relationship.status == "active")
-                .filter_map(|relationship| base_mainstream.get(&relationship.source_key)
-                    .copied().flatten().zip(target.directional_value)
+                .filter_map(|relationship| self.previous_layer_values.get(&format!("mainstream:{}", relationship.source_key))
+                    .copied().zip(target.directional_value)
                     .map(|(source, target_value)| source * (0.5 + 0.5 * target_value.abs())
                         * relationship.signed_influence * relationship.weight * relationship.confidence))
                 .sum::<f64>();
@@ -595,6 +598,16 @@ impl HierarchicalVectorLearner {
                 }
             }
         }
+        // Advance the causal source vector only after every current-bar target has
+        // been calculated. This makes relationship application independent of
+        // iteration order and prevents same-bar or recursive propagation.
+        self.previous_layer_values = normalized.iter()
+            .filter_map(|feeder| feeder.interconnected_directional_value
+                .map(|value| (format!("feeder:{}", feeder.key), value)))
+            .chain(mainstreams.iter().filter_map(|mainstream| mainstream.directional_value
+                .map(|value| (format!("mainstream:{}", mainstream.key), value))))
+            .chain(market_value.map(|value| ("market:aggregate".to_owned(), value)))
+            .collect();
         self.observations=self.observations.saturating_add(1);
         self.last_event_time_ms=Some(event_time_ms);
         let relationships=(0..n).map(|i|(0..n).map(|j|self.mainstream_pairs[i*n+j].correlation()).collect()).collect();
@@ -731,6 +744,11 @@ impl HierarchicalVectorLearner {
         }).take(512).collect();
         migrated.observations = old.observations;
         migrated.last_event_time_ms = old.last_event_time_ms;
+        let retained_layer_keys = migrated.layer_keys.iter().collect::<BTreeSet<_>>();
+        migrated.previous_layer_values = old.previous_layer_values.into_iter()
+            .filter(|(key, value)| retained_layer_keys.contains(key) && value.is_finite() && (-1.0..=1.0).contains(value))
+            .filter(|(key, _)| !key.starts_with("feeder:") || compatible_feeder_keys.contains(&key[7..]))
+            .collect();
         // Re-normalize retained priors and learned weights within each new mainstream.
         for mainstream in &schema.mainstreams {
             let total = mainstream.feeders.iter()
@@ -909,6 +927,8 @@ impl HierarchicalVectorLearner {
             || state.layer_keys!=expected.layer_keys
             || state.layer_pairs.len()!=expected.layer_pairs.len()
             || state.feeder_influence.len()!=expected.feeder_influence.len()
+            || state.previous_layer_values.iter().any(|(key, value)|
+                !expected.layer_keys.contains(key) || !value.is_finite() || !(-1.0..=1.0).contains(value))
             || state.feeder_relationships.keys().collect::<Vec<_>>() != expected.feeder_relationships.keys().collect::<Vec<_>>()
             || state.mainstream_relationships.keys().collect::<Vec<_>>() != expected.mainstream_relationships.keys().collect::<Vec<_>>()
             || state.mainstream_relationships.values().any(|relationship| {
