@@ -261,7 +261,7 @@ async fn live_executed_edge_ids(
     }
     Ok(executed)
 }
-// Evaluate using relationships from earlier windows, then learn from the
+/// Evaluate using relationships from earlier windows, then learn from the
 /// current completed window and persist only compact sufficient statistics.
 /// The order is intentional: today's window cannot train its own decision.
 
