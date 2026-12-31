@@ -907,11 +907,25 @@ impl HierarchicalVectorLearner {
         // Checkpoints written before feeder relationship learning had no map.
         // Preserve their valid feeder weights/outcomes and initialize only the
         // newly introduced candidate links deterministically.
-        if (state.feeder_relationships.is_empty() && !expected.feeder_relationships.is_empty())
-            || state.feeder_relationships.values().any(|relationship|
-                relationship.source_provenance.is_empty() || relationship.target_provenance.is_empty()
-                    || relationship.normalization_fingerprint.is_empty()) {
+        if state.feeder_relationships.values().any(|relationship|
+            relationship.source_provenance.is_empty() || relationship.target_provenance.is_empty()
+                || relationship.normalization_fingerprint.is_empty()) {
             state.feeder_relationships = expected.feeder_relationships.clone();
+        } else if state.feeder_relationships.keys().collect::<Vec<_>>()
+            != expected.feeder_relationships.keys().collect::<Vec<_>>() {
+            // Expand older same-parent-only checkpoints into the global feeder
+            // candidate set while preserving every compatible learned edge.
+            let previous = std::mem::take(&mut state.feeder_relationships);
+            let mut expanded = expected.feeder_relationships.clone();
+            for (key, relationship) in previous {
+                if expanded.get(&key).is_some_and(|candidate|
+                    candidate.source_provenance == relationship.source_provenance
+                        && candidate.target_provenance == relationship.target_provenance
+                        && candidate.normalization_fingerprint == relationship.normalization_fingerprint) {
+                    expanded.insert(key, relationship);
+                }
+            }
+            state.feeder_relationships = expanded;
         }
         if (state.mainstream_relationships.is_empty() && !expected.mainstream_relationships.is_empty())
             || state.mainstream_relationships.values().any(|relationship|
@@ -978,8 +992,6 @@ impl HierarchicalVectorLearner {
                     || relationship.source_provenance.trim().is_empty()
                     || relationship.target_provenance.trim().is_empty()
                     || relationship.normalization_fingerprint.trim().is_empty()
-                    || !expected.feeder_keys.contains(&relationship.source_key)
-                    || !expected.feeder_keys.contains(&relationship.target_key)
                     || !expected.feeder_keys.contains(&relationship.source_key)
                     || !expected.feeder_keys.contains(&relationship.target_key)
                     || relationship.training.count > 10_000_000
