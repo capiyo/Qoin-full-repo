@@ -79,6 +79,8 @@ jobs:
           cargo test --manifest-path backend/rust-axum/Cargo.toml broker_position_recovery_claims_are_atomic_and_fenced -- --ignored --nocapture
           cargo test --manifest-path backend/rust-axum/Cargo.toml live_timing_association_identity_and_fencing_survive_restart -- --ignored --nocapture
           cargo test --manifest-path backend/rust-axum/Cargo.toml mongodb_scanner_account_filter_isolates_owner_broker_and_exact_subaccount -- --ignored --nocapture
+          cargo test --manifest-path backend/rust-axum/Cargo.toml providers::cost_schedule::tests -- --nocapture
+          cargo test --manifest-path backend/rust-axum/Cargo.toml cost_schedule_api::tests::mongo_account_cost_overrides_round_trip_without_cross_owner_or_account_leaks -- --ignored --nocapture
           export QOIN_AXUM_ADDR=127.0.0.1:8081
           export QOIN_AXUM_URL=http://127.0.0.1:8081
           export QOIN_DROGON_PORT=8080
