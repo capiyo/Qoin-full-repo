@@ -244,12 +244,27 @@ impl AlpacaBrokerAdapter {
         Ok(())
     }
 
+    // Alpaca's documented order status values. Unknown states (including
+    // replaced/stopped/suspended/calculated) are not promoted to terminal.
+    fn canonical_order_status(value: Option<&str>) -> &'static str {
+        match value {
+            Some("new" | "accepted" | "accepted_for_bidding") => "accepted",
+            Some("pending_new" | "pending_cancel" | "pending_replace" | "done_for_day") => "pending",
+            Some("partially_filled") => "partially_filled",
+            Some("filled") => "filled",
+            Some("canceled" | "cancelled") => "cancelled",
+            Some("expired") => "expired",
+            Some("rejected") => "rejected",
+            _ => "unknown",
+        }
+    }
+
     fn receipt(account_id: &str, client_order_id: &str, value: &Value) -> Result<BrokerOrderReceipt, ContractError> {
         let order_id = Self::text(value, &["id"])
             .ok_or_else(|| ContractError::ExistingOrder("Alpaca response omitted order ID; reconcile by client_order_id".into()))?;
         Ok(BrokerOrderReceipt {
             broker_id:"alpaca".into(), account_id:account_id.into(), client_order_id:client_order_id.into(),
-            broker_order_id:order_id, status:Self::text(value, &["status"]).unwrap_or_else(||"unknown".into()),
+            broker_order_id:order_id, status:Self::canonical_order_status(Self::text(value, &["status"]).as_deref()).into(),
             accepted_at_ms:Self::time_ms(value, &["submitted_at","created_at"]).filter(|value| *value > 0)
                 .ok_or_else(||ContractError::Broker("Alpaca order response omitted its native submission timestamp".into()))?,
             raw_status:Self::text(value, &["status"]),
@@ -889,6 +904,29 @@ mod tests {
         assert!(!receipt.is_terminal());
         assert_eq!(receipt.broker_order_id, "order-unknown");
         assert_eq!(receipt.client_order_id, "qoin-client-unknown");
+    }
+
+    #[test]
+    fn alpaca_native_order_statuses_are_normalized_without_terminal_guessing() {
+        for (native, expected) in [
+            ("new", "accepted"),
+            ("accepted", "accepted"),
+            ("accepted_for_bidding", "accepted"),
+            ("pending_new", "pending"),
+            ("pending_cancel", "pending"),
+            ("pending_replace", "pending"),
+            ("done_for_day", "pending"),
+            ("partially_filled", "partially_filled"),
+            ("filled", "filled"),
+            ("canceled", "cancelled"),
+            ("expired", "expired"),
+            ("rejected", "rejected"),
+        ] {
+            assert_eq!(AlpacaBrokerAdapter::canonical_order_status(Some(native)), expected);
+        }
+        for unknown in [None, Some("replaced"), Some("stopped"), Some("suspended"), Some("calculated"), Some("mystery")] {
+            assert_eq!(AlpacaBrokerAdapter::canonical_order_status(unknown), "unknown");
+        }
     }
 
     #[test]
