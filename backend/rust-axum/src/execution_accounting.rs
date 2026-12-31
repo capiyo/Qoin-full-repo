@@ -626,6 +626,7 @@ pub async fn persist_execution_fee_evidence(
 /// Append explicit timestamped FX evidence. Same-currency conversion is exactly
 /// one; all other rates must be positive and provider/account scoped.
 pub async fn persist_execution_fee_conversion_evidence(
+    fee_collection: &mongodb::Collection<mongodb::bson::Document>,
     collection: &mongodb::Collection<mongodb::bson::Document>,
     evidence: &ExecutionFeeConversionEvidence,
 ) -> Result<(), AccountingError> {
@@ -643,7 +644,6 @@ pub async fn persist_execution_fee_conversion_evidence(
     // FX evidence is meaningful only for the exact immutable fee record it
     // converts. Do not permit an otherwise well-formed rate to be attached to
     // another execution, instrument, position, account or fee currency.
-    let fee_collection = collection.clone_with_type::<mongodb::bson::Document>();
     let fee_record = fee_collection.find_one(doc! {
         "owner_uid": &evidence.owner_uid,
         "broker_id": &evidence.broker_id,
@@ -859,7 +859,7 @@ pub async fn persist_position_close_settlement(
                 // it immutable and unresolved; never substitute quote-currency FX.
                 if let (Some(rate), Some(conversion_time)) =
                     (fill.fee_conversion_rate, fill.fee_conversion_observed_at_ms) {
-                    persist_execution_fee_conversion_evidence(&fee_conversion_evidence_collection, &ExecutionFeeConversionEvidence {
+                    persist_execution_fee_conversion_evidence(&fee_evidence_collection, &fee_conversion_evidence_collection, &ExecutionFeeConversionEvidence {
                         owner_uid: identity.owner_uid.clone(), broker_id: settlement.broker_id.clone(),
                         account_id: identity.account_id.clone(), instrument_id: settlement.instrument_id.clone(),
                         provider_position_id: settlement.position_id.clone(), execution_id: fill.execution_id.clone(),
@@ -1086,11 +1086,20 @@ mod tests {
             execution_id:"execution-a".into(), fee_currency:"EUR".into(),
             account_currency:"USD".into(), rate:d("1.1"), observed_at_ms:1_700_000_000_100,
         };
-        persist_execution_fee_conversion_evidence(&fee_conversions, &fx_evidence).await.unwrap();
-        persist_execution_fee_conversion_evidence(&fee_conversions, &fx_evidence).await.unwrap();
+        persist_execution_fee_evidence(&fee_evidence, &ExecutionFeeEvidence {
+            owner_uid:"owner-1".into(), broker_id:"exness".into(), account_id:"account-a".into(),
+            instrument_id:"EURUSD".into(), provider_position_id:"position-a".into(),
+            execution_id:"execution-c".into(), amount:d("0.2"), currency:"EUR".into(),
+            observed_at_ms:1_700_000_000_000,
+        }).await.unwrap();
+        let fx_evidence = ExecutionFeeConversionEvidence {
+            execution_id:"execution-c".into(), ..fx_evidence
+        };
+        persist_execution_fee_conversion_evidence(&fee_evidence, &fee_conversions, &fx_evidence).await.unwrap();
+        persist_execution_fee_conversion_evidence(&fee_evidence, &fee_conversions, &fx_evidence).await.unwrap();
         let mut conflicting_fx = fx_evidence.clone();
         conflicting_fx.rate = d("1.2");
-        assert!(persist_execution_fee_conversion_evidence(&fee_conversions, &conflicting_fx).await.is_err());
+        assert!(persist_execution_fee_conversion_evidence(&fee_evidence, &fee_conversions, &conflicting_fx).await.is_err());
         assert_eq!(fee_conversions.count_documents(doc! {"owner_uid":"owner-1","account_id":"account-a"}, None).await.unwrap(), 1);
         let conflicting_fee = ExecutionFeeEvidence {
             owner_uid:"owner-1".into(), broker_id:"exness".into(), account_id:"account-a".into(),
