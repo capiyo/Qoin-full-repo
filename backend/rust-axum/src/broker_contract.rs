@@ -666,7 +666,7 @@ pub enum BrokerOrderState {
 }
 
 fn normalized_order_state(value: &str) -> BrokerOrderState {
-    match value.trim().to_ascii_lowercase().replace([' ', '-'], "_").as_str() {
+    match value.trim().to_ascii_lowercase().replace(' ', "_").replace('-', "_").as_str() {
         "accepted" | "new" | "open" => BrokerOrderState::Accepted,
         "pending" | "working" | "submitted" | "processing" | "cancel_requested" | "cancellation_pending" => BrokerOrderState::Pending,
         "partially_filled" | "partial_fill" | "partiallyfilled" | "partial" => BrokerOrderState::PartiallyFilled,
