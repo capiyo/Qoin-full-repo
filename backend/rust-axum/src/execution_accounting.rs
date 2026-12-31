@@ -1146,6 +1146,177 @@ pub async fn persist_position_close_settlement(
     }
 }
 
+/// Immutable, position-level result assembled from every partial-close
+/// settlement for one opening Mechanics decision. This is an outbox record,
+/// not a learner mutation; consumers must validate the opening workflow and
+/// checkpoint fence before acknowledging it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FinalizedPositionOutcome {
+    pub owner_uid: String,
+    pub broker_id: String,
+    pub account_id: String,
+    pub instrument_id: String,
+    pub position_id: String,
+    pub opening_account_mechanics_decision_id: String,
+    pub opening_edge_id: String,
+    pub opening_edge_generation: i64,
+    pub opening_schema_fingerprint: String,
+    pub opening_session_generation: i64,
+    pub opening_worker_fencing_generation: i64,
+    pub association_fencing_generation: i64,
+    pub account_currency: String,
+    pub gross_realized_pnl: Decimal,
+    pub fees_paid: Decimal,
+    pub net_realized_pnl: Decimal,
+    pub execution_ids: Vec<String>,
+    pub settlement_ids: Vec<String>,
+    pub finalized_at_ms: i64,
+}
+
+/// Reconstruct one completed position from its immutable partial-close
+/// summaries and append a uniquely identified learning outbox record.
+/// Returns None until a terminal zero-quantity settlement exists and every
+/// operation, execution fee and FX conversion is fully reconciled.
+pub async fn persist_finalized_position_outcome_outbox(
+    settlement_collection: &mongodb::Collection<mongodb::bson::Document>,
+    outbox_collection: &mongodb::Collection<mongodb::bson::Document>,
+    owner_uid: &str,
+    broker_id: &str,
+    account_id: &str,
+    instrument_id: &str,
+    position_id: &str,
+    now_ms: i64,
+) -> Result<Option<FinalizedPositionOutcome>, AccountingError> {
+    use futures_util::TryStreamExt;
+    use mongodb::bson::{doc, to_document};
+    use mongodb::options::IndexOptions;
+    use mongodb::IndexModel;
+    if [owner_uid, broker_id, account_id, instrument_id, position_id]
+        .iter().any(|value| value.trim().is_empty()) || now_ms <= 0 {
+        return Err(AccountingError::InvalidIdentity);
+    }
+    let identity = doc! {
+        "owner_uid": owner_uid, "broker_id": broker_id, "account_id": account_id,
+        "instrument_id": instrument_id, "position_id": position_id,
+        "record_type": "position_close_settlement",
+    };
+    let mut cursor = settlement_collection.find(identity.clone(), None).await
+        .map_err(|error| AccountingError::Persistence(error.to_string()))?;
+    let mut settlements: Vec<(String, PositionCloseSettlement, mongodb::bson::Document)> = Vec::new();
+    while let Some(document) = cursor.try_next().await
+        .map_err(|error| AccountingError::Persistence(error.to_string()))? {
+        let idempotency_key = document.get_str("idempotency_key")
+            .map_err(|_| AccountingError::DuplicateExecution)?.to_owned();
+        let settlement: PositionCloseSettlement = mongodb::bson::from_document(document.clone())
+            .map_err(|_| AccountingError::DuplicateExecution)?;
+        if settlement.broker_id != broker_id || settlement.account_id != account_id
+            || settlement.instrument_id != instrument_id || settlement.position_id != position_id {
+            return Err(AccountingError::DuplicateExecution);
+        }
+        settlements.push((idempotency_key, settlement, document));
+    }
+    if settlements.is_empty() { return Ok(None); }
+
+    // A still-pending recovery envelope means an append/advance was interrupted.
+    let pending_recovery = settlement_collection.find_one(doc! {
+        "owner_uid": owner_uid, "broker_id": broker_id, "account_id": account_id,
+        "instrument_id": instrument_id, "position_id": position_id,
+        "record_type": "position_close_settlement_recovery", "recovery_state": "pending",
+    }, None).await.map_err(|error| AccountingError::Persistence(error.to_string()))?;
+    if pending_recovery.is_some() { return Ok(None); }
+
+    let terminal = settlements.iter().any(|(_, settlement, _)| settlement.remaining_quantity.is_zero());
+    if !terminal || settlements.iter().any(|(_, settlement, _)| {
+        settlement.fee_reconciliation_pending || settlement.remaining_quantity < Decimal::ZERO
+            || settlement.fills.is_empty()
+    }) { return Ok(None); }
+
+    let first = &settlements[0].2;
+    let required_string = |field: &str| first.get_str(field).ok().map(str::to_owned);
+    let Some(opening_decision_id) = required_string("opening_account_mechanics_decision_id") else { return Ok(None); };
+    let Some(opening_edge_id) = required_string("opening_edge_id") else { return Ok(None); };
+    let Some(opening_schema_fingerprint) = required_string("opening_schema_fingerprint") else { return Ok(None); };
+    let opening_edge_generation = first.get_i64("opening_edge_generation").ok().unwrap_or_default();
+    let opening_session_generation = first.get_i64("opening_session_generation").ok().unwrap_or_default();
+    let opening_worker_fencing_generation = first.get_i64("opening_worker_fencing_generation").ok().unwrap_or_default();
+    let association_fencing_generation = first.get_i64("association_fencing_generation").ok().unwrap_or_default();
+    if opening_edge_generation <= 0 || opening_session_generation <= 0
+        || opening_worker_fencing_generation <= 0 || association_fencing_generation <= 0 {
+        return Ok(None);
+    }
+    let account_currency = settlements[0].1.account_currency.clone();
+    let mut gross = Decimal::ZERO;
+    let mut fees = Decimal::ZERO;
+    let mut execution_ids = std::collections::BTreeSet::new();
+    let mut settlement_ids = Vec::new();
+    for (key, settlement, document) in &settlements {
+        for field in ["opening_account_mechanics_decision_id", "opening_edge_id",
+            "opening_schema_fingerprint", "opening_edge_generation", "opening_session_generation",
+            "opening_worker_fencing_generation", "association_fencing_generation"] {
+            if document.get(field) != first.get(field) { return Err(AccountingError::DuplicateExecution); }
+        }
+        if settlement.account_currency != account_currency { return Err(AccountingError::CurrencyMismatch); }
+        for fill in &settlement.fills {
+            if !execution_ids.insert(fill.execution_id.clone()) { return Err(AccountingError::DuplicateExecution); }
+            let Some(fee_amount) = fill.fee_amount else { return Ok(None); };
+            let Some(fee_currency) = fill.fee_currency.as_deref() else { return Ok(None); };
+            if fee_amount < Decimal::ZERO || fee_currency.trim().is_empty() { return Err(AccountingError::InvalidFee); }
+            if !fee_currency.eq_ignore_ascii_case(&account_currency)
+                && (fill.fee_conversion_rate.is_none_or(|rate| rate <= Decimal::ZERO)
+                    || fill.fee_conversion_observed_at_ms.is_none()
+                    || fill.fee_conversion_source_id.as_deref().is_none_or(str::is_empty)) {
+                return Ok(None);
+            }
+        }
+        gross = gross.checked_add(settlement.gross_realized_pnl).ok_or(AccountingError::Arithmetic)?;
+        fees = fees.checked_add(settlement.fees_paid).ok_or(AccountingError::Arithmetic)?;
+        settlement_ids.push(key.clone());
+    }
+    let net = gross.checked_sub(fees).ok_or(AccountingError::Arithmetic)?;
+    let outcome = FinalizedPositionOutcome {
+        owner_uid: owner_uid.to_owned(), broker_id: broker_id.to_owned(),
+        account_id: account_id.to_owned(), instrument_id: instrument_id.to_owned(),
+        position_id: position_id.to_owned(), opening_account_mechanics_decision_id: opening_decision_id,
+        opening_edge_id, opening_edge_generation, opening_schema_fingerprint,
+        opening_session_generation, opening_worker_fencing_generation,
+        association_fencing_generation, account_currency, gross_realized_pnl: gross,
+        fees_paid: fees, net_realized_pnl: net, execution_ids: execution_ids.into_iter().collect(),
+        settlement_ids, finalized_at_ms: now_ms,
+    };
+    let outcome_id = format!("live-position-outcome|{}|{}|{}|{}|{}",
+        owner_uid.len(), owner_uid, broker_id.len(), broker_id, position_id);
+    let index = IndexModel::builder().keys(doc! {
+        "owner_uid": 1, "broker_id": 1, "account_id": 1, "instrument_id": 1, "position_id": 1,
+    }).options(IndexOptions::builder().unique(true).name(Some("uq_live_position_learning_outbox".into())).build()).build();
+    outbox_collection.create_index(index, None).await
+        .map_err(|error| AccountingError::Persistence(error.to_string()))?;
+    let mut document = to_document(&outcome).map_err(|error| AccountingError::Persistence(error.to_string()))?;
+    document.insert("_id", &outcome_id);
+    document.insert("outcome_id", &outcome_id);
+    document.insert("workflow_id", format!("live-account:{}:{}|{}:{}|{}:{}|{}:{}",
+        owner_uid.len(), owner_uid, broker_id.len(), broker_id, account_id.len(), account_id,
+        instrument_id.len(), instrument_id));
+    document.insert("record_type", "live_position_learning_outbox");
+    document.insert("consumption_state", "pending");
+    match outbox_collection.insert_one(document.clone(), None).await {
+        Ok(_) => Ok(Some(outcome)),
+        Err(error) => {
+            let existing = outbox_collection.find_one(doc! { "_id": &outcome_id }, None).await
+                .map_err(|lookup| AccountingError::Persistence(lookup.to_string()))?
+                .ok_or_else(|| AccountingError::Persistence(error.to_string()))?;
+            if existing.get("outcome_id") == document.get("outcome_id")
+                && existing.get("net_realized_pnl") == document.get("net_realized_pnl")
+                && existing.get("execution_ids") == document.get("execution_ids")
+                && existing.get("settlement_ids") == document.get("settlement_ids")
+                && existing.get("opening_account_mechanics_decision_id") == document.get("opening_account_mechanics_decision_id") {
+                Ok(Some(outcome))
+            } else {
+                Err(AccountingError::DuplicateExecution)
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
