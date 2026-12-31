@@ -8,6 +8,7 @@ use axum::{http::{HeaderMap,StatusCode}, response::{IntoResponse,Response}, Json
 use std::{future::Future,pin::Pin};
 use serde::Serialize;
 
+pub mod cost_schedule;
 pub mod binance_usdm;
 pub mod alpaca;
 pub mod exness;
