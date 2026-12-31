@@ -1585,14 +1585,30 @@ mod tests {
             adaptive_realized_net_pnl: 125.0,
         };
 
-        assert!(account.mature_completed_paper_outcome(&position, 2_000));
+        // Simulate a transient learner/checkpoint gap at close. The completed
+        // execution result must remain in the serialized account until the
+        // exact decision learner becomes available again.
+        let learner = account.adaptive_learner.take().unwrap();
+        account.enqueue_completed_paper_outcome(&position, 2_000);
+        account.retry_pending_paper_outcomes();
+        assert_eq!(account.pending_adaptive_execution_outcomes.len(), 1);
+        let restored: PaperAccount = serde_json::from_slice(
+            &serde_json::to_vec(&account).unwrap(),
+        ).unwrap();
+        account = restored;
+        account.adaptive_learner = Some(learner);
+        account.retry_pending_paper_outcomes();
+        assert!(account.pending_adaptive_execution_outcomes.is_empty());
         {
             let learner = account.adaptive_learner.as_ref().unwrap();
             assert!(learner.pending_directional_outcomes.is_empty());
             assert_eq!(learner.directional_outcomes_matured, 1);
             assert_eq!(learner.directional_weight_observations, vec![1]);
         }
-        assert!(!account.mature_completed_paper_outcome(&position, 2_001));
+        // Replayed close/retry is idempotent and cannot train twice.
+        account.enqueue_completed_paper_outcome(&position, 2_000);
+        account.retry_pending_paper_outcomes();
+        assert!(account.pending_adaptive_execution_outcomes.is_empty());
         assert_eq!(account.adaptive_learner.as_ref().unwrap().directional_outcomes_matured, 1);
     }
 
