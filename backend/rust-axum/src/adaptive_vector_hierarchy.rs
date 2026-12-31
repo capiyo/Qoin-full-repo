@@ -1155,7 +1155,7 @@ impl HierarchicalVectorLearner {
                     || !relationship.confidence.is_finite() || !(0.0..=1.0).contains(&relationship.confidence)
                     || !relationship.validation_baseline_sse.is_finite() || relationship.validation_baseline_sse < 0.0
                     || !relationship.validation_model_sse.is_finite() || relationship.validation_model_sse < 0.0
-                    || !["candidate","active","rejected"].contains(&relationship.status.as_str())
+                    || !["candidate","active","rejected","stale","deactivated"].contains(&relationship.status.as_str())
                     || (relationship.status == "active" && (
                         relationship.training.count < 16 || relationship.validation_samples < 8
                         || relationship.confidence <= 0.0 || relationship.signed_influence.abs() < 0.05
@@ -1203,6 +1203,14 @@ impl HierarchicalVectorLearner {
                     || previous_relationship_source_key(&relationship.source_key,
                         &expected.feeder_keys, &expected.mainstream_keys).is_none()
                     || !expected.feeder_keys.contains(&relationship.target_key)
+                    || relationship.matured_outcomes > 10_000_000
+                    || relationship.consecutive_missing_observations > 10_000_000
+                    || relationship.last_evaluated_event_time_ms.is_some_and(|timestamp|
+                        timestamp <= 0 || state.last_event_time_ms.is_some_and(|last| timestamp > last))
+                    || relationship.matured_outcomes > 10_000_000
+                    || relationship.consecutive_missing_observations > 10_000_000
+                    || relationship.last_evaluated_event_time_ms.is_some_and(|timestamp|
+                        timestamp <= 0 || state.last_event_time_ms.is_some_and(|last| timestamp > last))
                     || relationship.training.count > 10_000_000
                     || relationship.validation_samples > 1_000_000
                     || !relationship.signed_influence.is_finite() || !(-1.0..=1.0).contains(&relationship.signed_influence)
@@ -1210,7 +1218,7 @@ impl HierarchicalVectorLearner {
                     || !relationship.confidence.is_finite() || !(0.0..=1.0).contains(&relationship.confidence)
                     || !relationship.validation_baseline_sse.is_finite() || relationship.validation_baseline_sse < 0.0
                     || !relationship.validation_model_sse.is_finite() || relationship.validation_model_sse < 0.0
-                    || !["candidate","active","rejected"].contains(&relationship.status.as_str())
+                    || !["candidate","active","rejected","stale","deactivated"].contains(&relationship.status.as_str())
                     || relationship.training.count > 0 && (
                         !relationship.training.mean_left.is_finite() || !relationship.training.mean_right.is_finite()
                         || !relationship.training.co_moment.is_finite() || !relationship.training.m2_left.is_finite()
