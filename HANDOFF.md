@@ -1991,3 +1991,19 @@ Implement the missing live close-to-learning bridge using the existing hierarchy
 6. Continue to retain fail-closed FX defaults for Exness/Binance USD-M until authenticated arbitrary exact-pair semantics are verified.
 
 Continue directly on `master` only. No builds, tests, compilers, formatters, scripts or CI.
+
+
+## Authenticated live-close fee FX integration — 2026-12-30 — PARTIAL / UNTESTED
+
+- This entry supersedes the earlier live-close trace's statement that the close path passes an empty fee-conversion map. The current source now requests each distinct foreign commission currency through `BrokerAdapter::authenticated_fx_quote`, validates the exact owner/broker/account/base/quote pair with `resolve_broker_fee_fx_quote`, and passes the validated rate, source ID and observation timestamp into `settle_position_close`.
+- Unsupported providers, absent fee currencies, invalid/stale/future quotes and mismatched exact pairs remain unresolved; the settlement stays fee-pending. Instrument quote conversion is not used as commission FX.
+- The settlement journal persists each execution's FX source and timestamp in immutable `ExecutionFeeConversionEvidence`. The source path uses the existing evidence collection and strict freshness/idempotency validation.
+- `f8da883cb10b2527b7945bff4f8ffa09423522bf` — `Resolve authenticated per-currency FX during live close settlement` (`live_execution.rs`).
+- `894b56eaaa547c28d3d97ea80a99c3e90f0fdded` — `Add per-currency FX provenance regression fixture` (`execution_accounting.rs`).
+- This does not close the live execution-to-learning loop. Current `live_execution.rs` still has no call to `mature_edge_outcome_for_workflows`; no complete position-level aggregate across repeated partial-close operations is matured into the exact opening account workflow. The earlier trace's finding on missing live learning integration remains valid.
+- Exness and Binance USD-M remain fail-closed for arbitrary fee-currency/account-currency FX until documented authenticated exact-pair implementations exist.
+- No build, compiler, formatter, test, script or CI was run. The code and regression fixture remain **UNTESTED**. No deployment or real broker order was performed.
+
+### Exact next implementation action
+
+Implement the restart-safe position-level live execution outcome aggregator and connect its finalized, fee-resolved net result to both directional and hierarchy learning under the exact opening account workflow. Prevent the existing forward-market label path from consuming an executed edge before the actual execution outcome is finalized; preserve a distinct research-only path for unexecuted decisions. Reconcile all partial-close summaries and immutable execution/fee/FX evidence, require confirmed zero remaining provider position and no unresolved execution/fee records, and mature the original edge/decision exactly once using its captured decision-time vector. Persist a durable outcome outbox/consumption marker with CAS and worker fencing so restart or duplicate close events cannot lose or double-apply the label. Add tests for multiple partial closes, delayed fills/fees/FX, cancelled zero-fill orders, restart at every persistence boundary and cross-account/workflow isolation. Continue on master only; do not run builds, tests, compilers, formatters, scripts or CI.
