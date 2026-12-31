@@ -243,6 +243,9 @@ pub struct HierarchicalVectorSnapshot {
     pub instrument_id: String,
     pub venue_id: String,
     pub event_time_ms: i64,
+    /// Exact prior-completed-bar source vector used to calculate this snapshot.
+    #[serde(default)]
+    pub source_layer_values: BTreeMap<String, f64>,
     pub feeders: Vec<NormalizedFeeder>,
     pub mainstreams: Vec<MainstreamVectorValue>,
     /// Signed mainstream coordinates retained for directional replay compatibility.
@@ -569,6 +572,9 @@ impl HierarchicalVectorLearner {
             || event_time_ms <= 0 || self.last_event_time_ms.is_some_and(|last| event_time_ms <= last) {
             return Err("hierarchical learner identity, dimensions or chronology mismatch".into());
         }
+        // Capture the exact completed-bar source vector before advancing it at
+        // the end of this observation. It must accompany the resulting decision.
+        let source_layer_values = self.previous_layer_values.clone();
         let mut direct_seen = BTreeSet::new();
         for direct in direct_measurements {
             let expected_direct = schema.mainstreams.iter()
@@ -828,7 +834,7 @@ impl HierarchicalVectorLearner {
         let normalized_market_vector = mainstreams.iter().map(|mainstream| mainstream.normalized_value).collect::<Vec<_>>();
         let market_normalized_value = market_value.map(|value| ((value + 1.0) * 0.5).clamp(0.0, 1.0));
         Ok(HierarchicalVectorSnapshot { instrument_id:schema.instrument_id.clone(), venue_id:schema.venue_id.clone(),
-            event_time_ms, feeders:normalized, mainstreams, market_vector:values,
+            event_time_ms, source_layer_values, feeders:normalized, mainstreams, market_vector:values,
             normalized_market_vector, market_normalized_value, market_directional_value:market_value,
             cross_mainstream_relationships:relationships, layer_keys:self.layer_keys.clone(),
             all_layer_relationships,
