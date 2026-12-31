@@ -425,6 +425,9 @@ pub struct PendingFeederOutcome {
     pub feeder_values: BTreeMap<String, f64>,
     #[serde(default)]
     pub mainstream_values: BTreeMap<String, f64>,
+    /// Exact prior-completed-bar source vector used by learned links for this decision.
+    #[serde(default)]
+    pub source_layer_values: BTreeMap<String, f64>,
     /// Exact quality-weighted market coordinate captured with the decision.
     #[serde(default)]
     pub market_value: Option<f64>,
@@ -1039,31 +1042,42 @@ impl HierarchicalVectorLearner {
     pub fn queue_edge_outcome_with_market(&mut self, edge_id: &str, decision_ts_ms: i64,
         feeder_values: BTreeMap<String, f64>, mainstream_values: BTreeMap<String, f64>,
         market_value: Option<f64>) -> Result<(), String> {
+        self.queue_edge_outcome_with_source_snapshot(edge_id, decision_ts_ms,
+            feeder_values, mainstream_values, market_value, BTreeMap::new())
+    }
+
+    pub fn queue_edge_outcome_with_source_snapshot(&mut self, edge_id: &str, decision_ts_ms: i64,
+        feeder_values: BTreeMap<String, f64>, mainstream_values: BTreeMap<String, f64>,
+        market_value: Option<f64>, source_layer_values: BTreeMap<String, f64>) -> Result<(), String> {
         if edge_id.trim().is_empty() || decision_ts_ms <= 0
             || (feeder_values.is_empty() && mainstream_values.is_empty() && market_value.is_none())
             || feeder_values.iter().any(|(key, value)| !self.feeder_keys.contains(key)
                 || !value.is_finite() || !(0.0..=1.0).contains(value))
             || mainstream_values.iter().any(|(key, value)| !self.mainstream_keys.contains(key)
                 || !value.is_finite() || !(-1.0..=1.0).contains(value))
-            || market_value.is_some_and(|value| !value.is_finite() || !(-1.0..=1.0).contains(&value)) {
+            || market_value.is_some_and(|value| !value.is_finite() || !(-1.0..=1.0).contains(&value))
+            || source_layer_values.iter().any(|(key, value)| !self.layer_keys.contains(key)
+                || !value.is_finite() || !(-1.0..=1.0).contains(value)) {
             return Err("invalid pending hierarchical outcome".into());
         }
         if let Some(existing) = self.pending_outcomes.iter().find(|sample|
             sample.edge_id == edge_id && sample.decision_ts_ms == decision_ts_ms) {
             if existing.feeder_values != feeder_values
                 || (!existing.mainstream_values.is_empty() && existing.mainstream_values != mainstream_values)
-                || existing.market_value != market_value {
+                || (existing.market_value.is_some() && existing.market_value != market_value)
+                || (!existing.source_layer_values.is_empty()
+                    && existing.source_layer_values != source_layer_values) {
                 return Err("duplicate pending outcome has conflicting hierarchical features".into());
             }
-            // Legacy pending labels remain immutable; new source coordinates
-            // cannot be retroactively added to an already captured decision.
+            // Legacy pending labels remain immutable; missing historical source
+            // vectors cannot be reconstructed from a later observation.
             return Ok(());
         }
         if self.pending_outcomes.len() >= 512 {
             return Err("pending hierarchical outcome capacity exceeded".into());
         }
         self.pending_outcomes.push(PendingFeederOutcome { edge_id: edge_id.to_owned(),
-            decision_ts_ms, feeder_values, mainstream_values, market_value });
+            decision_ts_ms, feeder_values, mainstream_values, source_layer_values, market_value });
         Ok(())
     }
 
