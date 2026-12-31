@@ -190,7 +190,47 @@ pub(super) struct ObserveAdaptiveWindowRequest {
     pub feeder_measurements: Vec<FeederMeasurement>,
 }
 
-/// Evaluate using relationships from earlier windows, then learn from the
+//// Resolve edges already attached to a live provider position. Those edges
+/// must wait for the immutable execution settlement outcome; forward-market
+/// labels remain available only to decisions that were never executed.
+async fn live_executed_edge_ids(
+    state: &AppState,
+    owner_uid: &str,
+    broker_id: &str,
+    account_id: &str,
+    instrument_id: &str,
+    edge_ids: &[String],
+) -> Result<std::collections::BTreeSet<String>, StatusCode> {
+    if edge_ids.is_empty() {
+        return Ok(std::collections::BTreeSet::new());
+    }
+    let associations = state.database.collection::<Document>("live_position_timing_associations");
+    let mut cursor = associations.find(doc! {
+        "owner_uid": owner_uid,
+        "broker_id": broker_id,
+        "account_id": account_id,
+        "instrument_id": instrument_id,
+        "opening_edge_id": { "$in": edge_ids },
+        "account_mechanics_decision_id": { "$exists": true, "$nin": ["", null] },
+    }, None).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let mut executed = std::collections::BTreeSet::new();
+    while let Some(document) = cursor.try_next().await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)? {
+        let edge_id = document.get_str("opening_edge_id")
+            .map_err(|_| StatusCode::CONFLICT)?;
+        let decision_id = document.get_str("account_mechanics_decision_id")
+            .map_err(|_| StatusCode::CONFLICT)?;
+        let provider_position_id = document.get_str("provider_position_id")
+            .map_err(|_| StatusCode::CONFLICT)?;
+        if !edge_id.trim().is_empty() && !decision_id.trim().is_empty()
+            && !provider_position_id.trim().is_empty() {
+            executed.insert(edge_id.to_owned());
+        }
+    }
+    Ok(executed)
+}
+
+// Evaluate using relationships from earlier windows, then learn from the
 /// current completed window and persist only compact sufficient statistics.
 /// The order is intentional: today's window cannot train its own decision.
 
@@ -508,8 +548,33 @@ pub(super) async fn observe(
     relationships.register_provider_feeders(&schema, &canonical_hierarchy_schema)
         .map_err(|_| StatusCode::CONFLICT)?;
 
-    // Mature prior decisions only against a price explicitly observed at this
-    // window's event-time boundary. Never infer a label from a later database read.
+    // Live-executed edges are excluded from forward-price maturity. Preserve
+    // their exact captured directional sample until the reconciled execution
+    // outbox supplies the account-currency result. An association read failure
+    // fails closed: no pending label is matured on this request.
+    let candidate_edge_ids = relationships.pending_directional_outcomes.iter()
+        .filter_map(|sample| sample.edge_id.clone())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter().collect::<Vec<_>>();
+    let executed_edge_ids = live_executed_edge_ids(
+        &state, &owner_uid, &request.broker_id, &request.account_id,
+        &schema.instrument_id, &candidate_edge_ids,
+    ).await?;
+    let mut held_for_execution = Vec::new();
+    if !executed_edge_ids.is_empty() {
+        let mut forward_research = Vec::with_capacity(relationships.pending_directional_outcomes.len());
+        for sample in std::mem::take(&mut relationships.pending_directional_outcomes) {
+            if sample.edge_id.as_ref().is_some_and(|edge| executed_edge_ids.contains(edge)) {
+                held_for_execution.push(sample);
+            } else {
+                forward_research.push(sample);
+            }
+        }
+        relationships.pending_directional_outcomes = forward_research;
+    }
+
+    // Mature never-executed research decisions only against a price explicitly
+    // observed at this window's event-time boundary.
     let matured_directional_outcomes = if let Some(observed_price) = request.observed_price {
         relationships.mature_directional_outcomes(
             &schema,
@@ -519,6 +584,12 @@ pub(super) async fn observe(
     } else {
         0
     };
+    if !held_for_execution.is_empty() {
+        let mut retained = std::mem::take(&mut relationships.pending_directional_outcomes);
+        held_for_execution.append(&mut retained);
+        held_for_execution.sort_by_key(|sample| sample.decision_ts_ms);
+        relationships.pending_directional_outcomes = held_for_execution;
+    }
 
     // The hierarchical learner shares the exact account/instrument checkpoint.
     // Schema coordinates must correspond to the server-discovered mainstream keys;
@@ -600,7 +671,8 @@ pub(super) async fn observe(
     // Current-window measurements are never substituted for historical features.
     if let Some((hierarchy_schema, learner, hierarchy_snapshot)) = hierarchy_result.as_mut() {
         for evidence in relationships.directional_outcome_evidence.iter()
-            .filter(|evidence| evidence.available_at_ms == request.snapshot.event_time_cutoff_ms) {
+            .filter(|evidence| evidence.available_at_ms == request.snapshot.event_time_cutoff_ms
+                && !executed_edge_ids.contains(&evidence.edge_id)) {
             let net_directional_bps = evidence.gross_directional_move_bps - evidence.transaction_cost_bps;
             let signed_outcome = (net_directional_bps / 25.0).tanh();
             learner.mature_edge_outcome(
