@@ -332,6 +332,9 @@ pub struct PositionCloseSettlement {
     pub net_realized_pnl: Decimal,
     pub contract_multiplier: Decimal,
     pub fills: Vec<FillJournal>,
+    /// True while one or more immutable executions still lack provider fee evidence.
+    #[serde(default)]
+    pub fee_reconciliation_pending: bool,
 }
 
 /// Calculate a close settlement from an authenticated pre-close position
@@ -356,7 +359,7 @@ pub fn settle_position_close(
         || account_currency.trim().is_empty() || position.quantity <= Decimal::ZERO
         || position.entry_price <= Decimal::ZERO || position.observed_at_ms <= 0
         || now_ms < position.observed_at_ms || contract_multiplier <= Decimal::ZERO
-        || fee_conversion_observed_at_ms <= 0 || fee_conversion_observed_at_ms > now_ms
+        || (fee_conversion_observed_at_ms > now_ms)
     { return Err(AccountingError::InvalidIdentity); }
     if price_currency.trim().is_empty() || price_currency_to_account_rate <= Decimal::ZERO
         || (price_currency.eq_ignore_ascii_case(account_currency.trim())
@@ -407,10 +410,10 @@ pub fn settle_position_close(
             return Err(AccountingError::InvalidFill);
         }
         let fee = match (report.fee_amount, report.fee_currency.as_deref()) {
-            // Missing provider fee fields are not evidence of a zero fee.
-            // Require an explicit amount/currency pair (including an explicit
-            // zero) before this execution can be settled.
-            (None, None) => return Err(AccountingError::InvalidFee),
+            // Missing provider fee fields are unresolved evidence, not zero.
+            // Preserve the verified execution economics and keep the aggregate
+            // explicitly fee-pending until authenticated history supplies a fee.
+            (None, None) => None,
             (Some(amount), Some(currency)) if amount >= Decimal::ZERO && !currency.trim().is_empty() => {
                 let normalized = currency.trim().to_ascii_uppercase();
                 let rate = if normalized == account_currency.trim().to_ascii_uppercase() {
@@ -465,6 +468,7 @@ pub fn settle_position_close(
         fees_paid,
         net_realized_pnl,
         contract_multiplier,
+        fee_reconciliation_pending: fills.iter().any(|fill| fill.fee_amount.is_none()),
         fills,
     })
 }
@@ -734,8 +738,6 @@ pub async fn persist_position_close_settlement(
                     rate, observed_at_ms: conversion_time,
                 }).await?;
             }
-        } else {
-            return Err(AccountingError::InvalidFee);
         }
         match fill_collection.insert_one(row.clone(), None).await {
             Ok(_) => {}
