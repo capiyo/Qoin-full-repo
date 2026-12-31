@@ -551,7 +551,8 @@ impl BinanceUsdmBrokerAdapter {
             status: payload.get("status").and_then(Value::as_str).unwrap_or("UNKNOWN").to_ascii_lowercase(),
             accepted_at_ms: payload.get("updateTime").and_then(Value::as_i64)
                 .or_else(|| payload.get("time").and_then(Value::as_i64))
-                .unwrap_or_else(|| chrono::Utc::now().timestamp_millis()),
+                .filter(|value| *value > 0)
+                .ok_or_else(|| ContractError::Broker("Binance USD-M order response omitted its native order timestamp".into()))?,
             raw_status: payload.get("status").and_then(Value::as_str).map(str::to_owned),
         })
     }
