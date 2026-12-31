@@ -2186,3 +2186,13 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
   - No local Rust formatter, Cargo compilation/tests, MongoDB integration tests, web typecheck, React Native typecheck, or Android build was executed in this environment.
   - GitHub Actions push workflows for the exact source head `5ede707a86e8f79df8c82b75481e7d87076ac84d` were observed queued: Rust workspace, engine checks, React Native, broker integration verification, and retired-terminal reference verification. They have not yet reported results.
   - Therefore the code path and UI wiring are implemented at source level, but Step 3 is **not marked fully verified or complete** until those exact-head workflows finish successfully and Mongo-backed account override persistence is exercised by the integration workflow.
+
+
+### Step 3 shared frontend provenance model and CI coverage — 2026-12-31
+
+- Added `frontend/packages/core/src/costSchedulePresentation.ts` as the single presentation model used by both web and React Native. It normalizes all seven schedule rows and consistently renders Published/Assumed labels, units, source references, override level, and unavailable/not-applicable states.
+- Updated both Archive replay cost panels to consume that shared presentation model rather than maintaining separate formatting logic.
+- Added `frontend/packages/core/tests/costSchedulePresentation.test.ts` covering Published versus Assumed labels, run/account/default override provenance, source references, Unavailable and Not applicable rendering.
+- Added the shared presentation test to the web `test:backtest-ui` command and the React web workflow. The exact source test has been committed; it has not yet been observed passing.
+- The latest observed master commit at this update is `665b6921c29582ba4d6f7478cbe5a22191039236`. GitHub Actions runs for that head were queued (React web, React Native, engine checks, retired-terminal verification). Rust workspace and Axum-Drogon-MongoDB workflows were also queued for the earlier backend source commits `7c63ee0694c989ee36acabdedd088c0d1e7526e4` and `03841c378be16f6ac22989a304bd81263646486c`.
+- No local formatter, compiler, test runner, MongoDB service, or Android build was available through the repository connector. Keep Step 3 unverified until the exact-head CI and MongoDB persistence coverage report success.
