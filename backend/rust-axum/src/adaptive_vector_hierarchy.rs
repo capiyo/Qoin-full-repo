@@ -1570,8 +1570,12 @@ mod tests {
         assert!(learner.feeder_relationships.contains_key("ewma->depth"),
             "feeder links must cross mainstream families");
         assert!(learner.feeder_relationships.contains_key("mainstream:liquidity->feeder:ewma"));
+        assert_eq!(learner.feeder_relationships["mainstream:liquidity->feeder:ewma"].source_layer, "mainstream");
+        assert_eq!(learner.feeder_relationships["mainstream:liquidity->feeder:ewma"].target_layer, "feeder");
         assert!(learner.feeder_relationships.contains_key("market:aggregate->feeder:ewma"));
         assert!(learner.mainstream_relationships.contains_key("feeder:ewma->liquidity"));
+        assert_eq!(learner.mainstream_relationships["market:aggregate->liquidity"].source_layer, "market");
+        assert_eq!(learner.mainstream_relationships["market:aggregate->liquidity"].target_layer, "mainstream");
         assert!(learner.mainstream_relationships.contains_key("market:aggregate->liquidity"));
         assert!(learner.mainstream_relationships.contains_key("feeder:depth->market:aggregate"));
         assert!(learner.mainstream_relationships.contains_key("volatility->market:aggregate"));
@@ -1695,6 +1699,20 @@ mod tests {
         assert!(restored.feeder_relationships.values().any(|relationship|
             relationship.status == "deactivated"
                 && relationship.status_reason == "schema_endpoint_or_normalization_contract_changed"));
+    }
+
+    #[test]
+    fn legacy_checkpoints_are_enriched_with_explicit_relationship_layers() {
+        let s = schema();
+        let mut learner = HierarchicalVectorLearner::new(&s).unwrap();
+        let relationship = learner.feeder_relationships
+            .get_mut("mainstream:liquidity->feeder:ewma").unwrap();
+        relationship.source_layer.clear();
+        relationship.target_layer.clear();
+        let restored = HierarchicalVectorLearner::restore(&s, &learner.checkpoint().unwrap()).unwrap();
+        let relationship = &restored.feeder_relationships["mainstream:liquidity->feeder:ewma"];
+        assert_eq!(relationship.source_layer, "mainstream");
+        assert_eq!(relationship.target_layer, "feeder");
     }
 
     #[test] fn checkpoints_preserve_hierarchical_learning() {
