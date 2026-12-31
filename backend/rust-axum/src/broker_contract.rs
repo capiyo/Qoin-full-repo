@@ -1657,6 +1657,22 @@ mod tests {
     }
 
     #[test]
+    fn live_exit_conformance_does_not_require_entry_only_protection_or_cost_schedule() {
+        let complete = BrokerCapabilities {
+            market_orders: true, position_inventory: true, close_positions: true,
+            execution_history: true, order_reconciliation: true,
+            position_reconciliation: true, account_snapshots: true,
+            instrument_specifications: true,
+            ..Default::default()
+        };
+        assert!(complete.live_exit_conformance_gaps(true).is_empty());
+        assert_eq!(complete.live_exit_conformance_gaps(false), vec!["idempotency_guarantee"]);
+        let mut missing_inventory = complete.clone();
+        missing_inventory.position_inventory = false;
+        assert!(missing_inventory.live_exit_conformance_gaps(true).contains(&"position_inventory"));
+    }
+
+    #[test]
     fn financial_requests_reject_invalid_amounts_and_unbounded_keys() {
         let funding = BrokerFundingRequest { account_id: "a".into(), method_id: "m".into(), amount: Decimal::ZERO, currency: "USD".into(), idempotency_key: "key".into() };
         assert!(funding.validate().is_err());
