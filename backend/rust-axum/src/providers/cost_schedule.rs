@@ -144,6 +144,33 @@ impl ProviderCostSchedule {
         Ok(())
     }
 
+    /// Summarize the observed provider funding-rate series for this run.
+    /// The execution engine still applies each timestamped event individually.
+    pub fn apply_published_funding_observations(
+        &mut self,
+        rates: &[f64],
+        source_reference: &str,
+    ) -> Result<(), String> {
+        if rates.is_empty() || source_reference.trim().is_empty()
+            || rates.iter().any(|rate| !rate.is_finite() || *rate <= -1.0 || *rate >= 1.0) {
+            return Err("published funding observations require finite rates in (-1, 1) and a source reference".into());
+        }
+        let mean_rate = rates.iter().sum::<f64>() / rates.len() as f64;
+        let mean_bps = mean_rate * 10_000.0;
+        if !mean_bps.is_finite() {
+            return Err("published funding rate summary is non-finite".into());
+        }
+        self.funding.value = Some(mean_bps);
+        self.funding.availability = CostAvailability::Available;
+        self.funding.source = Some(CostSource::Published);
+        self.funding.source_reference = Some(format!(
+            "{source_reference}; mean of {} observed event rates; per-event rates were applied individually to execution.",
+            rates.len()
+        ));
+        self.funding.override_level = Some(CostOverrideLevel::Run);
+        self.validate()
+    }
+
     /// Mark financing unavailable when a provider has no verifiable funding/swap model.
     pub fn mark_funding_unavailable(&mut self, reason: &str) {
         self.funding = CostField::unavailable("basis_points_per_funding_interval", reason);
@@ -276,6 +303,18 @@ mod tests {
             let run = ProviderCostOverrides { commission_bps: Some(value), ..Default::default() };
             assert!(resolve_schedule(defaults.clone(), None, Some(&run)).is_err());
         }
+    }
+
+    #[test]
+    fn published_funding_series_is_provenanced_and_summarized() {
+        let mut schedule = ProviderCostSchedule::conservative_assumed("binance_usdm", "BTCUSDT", None, true);
+        schedule.apply_published_funding_observations(
+            &[0.0001, -0.0001],
+            "https://fapi.binance.com/fapi/v1/fundingRate",
+        ).unwrap();
+        assert_eq!(schedule.funding.source, Some(CostSource::Published));
+        assert_eq!(schedule.funding.value, Some(0.0));
+        assert_eq!(schedule.funding.override_level, Some(CostOverrideLevel::Run));
     }
 
     #[test]
