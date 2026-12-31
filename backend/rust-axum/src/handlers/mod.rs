@@ -11013,7 +11013,7 @@ pub(crate) async fn ingest(
             tracing::error!(error=%error, venue=%event.venue, symbol=%event.symbol, "instrument-card Poke event checkpoint failed");
             card_poke_event_error = Some(error);
         }
-        if let Err(error) = crate::scanner_paper::process_market_event(&s, &event, signal, &owned_worker_keys, &scanner_poke_adaptive_decisions).await {
+        if let Err(error) = crate::scanner_paper::process_market_event(&s, &event, signal, &owned_worker_keys, &completed_worker_keys, &scanner_poke_adaptive_decisions).await {
             tracing::error!(error=%error, venue=%event.venue, symbol=%event.symbol,
                 "scanner-owned paper instance event checkpoint failed");
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
