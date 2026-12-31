@@ -1,4 +1,5 @@
 //! Binance Spot historical provider.
+pub mod cost_schedule;
 #[allow(dead_code)]
 pub mod config;
 pub mod historical_stream;
