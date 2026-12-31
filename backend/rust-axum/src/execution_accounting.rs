@@ -15,6 +15,7 @@ pub struct FillFee {
     pub currency: String,
     /// Units of account currency for one unit of fee currency.
     pub to_account_rate: Decimal,
+    pub conversion_observed_at_ms: i64,
 }
 
 fn default_contract_multiplier() -> Decimal { Decimal::ONE }
@@ -79,6 +80,8 @@ pub struct FillJournal {
     /// Conversion used for the original calculation, retained for audit only.
     #[serde(default)]
     pub fee_conversion_rate: Option<Decimal>,
+    #[serde(default)]
+    pub fee_conversion_observed_at_ms: Option<i64>,
     pub net_realized_pnl_account: Decimal,
     pub resulting_position_quantity: Decimal,
     pub account_currency: String,
@@ -204,6 +207,7 @@ impl PositionBook {
             fee_currency: fill.fee.as_ref().map(|fee| fee.currency.to_ascii_uppercase()),
             fee_evidence_observed_at_ms: fill.fee.as_ref().map(|_| fill.observed_at_ms),
             fee_conversion_rate: fill.fee.as_ref().map(|fee| fee.to_account_rate),
+            fee_conversion_observed_at_ms: fill.fee.as_ref().map(|fee| fee.conversion_observed_at_ms),
             net_realized_pnl_account: net_realized,
             resulting_position_quantity: resulting_quantity,
             account_currency: self.account_currency.clone(),
@@ -340,6 +344,7 @@ pub fn settle_position_close(
     account_currency: &str,
     reports: &[crate::broker_contract::BrokerExecutionReport],
     fee_conversion_rates: &std::collections::HashMap<String, Decimal>,
+    fee_conversion_observed_at_ms: i64,
     price_currency: &str,
     price_currency_to_account_rate: Decimal,
     contract_multiplier: Decimal,
@@ -351,6 +356,7 @@ pub fn settle_position_close(
         || account_currency.trim().is_empty() || position.quantity <= Decimal::ZERO
         || position.entry_price <= Decimal::ZERO || position.observed_at_ms <= 0
         || now_ms < position.observed_at_ms || contract_multiplier <= Decimal::ZERO
+        || fee_conversion_observed_at_ms <= 0 || fee_conversion_observed_at_ms > now_ms
     { return Err(AccountingError::InvalidIdentity); }
     if price_currency.trim().is_empty() || price_currency_to_account_rate <= Decimal::ZERO
         || (price_currency.eq_ignore_ascii_case(account_currency.trim())
@@ -413,7 +419,12 @@ pub fn settle_position_close(
                     *fee_conversion_rates.get(&normalized).ok_or(AccountingError::InvalidFee)?
                 };
                 if rate <= Decimal::ZERO { return Err(AccountingError::InvalidFee); }
-                Some(FillFee { amount, currency: normalized, to_account_rate: rate })
+                Some(FillFee {
+                    amount, currency: normalized, to_account_rate: rate,
+                    conversion_observed_at_ms: if normalized.eq_ignore_ascii_case(account_currency) {
+                        report.event_time_ms
+                    } else { fee_conversion_observed_at_ms },
+                })
             }
             _ => return Err(AccountingError::InvalidFee),
         };
@@ -662,6 +673,7 @@ fn position_close_settlement_is_monotonic_extension(
 pub async fn persist_position_close_settlement(
     fill_collection: &mongodb::Collection<mongodb::bson::Document>,
     settlement_collection: &mongodb::Collection<mongodb::bson::Document>,
+    fee_evidence_collection: &mongodb::Collection<mongodb::bson::Document>,
     identity: &PositionCloseIdentity,
     idempotency_key: &str,
     settlement: &PositionCloseSettlement,
@@ -700,6 +712,30 @@ pub async fn persist_position_close_settlement(
         row.insert("opening_worker_fencing_generation", identity.opening_worker_fencing_generation.map(mongodb::bson::Bson::Int64).unwrap_or(mongodb::bson::Bson::Null));
         row.insert("association_fencing_generation", identity.association_fencing_generation.map(mongodb::bson::Bson::Int64).unwrap_or(mongodb::bson::Bson::Null));
         row.insert("record_type", "position_close_execution");
+        if let (Some(amount), Some(currency), Some(observed_at_ms)) = (
+            fill.fee_amount, fill.fee_currency.as_deref(), fill.fee_evidence_observed_at_ms,
+        ) {
+            persist_execution_fee_evidence(&fee_evidence_collection, &ExecutionFeeEvidence {
+                owner_uid: identity.owner_uid.clone(), broker_id: settlement.broker_id.clone(),
+                account_id: settlement.account_id.clone(), instrument_id: settlement.instrument_id.clone(),
+                provider_position_id: settlement.position_id.clone(), execution_id: fill.execution_id.clone(),
+                amount, currency: currency.to_ascii_uppercase(), observed_at_ms,
+            }).await?;
+            if !currency.eq_ignore_ascii_case(&settlement.account_currency) {
+                let rate = fill.fee_conversion_rate.ok_or(AccountingError::InvalidFee)?;
+                let conversion_time = fill.fee_conversion_observed_at_ms.ok_or(AccountingError::InvalidFee)?;
+                persist_execution_fee_conversion_evidence(&fee_evidence_collection, &ExecutionFeeConversionEvidence {
+                    owner_uid: identity.owner_uid.clone(), broker_id: settlement.broker_id.clone(),
+                    account_id: settlement.account_id.clone(), instrument_id: settlement.instrument_id.clone(),
+                    provider_position_id: settlement.position_id.clone(), execution_id: fill.execution_id.clone(),
+                    fee_currency: currency.to_ascii_uppercase(),
+                    account_currency: settlement.account_currency.to_ascii_uppercase(),
+                    rate, observed_at_ms: conversion_time,
+                }).await?;
+            }
+        } else {
+            return Err(AccountingError::InvalidFee);
+        }
         match fill_collection.insert_one(row.clone(), None).await {
             Ok(_) => {}
             Err(error) => {
@@ -834,7 +870,7 @@ mod tests {
                 gross_realized_pnl_account:d("2"), fee_account:d("0.1"),
                 fee_amount:Some(d("0.1")), fee_currency:Some("USD".into()),
                 fee_evidence_observed_at_ms:Some(1_700_000_000_000),
-                fee_conversion_rate:Some(Decimal::ONE),
+                fee_conversion_rate:Some(Decimal::ONE), fee_conversion_observed_at_ms:Some(1_700_000_000_000),
                 net_realized_pnl_account:d("1.9"), resulting_position_quantity:Decimal::ZERO,
                 account_currency:"USD".into(), observed_at_ms:1_700_000_000_000,
             }]
@@ -851,6 +887,7 @@ mod tests {
         let database = client.database(&database_name);
         let fills = database.collection::<mongodb::bson::Document>("broker_execution_ledger");
         let settlements = database.collection::<mongodb::bson::Document>("broker_position_settlements");
+        let fee_evidence = database.collection::<mongodb::bson::Document>("broker_execution_fee_evidence");
 
         let identity_a = close_identity();
         let mut partial_a = close_settlement();
@@ -866,7 +903,7 @@ mod tests {
         partial_a.fills[0].fee_account = d("0.05");
         partial_a.fills[0].net_realized_pnl_account = d("0.95");
         partial_a.fills[0].resulting_position_quantity = d("0.5");
-        persist_position_close_settlement(&fills, &settlements, &identity_a, "close-key-account-a", &partial_a)
+        persist_position_close_settlement(&fills, &settlements, &fee_evidence, &identity_a, "close-key-account-a", &partial_a)
             .await.unwrap();
 
         let mut settlement_a = partial_a.clone();
@@ -880,13 +917,13 @@ mod tests {
         late_fill.resulting_position_quantity = Decimal::ZERO;
         settlement_a.fills.push(late_fill);
         // Advance a previously settled partial close without rewriting its first fill.
-        persist_position_close_settlement(&fills, &settlements, &identity_a, "close-key-account-a", &settlement_a)
+        persist_position_close_settlement(&fills, &settlements, &fee_evidence, &identity_a, "close-key-account-a", &settlement_a)
             .await.unwrap();
         // Simulate a crash after immutable fill rows are durable but before the
         // summary write: replay must reconstruct the summary from the same rows.
         settlements.delete_one(doc! {"owner_uid":"owner-1","idempotency_key":"close-key-account-a"}, None)
             .await.unwrap();
-        persist_position_close_settlement(&fills, &settlements, &identity_a, "close-key-account-a", &settlement_a)
+        persist_position_close_settlement(&fills, &settlements, &fee_evidence, &identity_a, "close-key-account-a", &settlement_a)
             .await.unwrap();
 
         let mut identity_b = identity_a.clone();
@@ -900,14 +937,14 @@ mod tests {
         for fill in &mut settlement_b.fills {
             fill.account_id = "account-b".into();
         }
-        persist_position_close_settlement(&fills, &settlements, &identity_b, "close-key-account-b", &settlement_b)
+        persist_position_close_settlement(&fills, &settlements, &fee_evidence, &identity_b, "close-key-account-b", &settlement_b)
             .await.unwrap();
 
         assert_eq!(fills.count_documents(doc! {"owner_uid":"owner-1","broker_id":"exness","account_id":"account-a"}, None).await.unwrap(), 2);
         assert_eq!(fills.count_documents(doc! {"owner_uid":"owner-1","broker_id":"exness","account_id":"account-b"}, None).await.unwrap(), 2);
         assert_eq!(settlements.count_documents(doc! {"owner_uid":"owner-1","account_id":"account-a"}, None).await.unwrap(), 1);
         assert_eq!(settlements.count_documents(doc! {"owner_uid":"owner-1","account_id":"account-b"}, None).await.unwrap(), 1);
-        assert!(persist_position_close_settlement(&fills, &settlements, &identity_b, "close-key-account-a", &settlement_b)
+        assert!(persist_position_close_settlement(&fills, &settlements, &fee_evidence, &identity_b, "close-key-account-a", &settlement_b)
             .await.is_err());
         let _ = client.database(&database_name).drop(None).await;
     }
@@ -1010,7 +1047,7 @@ mod tests {
         let mut book=PositionBook::default();
         book.apply_fill(&fill("buy-1",FillSide::Buy,"1","10")).unwrap();
         let mut closing=fill("sell-1",FillSide::Sell,"1","12");
-        closing.fee=Some(FillFee{amount:d("0.5"),currency:"EUR".into(),to_account_rate:d("1.1")});
+        closing.fee=Some(FillFee{amount:d("0.5"),currency:"EUR".into(),to_account_rate:d("1.1"),conversion_observed_at_ms:1_700_000_000_000});
         let journal=book.apply_fill(&closing).unwrap();
         assert_eq!(journal.gross_realized_pnl_account,d("2"));
         assert_eq!(journal.fee_account,d("0.55"));
@@ -1056,7 +1093,7 @@ mod tests {
         let reports = vec![close_report("deal-1", "0.5", "12", Some(d("0.1")), Some("USD"), "0.5")];
         let settlement = settle_position_close(
             &close_position(crate::broker_contract::OrderSide::Buy), "USD", &reports,
-            &std::collections::HashMap::new(), "USD", Decimal::ONE, Decimal::ONE, 1_200,
+            &std::collections::HashMap::new(), 1_150, "USD", Decimal::ONE, Decimal::ONE, 1_200,
         ).unwrap();
         assert_eq!(settlement.gross_realized_pnl, d("1"));
         assert_eq!(settlement.fees_paid, d("0.1"));
@@ -1070,7 +1107,7 @@ mod tests {
         assert_eq!(
             settle_position_close(
                 &close_position(crate::broker_contract::OrderSide::Buy), "USD", &reports,
-                &std::collections::HashMap::new(), "USD", Decimal::ONE, Decimal::ONE, 1_200,
+                &std::collections::HashMap::new(), 1_150, "USD", Decimal::ONE, Decimal::ONE, 1_200,
             ),
             Err(AccountingError::InvalidFee),
         );
@@ -1082,13 +1119,13 @@ mod tests {
         assert_eq!(
             settle_position_close(
                 &close_position(crate::broker_contract::OrderSide::Sell), "USD", &reports,
-                &std::collections::HashMap::new(), "USD", Decimal::ONE, Decimal::ONE, 1_200,
+                &std::collections::HashMap::new(), 1_150, "USD", Decimal::ONE, Decimal::ONE, 1_200,
             ),
             Err(AccountingError::InvalidFee),
         );
         let rates = std::collections::HashMap::from([("EUR".to_owned(), d("1.1"))]);
         let settlement = settle_position_close(
-            &close_position(crate::broker_contract::OrderSide::Sell), "USD", &reports, &rates, "USD", Decimal::ONE, Decimal::ONE, 1_200,
+            &close_position(crate::broker_contract::OrderSide::Sell), "USD", &reports, &rates, 1_150, "USD", Decimal::ONE, Decimal::ONE, 1_200,
         ).unwrap();
         assert_eq!(settlement.gross_realized_pnl, d("2"));
         assert_eq!(settlement.fees_paid, d("0.22"));
@@ -1102,7 +1139,7 @@ mod tests {
         assert_eq!(
             settle_position_close(
                 &close_position(crate::broker_contract::OrderSide::Buy), "USD", &overfill,
-                &std::collections::HashMap::new(), "USD", Decimal::ONE, Decimal::ONE, 1_200,
+                &std::collections::HashMap::new(), 1_150, "USD", Decimal::ONE, Decimal::ONE, 1_200,
             ),
             Err(AccountingError::InvalidFill),
         );
@@ -1110,7 +1147,7 @@ mod tests {
         assert_eq!(
             settle_position_close(
                 &close_position(crate::broker_contract::OrderSide::Buy), "USD", &mismatch,
-                &std::collections::HashMap::new(), "USD", Decimal::ONE, Decimal::ONE, 1_200,
+                &std::collections::HashMap::new(), 1_150, "USD", Decimal::ONE, Decimal::ONE, 1_200,
             ),
             Err(AccountingError::InvalidFill),
         );
@@ -1136,7 +1173,7 @@ mod tests {
         let fee_rates = std::collections::HashMap::from([("USD".to_owned(), d("0.9"))]);
         let settlement = settle_position_close(
             &close_position(crate::broker_contract::OrderSide::Buy), "EUR", &reports,
-            &fee_rates, "USD", d("0.9"), Decimal::ONE, 1_200,
+            &fee_rates, 1_150, "USD", d("0.9"), Decimal::ONE, 1_200,
         ).unwrap();
         assert_eq!(settlement.gross_realized_pnl, d("1.8"));
         assert_eq!(settlement.fees_paid, d("0.09"));
@@ -1146,7 +1183,7 @@ mod tests {
         assert_eq!(
             settle_position_close(
                 &close_position(crate::broker_contract::OrderSide::Buy), "EUR", &reports,
-                &fee_rates, "USD", Decimal::ZERO, Decimal::ONE, 1_200,
+                &fee_rates, 1_150, "USD", Decimal::ZERO, Decimal::ONE, 1_200,
             ),
             Err(AccountingError::CurrencyMismatch),
         );
@@ -1156,7 +1193,7 @@ mod tests {
     fn invalid_fee_conversion_fails_closed() {
         let mut book=PositionBook::default();
         let mut bad=fill("buy-1",FillSide::Buy,"1","10");
-        bad.fee=Some(FillFee{amount:d("1"),currency:"EUR".into(),to_account_rate:Decimal::ZERO});
+        bad.fee=Some(FillFee{amount:d("1"),currency:"EUR".into(),to_account_rate:Decimal::ZERO,conversion_observed_at_ms:1_700_000_000_000});
         assert_eq!(book.apply_fill(&bad),Err(AccountingError::InvalidFee));
     }
 }
