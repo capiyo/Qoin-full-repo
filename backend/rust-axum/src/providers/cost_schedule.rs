@@ -196,6 +196,20 @@ mod tests {
     }
 
     #[test]
+    fn provider_owned_defaults_cover_exactly_the_five_historical_handlers() {
+        let schedules = [
+            crate::providers::alpaca::cost_schedule::default_schedule("AAPL", None),
+            crate::providers::exness::cost_schedule::default_schedule("EURUSD", Some("acct")),
+            crate::providers::binance_usdm::cost_schedule::default_schedule("BTCUSDT", None),
+            crate::providers::binance_spot::cost_schedule::default_schedule("BTCUSDT", None),
+            crate::providers::binance_coinm::cost_schedule::default_schedule("BTCUSD_PERP", None),
+        ];
+        let ids = schedules.iter().map(|schedule| schedule.provider_id.as_str()).collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(ids, ["alpaca", "binance_coinm", "binance_spot", "binance_usdm", "exness"].into_iter().collect());
+        for schedule in schedules { schedule.validate().unwrap(); }
+    }
+
+    #[test]
     fn run_override_precedes_account_and_provider_default() {
         let defaults = ProviderCostSchedule::conservative_assumed("exness", "EURUSD", Some("account-1"), false);
         let account = ProviderCostOverrides { commission_bps: Some(8.0), ..Default::default() };
