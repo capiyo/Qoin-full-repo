@@ -2196,3 +2196,12 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 - Added the shared presentation test to the web `test:backtest-ui` command and the React web workflow. The exact source test has been committed; it has not yet been observed passing.
 - The latest observed master commit at this update is `665b6921c29582ba4d6f7478cbe5a22191039236`. GitHub Actions runs for that head were queued (React web, React Native, engine checks, retired-terminal verification). Rust workspace and Axum-Drogon-MongoDB workflows were also queued for the earlier backend source commits `7c63ee0694c989ee36acabdedd088c0d1e7526e4` and `03841c378be16f6ac22989a304bd81263646486c`.
 - No local formatter, compiler, test runner, MongoDB service, or Android build was available through the repository connector. Keep Step 3 unverified until the exact-head CI and MongoDB persistence coverage report success.
+
+
+### Step 3 MongoDB persistence integration coverage — 2026-12-31
+
+- Extracted the production MongoDB account override load and persist operations into shared collection-scoped helpers used by the authenticated GET/PUT API and provider replay handlers.
+- Added an ignored MongoDB integration test, `mongodb_account_cost_overrides_persist_and_isolate_owner_provider_and_account`, which seeds a disposable database, writes through the production persistence helper, reads through the production load helper, round-trips signed funding overrides, verifies no leakage across owner/provider/account boundaries, and confirms disabled accounts cannot be updated.
+- Updated `.github/workflows/broker-integration-verification.yml` to run this test against its disposable MongoDB 7 service in addition to the existing scanner account-isolation test.
+- Added BSON round-trip unit tests for immutable schedule snapshots and account override documents.
+- Latest observed backend test commit: `e98aa42a0424922c7280c9531d63613d1ceec325`. No CI result has yet been returned for this commit; the MongoDB integration test is added but not yet observed passing.
