@@ -46,7 +46,16 @@ impl AlpacaBrokerAdapter {
             return Err(ContractError::InvalidAccount("Alpaca credential environment does not match the owner-linked connection".into()));
         }
         let base_url = match environment.as_str() {
-            "paper" => "https://paper-api.alpaca.markets",
+            "paper" => {
+                let configured = std::env::var("ALPACA_BASE_URL")
+                    .unwrap_or_else(|_| "https://paper-api.alpaca.markets".to_owned());
+                if configured.trim_end_matches('/') != "https://paper-api.alpaca.markets" {
+                    return Err(ContractError::InvalidAccount(
+                        "ALPACA_BASE_URL must be the official Alpaca paper endpoint for paper accounts".into()
+                    ));
+                }
+                "https://paper-api.alpaca.markets"
+            }
             "live" => "https://api.alpaca.markets",
             _ => return Err(ContractError::InvalidAccount("Alpaca account environment must be paper or live".into())),
         };
@@ -63,6 +72,13 @@ impl AlpacaBrokerAdapter {
             .connect_timeout(Duration::from_secs(5)).timeout(Duration::from_secs(12))
             .redirect(reqwest::redirect::Policy::none()).build()
             .map_err(|_| ContractError::Broker("Alpaca HTTP client initialization failed".into()))?;
+        let data_url = std::env::var("ALPACA_DATA_URL")
+            .unwrap_or_else(|_| "https://data.alpaca.markets".to_owned());
+        if data_url.trim_end_matches('/') != "https://data.alpaca.markets" {
+            return Err(ContractError::InvalidAccount(
+                "ALPACA_DATA_URL must be https://data.alpaca.markets".into()
+            ));
+        }
         Ok(AlpacaSession { http, credentials, base_url, data_url:"https://data.alpaca.markets", environment })
     }
 
