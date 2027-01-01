@@ -2044,6 +2044,30 @@ mod tests {
     }
 
     #[test]
+    fn quote_less_event_does_not_cancel_pending_paper_order() {
+        let mut account = PaperAccount::new(config());
+        account.pending = Some(PendingAction {
+            action: "buy".into(),
+            signal_ts_ms: 800,
+            remaining_quantity: Some(1.0),
+            order_id: "poke-pending-no-quote".into(),
+            eligible_after_ms: 800,
+        });
+        let provider_event = event(900, None, None);
+        let (signal, version) = build_poke_signal(&provider_event, None);
+        let (record, trade) = account.process(
+            &provider_event, &signal, "cycle-no-quote-pending", &version, None, None,
+        );
+
+        assert_eq!(record.action, "neutral");
+        assert_eq!(record.reject_reason, None);
+        assert_eq!(record.execution, "no_action");
+        assert!(trade.is_none());
+        assert_eq!(account.pending.as_ref().map(|pending| pending.action.as_str()), Some("buy"));
+        assert_eq!(account.latest_order.as_ref().map(|order| order.status.as_str()), Some("pending_market_data"));
+    }
+
+    #[test]
     fn exact_poke_adaptive_decision_survives_restore_for_event_retry() {
         let mut session = PaperSession::start("cycle-decision-retry".into(), &[config()]).unwrap();
         let expected = adaptive_decision("BTCUSDT", "venue-a", "buy");
