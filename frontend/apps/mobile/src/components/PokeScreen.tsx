@@ -489,7 +489,6 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
               <Metric label="Unrealized" value={money(selectedAccount.unrealized_pnl, currency)} />
               <Metric label="Drawdown" value={`${selectedAccount.max_drawdown_pct.toFixed(2)}%`} />
               <Metric label="Fees paid" value={money(selectedAccount.fees_paid, currency)} />
-              <Metric label="Funding paid / credited" value={money(selectedAccount.funding_paid ?? 0, currency)} />
               <Metric label="Funding paid / received" value={money(selectedAccount.funding_paid, currency)} />
               <Metric label="Funding cost source" value={selectedAccount.cost_schedule?.funding?.source ?? selectedAccount.cost_schedule?.funding?.availability ?? "unavailable"} />
               <Metric label="Events / decisions" value={`${selectedAccount.events} / ${selectedAccount.decisions}`} />
