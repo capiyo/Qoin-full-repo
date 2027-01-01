@@ -515,9 +515,10 @@ impl PaperAccount {
                 _ => return Err(format!("provider {venue} has no registered funding-rate provenance URL")),
             };
             let reference = format!("{provider_reference}; provider event {venue}:{symbol}:{} at {}", event.event_id, event.ts_ms);
-            self.config.cost_schedule.as_mut()
-                .ok_or_else(|| "Poke cost schedule disappeared while applying provider funding".to_owned())?
-                .apply_published_funding_observations(&[rate], &reference)?;
+            // Keep the immutable provider/account baseline schedule unchanged.
+            // The exact observed rate and URL provenance are recorded per event
+            // below; this also preserves the Assumed fallback for a later interval
+            // if the live provider feed misses a subsequent settlement event.
             (rate, 1_u32, "published".to_owned(), reference, Some(event.ts_ms))
         } else if is_funding_event {
             let schedule = self.config.cost_schedule.as_ref().expect("validated cost schedule");
@@ -1706,7 +1707,7 @@ mod tests {
         assert!((account.funding_cost_history[1].amount - 0.2).abs() < 1e-9);
         assert_eq!(
             account.config.cost_schedule.as_ref().unwrap().funding.source,
-            Some(crate::providers::cost_schedule::CostSource::Published)
+            Some(crate::providers::cost_schedule::CostSource::Assumed)
         );
 
         let restored: PaperAccount = serde_json::from_value(
@@ -1717,7 +1718,7 @@ mod tests {
         assert!((restored.position.as_ref().unwrap().funding_paid - 0.6).abs() < 1e-9);
         assert_eq!(
             restored.config.cost_schedule.as_ref().unwrap().funding.source,
-            Some(crate::providers::cost_schedule::CostSource::Published)
+            Some(crate::providers::cost_schedule::CostSource::Assumed)
         );
     }
 
