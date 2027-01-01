@@ -1634,6 +1634,85 @@ mod tests {
             provider_metadata_fingerprint: None, funding_interval_ms: None,
             cost_overrides: Default::default(), cost_schedule: None }
     }
+    #[test]
+    fn paper_funding_costs_use_assumed_schedule_then_published_provider_rate_and_survive_restore() {
+        let mut cfg = config();
+        cfg.venue = "binance_usdm".into();
+        cfg.funding_interval_ms = Some(1_000);
+        cfg.cost_schedule = Some(crate::providers::cost_schedule::ProviderCostSchedule::conservative_assumed(
+            "binance_usdm", "binance_usdm:BTCUSDT", None, true,
+        ));
+        let mut account = PaperAccount::new(cfg);
+        account.last_bid = Some(100.0);
+        account.position = Some(OpenPosition {
+            entry_ts_ms: 1_000,
+            entry_event_id: "entry".into(),
+            quantity: 2.0,
+            entry_price: 100.0,
+            last_funding_accrual_ms: Some(1_000),
+            ..OpenPosition::default()
+        });
+
+        let assumed_event = event(3_000, Some(99.99), Some(100.01));
+        account.apply_funding_costs(&assumed_event).unwrap();
+        assert!((account.funding_paid - 0.4).abs() < 1e-9);
+        assert!((account.cash - (20_000.0 - 0.4)).abs() < 1e-9);
+        assert_eq!(account.funding_cost_history.len(), 1);
+        assert_eq!(account.funding_cost_history[0].source, "assumed");
+        assert_eq!(account.funding_cost_history[0].interval_count, 2);
+
+        let mut published_event = event(4_000, Some(99.99), Some(100.01));
+        published_event.event_type = "funding".into();
+        published_event.funding_rate = Some(0.0005);
+        account.apply_funding_costs(&published_event).unwrap();
+        assert!((account.funding_paid - 0.5).abs() < 1e-9);
+        assert!((account.realized_pnl + 0.5).abs() < 1e-9);
+        assert_eq!(account.funding_cost_history.len(), 2);
+        assert_eq!(account.funding_cost_history[1].source, "published");
+        assert!((account.funding_cost_history[1].amount - 0.1).abs() < 1e-9);
+        assert_eq!(
+            account.config.cost_schedule.as_ref().unwrap().funding.source,
+            Some(crate::providers::cost_schedule::CostSource::Published)
+        );
+
+        let restored: PaperAccount = serde_json::from_value(
+            serde_json::to_value(&account).unwrap(),
+        ).unwrap();
+        assert!((restored.funding_paid - 0.5).abs() < 1e-9);
+        assert_eq!(restored.funding_cost_history.len(), 2);
+        assert_eq!(restored.position.as_ref().unwrap().funding_paid, 0.5);
+        assert_eq!(
+            restored.config.cost_schedule.as_ref().unwrap().funding.source,
+            Some(crate::providers::cost_schedule::CostSource::Published)
+        );
+    }
+
+    #[test]
+    fn invalid_provider_funding_event_fails_closed_without_changing_paper_cash() {
+        let mut cfg = config();
+        cfg.venue = "binance_usdm".into();
+        cfg.funding_interval_ms = Some(1_000);
+        cfg.cost_schedule = Some(crate::providers::cost_schedule::ProviderCostSchedule::conservative_assumed(
+            "binance_usdm", "binance_usdm:BTCUSDT", None, true,
+        ));
+        let mut account = PaperAccount::new(cfg);
+        account.position = Some(OpenPosition {
+            entry_ts_ms: 1_000,
+            entry_event_id: "entry".into(),
+            quantity: 2.0,
+            entry_price: 100.0,
+            last_funding_accrual_ms: Some(1_000),
+            ..OpenPosition::default()
+        });
+        let before_cash = account.cash;
+        let mut invalid = event(2_000, Some(99.99), Some(100.01));
+        invalid.event_type = "funding".into();
+        invalid.funding_rate = Some(1.5);
+        assert!(account.apply_funding_costs(&invalid).is_err());
+        assert_eq!(account.cash, before_cash);
+        assert_eq!(account.funding_cost_history.len(), 0);
+    }
+
     fn event(ts_ms: i64, bid: Option<f64>, ask: Option<f64>) -> MarketEvent {
         MarketEvent { event_id: format!("e{ts_ms}"), venue: "venue-a".into(), symbol: "BTCUSDT".into(),
             event_type: "book".into(), ts_ms, price: None, size: None, side: None, bid, ask,
