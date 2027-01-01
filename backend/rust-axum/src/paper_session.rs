@@ -686,6 +686,25 @@ impl PaperAccount {
         Ok(())
     }
 
+    fn cancel_pending_entry_for_pause(&mut self, event_ts_ms: i64, cycle_id: &str) {
+        let Some(pending) = self.pending.take() else { return; };
+        if pending.action != "buy" {
+            self.pending = Some(pending);
+            return;
+        }
+        self.record_order(PaperOrderLifecycle {
+            order_id: if pending.order_id.is_empty() {
+                format!("poke:{}:{}:{}:{}", cycle_id, self.config.venue,
+                    self.config.symbol, pending.signal_ts_ms)
+            } else { pending.order_id.clone() },
+            side: "buy".to_owned(), status: "cancelled".to_owned(),
+            created_at_ms: pending.signal_ts_ms, updated_at_ms: event_ts_ms,
+            requested_quantity: pending.remaining_quantity, filled_quantity: None,
+            remaining_quantity: pending.remaining_quantity, average_fill_price: None,
+            fees_paid: 0.0, reject_reason: Some("cancelled_by_session_pause".to_owned()),
+        });
+    }
+
     fn record_order(&mut self, mut order: PaperOrderLifecycle) {
         if let Some(previous) = self.latest_order.as_ref()
             .filter(|previous| previous.order_id == order.order_id).cloned() {
@@ -1553,30 +1572,7 @@ impl PaperSession {
         }
     }
     pub fn pause(&mut self) {
-        if !self.active || self.paused { return; }
-        self.paused = true;
-        let paused_at_ms = chrono::Utc::now().timestamp_millis();
-        let cycle_id = self.cycle_id.as_deref().unwrap_or("unknown").to_owned();
-        for account in self.accounts.values_mut() {
-            if let Some(pending) = account.pending.take() {
-                if pending.action == "buy" {
-                    account.record_order(PaperOrderLifecycle {
-                        order_id: if pending.order_id.is_empty() {
-                            format!("poke:{}:{}:{}:{}", cycle_id, account.config.venue,
-                                account.config.symbol, pending.signal_ts_ms)
-                        } else { pending.order_id.clone() },
-                        side: "buy".to_owned(), status: "cancelled".to_owned(),
-                        created_at_ms: pending.signal_ts_ms, updated_at_ms: paused_at_ms,
-                        requested_quantity: pending.remaining_quantity, filled_quantity: None,
-                        remaining_quantity: pending.remaining_quantity, average_fill_price: None,
-                        fees_paid: 0.0, reject_reason: Some("cancelled_by_session_pause".to_owned()),
-                    });
-                } else {
-                    // A pending reduce-only exit remains eligible while paused.
-                    account.pending = Some(pending);
-                }
-            }
-        }
+        if self.active { self.paused = true; }
     }
     pub fn resume(&mut self) { if self.active { self.paused = false; } }
     pub fn is_active(&self) -> bool { self.active && !self.paused }
@@ -1899,6 +1895,8 @@ impl PaperSession {
         scanner_decision: Option<&ScannerPokeDecision>,
     ) -> Option<(PaperMirrorRecord, Option<PaperTradeRecord>)> {
         if !self.active { return None; }
+        let paused = self.paused;
+        let cycle_id = self.cycle_id.as_deref().unwrap_or("unknown").to_owned();
         let key = format!("{}::{}", event.venue, event.symbol);
         let account = self.accounts.get_mut(&key)?;
         if event.event_id.trim().is_empty() || event.ts_ms <= 0 {
@@ -1911,7 +1909,9 @@ impl PaperSession {
             return None;
         }
         account.record_provider_event(event);
-        let cycle_id = self.cycle_id.as_deref().unwrap_or("unknown");
+        if paused {
+            account.cancel_pending_entry_for_pause(event.ts_ms, &cycle_id);
+        }
         // An Adaptive Mechanics decision is executable only for the exact
         // provider event whose completed activity window produced and stored it.
         // This prevents a delayed/replayed caller from attaching an older
@@ -1924,7 +1924,7 @@ impl PaperSession {
         // Poke builds its execution signal only from the provider event and
         // the exact Scanner decision. No Live signal or Live diagnostics enter.
         let (poke_signal, poke_strategy_version) = build_poke_signal(event, exact_adaptive_decision);
-        Some(account.process(event, &poke_signal, cycle_id, &poke_strategy_version, exact_adaptive_decision, scanner_decision))
+        Some(account.process(event, &poke_signal, &cycle_id, &poke_strategy_version, exact_adaptive_decision, scanner_decision))
     }
     pub fn snapshot(&self) -> PaperSessionSnapshot {
         let accounts = self.accounts.values().map(|account| {
@@ -3359,12 +3359,17 @@ mod tests {
         session.process_event(&entry, &decision("buy"), "v1").unwrap();
         assert!(session.accounts["venue-a::BTCUSDT"].pending.is_some());
         session.pause();
+        assert!(session.snapshot().accounts[0].pending_action.is_some());
+        assert!(session.snapshot().accounts[0].paused);
+        assert_eq!(session.instrument_worker_keys("owner-a").len(), 1,
+            "paused sessions retain their leased provider worker for protective exits");
+        let mut paused_quote_gap = event(1_500, None, None);
+        paused_quote_gap.event_id = "pause-entry-cancel".into();
+        session.process_event_with_scanner_decision("owner-a", &paused_quote_gap, None).unwrap();
         let account = &session.snapshot().accounts[0];
-        assert!(account.paused);
+        assert!(account.pending_action.is_none());
         assert_eq!(account.latest_order.as_ref().map(|order| order.reject_reason.as_deref()),
             Some(Some("cancelled_by_session_pause")));
-        assert!(session.instrument_worker_keys("owner-a").len() == 1,
-            "paused sessions retain their leased provider worker for protective exits");
 
         let account = session.accounts.get_mut("venue-a::BTCUSDT").unwrap();
         account.position = Some(OpenPosition {
