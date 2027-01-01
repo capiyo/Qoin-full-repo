@@ -1683,7 +1683,7 @@ mod tests {
         published_event.funding_rate = Some(0.0005);
         account.apply_funding_costs(&published_event).unwrap();
         assert!((account.funding_paid - 0.6).abs() < 1e-9);
-        assert!((account.realized_pnl + 0.5).abs() < 1e-9);
+        assert!((account.realized_pnl + 0.6).abs() < 1e-9);
         assert_eq!(account.funding_cost_history.len(), 2);
         assert_eq!(account.funding_cost_history[1].source, "published");
         assert!((account.funding_cost_history[1].amount - 0.2).abs() < 1e-9);
@@ -1695,7 +1695,7 @@ mod tests {
         let restored: PaperAccount = serde_json::from_value(
             serde_json::to_value(&account).unwrap(),
         ).unwrap();
-        assert!((restored.funding_paid - 0.5).abs() < 1e-9);
+        assert!((restored.funding_paid - 0.6).abs() < 1e-9);
         assert_eq!(restored.funding_cost_history.len(), 2);
         assert_eq!(restored.position.as_ref().unwrap().funding_paid, 0.5);
         assert_eq!(
