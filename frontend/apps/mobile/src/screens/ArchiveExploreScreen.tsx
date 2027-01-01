@@ -627,11 +627,22 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
           return;
         }
       }
-      const next = !current.active ? await startQoinInstrumentPoke(item.engineSymbol, item.engineVenue)
-        : current.paused ? await resumeQoinInstrumentPoke(item.engineSymbol, item.engineVenue)
-        : await pauseQoinInstrumentPoke(item.engineSymbol, item.engineVenue);
-      setCardPokeByInstrument((state) => ({ ...state, [key]: next }));
-      Alert.alert("Instrument Poke", next.active ? (next.paused ? item.symbol + " Poke paused." : item.symbol + " Poke is running independently.") : item.symbol + " Poke stopped.");
+      const action = !current.active ? "start" : current.paused ? "resume" : "pause";
+      if (action === "start") await startQoinInstrumentPoke(item.engineSymbol, item.engineVenue);
+      else if (action === "resume") await resumeQoinInstrumentPoke(item.engineSymbol, item.engineVenue);
+      else await pauseQoinInstrumentPoke(item.engineSymbol, item.engineVenue);
+      // Confirm the durable owner-scoped card snapshot before claiming success.
+      const confirmed = await getQoinInstrumentPoke(item.engineSymbol, item.engineVenue);
+      const lifecycleConfirmed = action === "start" || action === "resume"
+        ? confirmed.active && !confirmed.paused
+        : confirmed.paused;
+      if (!lifecycleConfirmed) {
+        throw new Error("Instrument Poke request was accepted, but the authoritative backend snapshot does not confirm the requested state.");
+      }
+      setCardPokeByInstrument((state) => ({ ...state, [key]: confirmed }));
+      Alert.alert("Instrument Poke", action === "pause"
+        ? item.symbol + " Poke paused and confirmed by the backend."
+        : item.symbol + " Poke is running and confirmed by the backend.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Instrument Poke action failed.";
       Alert.alert("Instrument Poke", message);
@@ -643,9 +654,13 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
     if (cardPokeBusyByInstrument[key]) return;
     setCardPokeBusyByInstrument((current) => ({ ...current, [key]: true }));
     try {
-      const next = await stopQoinInstrumentPoke(item.engineSymbol, item.engineVenue);
-      setCardPokeByInstrument((state) => ({ ...state, [key]: next }));
-      Alert.alert("Instrument Poke", item.symbol + " Poke stopped. Its simulated ledger is retained.");
+      await stopQoinInstrumentPoke(item.engineSymbol, item.engineVenue);
+      const confirmed = await getQoinInstrumentPoke(item.engineSymbol, item.engineVenue);
+      if (confirmed.active || confirmed.paused) {
+        throw new Error("Instrument Poke stop was accepted, but the authoritative backend snapshot still reports an active session.");
+      }
+      setCardPokeByInstrument((state) => ({ ...state, [key]: confirmed }));
+      Alert.alert("Instrument Poke", item.symbol + " Poke stopped and confirmed by the backend. Its simulated ledger is retained.");
     } catch (error) { Alert.alert("Instrument Poke", error instanceof Error ? error.message : "Instrument Poke could not be stopped."); }
     finally { setCardPokeBusyByInstrument((current) => ({ ...current, [key]: false })); }
   };

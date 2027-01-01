@@ -20,11 +20,12 @@ export function DashboardScreen() {
   const [pokeHistory, setPokeHistory] = useState<{ decisions: Record<string, unknown>[]; trades: Record<string, unknown>[] } | null>(null);
   const [pokeBusy, setPokeBusy] = useState(false);
   const [pokeMessage, setPokeMessage] = useState("");
-  const [pokeSymbol, setPokeSymbol] = useState("BTCUSDT");
-  const [pokeVenue, setPokeVenue] = useState("binance_usdm");
-  const [pokeCurrency, setPokeCurrency] = useState("USDT");
-  const [pokeCapital, setPokeCapital] = useState("100");
-  const [pokeNotional, setPokeNotional] = useState("25");
+  const [pokeSymbol, setPokeSymbol] = useState("");
+  const [pokeVenue, setPokeVenue] = useState("");
+  const [pokeCapital, setPokeCapital] = useState("");
+  const [pokeNotional, setPokeNotional] = useState("");
+  const [pokeFee, setPokeFee] = useState("");
+  const [pokeSlippage, setPokeSlippage] = useState("");
   const [pokeStopLoss, setPokeStopLoss] = useState("");
   const [pokeTakeProfit, setPokeTakeProfit] = useState("");
   const [pokeTrailingStop, setPokeTrailingStop] = useState("");
@@ -47,9 +48,10 @@ export function DashboardScreen() {
       if (account) {
         setPokeSymbol(account.symbol);
         setPokeVenue(account.venue);
-        setPokeCurrency(account.quote_currency);
         setPokeCapital(String(account.initial_cash));
         setPokeNotional(String(account.notional_per_trade));
+        setPokeFee(String(account.fee_bps));
+        setPokeSlippage(String(account.slippage_bps));
         setPokeStopLoss(account.stop_loss_bps == null ? "" : String(account.stop_loss_bps));
         setPokeTakeProfit(account.take_profit_bps == null ? "" : String(account.take_profit_bps));
         setPokeTrailingStop(account.trailing_stop_bps == null ? "" : String(account.trailing_stop_bps));
@@ -62,9 +64,11 @@ export function DashboardScreen() {
   const savePokeConfiguration = async () => {
     const initialCash = Number(pokeCapital);
     const notional = Number(pokeNotional);
-    if (!pokeSymbol.trim() || !pokeVenue.trim() || !pokeCurrency.trim() ||
-        !Number.isFinite(initialCash) || !Number.isFinite(notional) ||
-        initialCash <= 0 || notional <= 0 || notional > initialCash ||
+    const fee = Number(pokeFee);
+    const slippage = Number(pokeSlippage);
+    if (!pokeSymbol.trim() || !pokeVenue.trim() ||
+        !Number.isFinite(initialCash) || !Number.isFinite(notional) || !Number.isFinite(fee) || !Number.isFinite(slippage) ||
+        initialCash <= 0 || notional <= 0 || notional > initialCash || fee < 0 || fee > 100 || slippage < 0 || slippage > 100 ||
         [pokeStopLoss,pokeTakeProfit,pokeTrailingStop].some(value => value.trim() !== "" && (!Number.isFinite(Number(value)) || Number(value) <= 0 || Number(value) > 10_000))) {
       setPokeMessage("Enter a valid instrument, venue, currency, capital and notional.");
       return;
@@ -80,21 +84,28 @@ export function DashboardScreen() {
         paper_accounts: [{
           symbol: pokeSymbol.trim().toUpperCase(),
           venue: pokeVenue.trim().toLowerCase(),
-          quote_currency: pokeCurrency.trim().toUpperCase(),
+          quote_currency: "",
           initial_cash: initialCash,
           notional_per_trade: notional,
-          contract_multiplier: 1,
-          quantity_step: 0.000001,
+          contract_multiplier: 0,
+          quantity_step: 0,
           reinvest_profits: true,
-          fee_bps: 10,
-          slippage_bps: 5,
+          fee_bps: fee,
+          slippage_bps: slippage,
           stop_loss_bps: pokeStopLoss.trim() ? Number(pokeStopLoss) : null,
           take_profit_bps: pokeTakeProfit.trim() ? Number(pokeTakeProfit) : null,
           trailing_stop_bps: pokeTrailingStop.trim() ? Number(pokeTrailingStop) : null,
         }],
       });
       await refreshPoke();
-      setPokeMessage("Poke configuration saved. Session runs continuously until stopped.");
+      const confirmedConfig = await getQoinPokeConfig();
+      const saved = confirmedConfig.config.paper_accounts[0];
+      if (!saved || saved.symbol !== pokeSymbol.trim().toUpperCase() || saved.venue !== pokeVenue.trim().toLowerCase()
+          || saved.initial_cash !== initialCash || saved.notional_per_trade !== notional
+          || saved.fee_bps !== fee || saved.slippage_bps !== slippage) {
+        throw new Error("Poke configuration was accepted, but the authoritative owner configuration could not be confirmed.");
+      }
+      setPokeMessage("Poke configuration saved and confirmed by the backend. Session runs continuously until stopped.");
     } catch (error) {
       setPokeMessage(error instanceof Error ? error.message : "Poke configuration could not be saved.");
     } finally {
@@ -133,6 +144,13 @@ export function DashboardScreen() {
         await stopQoinPoke();
       }
       await refreshPoke();
+      const confirmed = await getQoinPokeSession();
+      const ok = action === "start" || action === "resume"
+        ? confirmed.active && !confirmed.paused
+        : action === "pause" ? confirmed.paused
+        : !confirmed.active && !confirmed.paused;
+      if (!ok) throw new Error("Poke request was accepted, but the authoritative backend snapshot does not confirm the requested state.");
+      setPoke(confirmed);
     } catch (error) {
       setPokeMessage(error instanceof Error ? error.message : "Poke action could not be completed.");
       await refreshPoke();
@@ -190,13 +208,15 @@ export function DashboardScreen() {
           <Text style={styles.pokeDescription}>
             {poke?.accounts?.length ?? 0} simulated instrument accounts · server-side session · real orders disabled
           </Text>
+          <Text style={styles.pokeDescription}>Quote currency, contract multiplier, quantity increment and activity units are resolved from validated provider metadata. Missing metadata blocks execution.</Text>
           <View style={styles.pokeConfig}>
             <TextInput accessibilityLabel="Poke instrument" value={pokeSymbol} onChangeText={setPokeSymbol} autoCapitalize="characters" placeholder="Instrument (BTCUSDT)" placeholderTextColor={colors.textMuted} style={styles.pokeInput} editable={!poke?.active && !poke?.paused} />
             <TextInput accessibilityLabel="Poke venue" value={pokeVenue} onChangeText={setPokeVenue} autoCapitalize="none" placeholder="Venue ID" placeholderTextColor={colors.textMuted} style={styles.pokeInput} editable={!poke?.active && !poke?.paused} />
             <View style={styles.pokeConfigRow}>
-              <TextInput accessibilityLabel="Poke quote currency" value={pokeCurrency} onChangeText={setPokeCurrency} autoCapitalize="characters" placeholder="Currency" placeholderTextColor={colors.textMuted} style={[styles.pokeInput, styles.pokeInputHalf]} editable={!poke?.active && !poke?.paused} />
               <TextInput accessibilityLabel="Poke starting capital" value={pokeCapital} onChangeText={setPokeCapital} keyboardType="decimal-pad" placeholder="Capital" placeholderTextColor={colors.textMuted} style={[styles.pokeInput, styles.pokeInputHalf]} editable={!poke?.active && !poke?.paused} />
               <TextInput accessibilityLabel="Poke entry notional" value={pokeNotional} onChangeText={setPokeNotional} keyboardType="decimal-pad" placeholder="Notional" placeholderTextColor={colors.textMuted} style={[styles.pokeInput, styles.pokeInputHalf]} editable={!poke?.active && !poke?.paused} />
+              <TextInput accessibilityLabel="Poke fee basis points" value={pokeFee} onChangeText={setPokeFee} keyboardType="decimal-pad" placeholder="Fee bps (required)" placeholderTextColor={colors.textMuted} style={[styles.pokeInput, styles.pokeInputHalf]} editable={!poke?.active && !poke?.paused} />
+              <TextInput accessibilityLabel="Poke slippage basis points" value={pokeSlippage} onChangeText={setPokeSlippage} keyboardType="decimal-pad" placeholder="Slippage bps (required)" placeholderTextColor={colors.textMuted} style={[styles.pokeInput, styles.pokeInputHalf]} editable={!poke?.active && !poke?.paused} />
               <TextInput accessibilityLabel="Poke stop loss basis points" value={pokeStopLoss} onChangeText={setPokeStopLoss} keyboardType="decimal-pad" placeholder="Stop loss bps" placeholderTextColor={colors.textMuted} style={[styles.pokeInput, styles.pokeInputHalf]} editable={!poke?.active && !poke?.paused} />
               <TextInput accessibilityLabel="Poke take profit basis points" value={pokeTakeProfit} onChangeText={setPokeTakeProfit} keyboardType="decimal-pad" placeholder="Take profit bps" placeholderTextColor={colors.textMuted} style={[styles.pokeInput, styles.pokeInputHalf]} editable={!poke?.active && !poke?.paused} />
               <TextInput accessibilityLabel="Poke trailing stop basis points" value={pokeTrailingStop} onChangeText={setPokeTrailingStop} keyboardType="decimal-pad" placeholder="Trailing bps" placeholderTextColor={colors.textMuted} style={[styles.pokeInput, styles.pokeInputHalf]} editable={!poke?.active && !poke?.paused} />
