@@ -1435,6 +1435,7 @@ pub struct PaperAccountSnapshot {
     #[serde(default)] pub funding_cost_history: Vec<PaperFundingCostRecord>,
     pub max_drawdown_pct: f64,
     #[serde(default)] pub max_drawdown_pct_limit: Option<f64>,
+    #[serde(default)] pub risk_halt_active: bool,
     pub events: u64, pub decisions: u64, pub buy_signals: u64, pub sell_signals: u64,
     pub wait_signals: u64, pub entries: u64, pub exits: u64, pub wins: u64, pub losses: u64,
     pub win_rate_pct: f64, pub net_winning_pnl: f64, pub net_losing_pnl: f64, pub profit_factor: Option<f64>, pub skipped_entries: u64,
@@ -1825,6 +1826,8 @@ impl PaperSession {
                 funding_cost_history: account.funding_cost_history.clone(),
                 max_drawdown_pct: account.max_drawdown_pct,
                 max_drawdown_pct_limit: account.config.max_drawdown_pct_limit,
+                risk_halt_active: account.config.max_drawdown_pct_limit
+                    .is_some_and(|limit| account.max_drawdown_pct >= limit),
                 events: account.events, decisions: account.decisions, buy_signals: account.buy_signals,
                 sell_signals: account.sell_signals, wait_signals: account.wait_signals,
                 entries: account.entries, exits: account.exits, wins: account.wins, losses: account.losses,
@@ -2843,6 +2846,7 @@ mod tests {
         let account = session.accounts.get_mut("venue-a::BTCUSDT").unwrap();
         account.pending_exit_reason = Some("adaptive_edge_invalidated".into());
         account.config.max_drawdown_pct_limit = Some(12.5);
+        account.max_drawdown_pct = 12.5;
         account.position = Some(OpenPosition {
             entry_ts_ms: 1_000,
             entry_event_id: "entry-event".into(),
@@ -2856,6 +2860,7 @@ mod tests {
         let account = &snapshot.accounts[0];
         assert_eq!(account.pending_exit_reason.as_deref(), Some("adaptive_edge_invalidated"));
         assert_eq!(account.max_drawdown_pct_limit, Some(12.5));
+        assert!(account.risk_halt_active);
         assert_eq!(
             account.open_position.as_ref().and_then(|position| position.adaptive_edge_id.as_deref()),
             Some("edge-entry-1"),
