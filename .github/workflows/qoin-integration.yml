@@ -247,6 +247,9 @@ jobs:
             );
           '
           POKE_CONFIG='{"minimum_observations":1,"minimum_signal_evaluations":1,"session_minutes":0,"mode":"paper","paper_accounts":[{"symbol":"BTCUSDT","venue":"ci-poke","quote_currency":"USDT","initial_cash":20000,"notional_per_trade":2000,"contract_multiplier":1,"quantity_step":0.000001,"reinvest_profits":true,"fee_bps":10,"slippage_bps":5,"execution_latency_ms":0,"max_order_age_ms":60000}]}'
+          POKE_CONFIG_WITHOUT_COSTS='{"minimum_observations":1,"minimum_signal_evaluations":1,"session_minutes":0,"mode":"paper","paper_accounts":[{"symbol":"BTCUSDT","venue":"ci-poke","quote_currency":"USDT","initial_cash":20000,"notional_per_trade":2000,"contract_multiplier":1,"quantity_step":0.000001,"reinvest_profits":true,"execution_latency_ms":0,"max_order_age_ms":60000}]}'
+          missing_cost_status=$(curl -sS -o /tmp/poke-missing-costs.json -w '%{http_code}' -X PUT http://127.0.0.1:8080/api/v1/poke/config -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data "$POKE_CONFIG_WITHOUT_COSTS")
+          test "$missing_cost_status" = "422"
           poke_unauthenticated_status=$(curl -sS -o /tmp/poke-unauthorized.json -w '%{http_code}' http://127.0.0.1:8080/api/v1/poke)
           test "$poke_unauthenticated_status" = "401"
           curl -fsS -X PUT http://127.0.0.1:8080/api/v1/poke/config -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data "$POKE_CONFIG" >/tmp/poke-config-owner-a.json
