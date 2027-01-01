@@ -2634,6 +2634,41 @@ pub(crate) async fn dispatch_state_paced_order(
     submission.order.account_id = account_id.clone();
     submission.order.client_order_id = client_order_id;
     if requires_live_entry_session(submission.order.reduce_only) {
+        let archive_now_ms = chrono::Utc::now().timestamp_millis();
+        let archive_fresh_cutoff_ms = archive_now_ms.saturating_sub(120_000_i64);
+        let opportunities = state.database.collection::<Document>("instrument_opportunities");
+        let archived_start = match opportunities.find_one(doc! {
+            "owner_uid": &owner_uid,
+            "instrument_id": &submission.order.instrument_id,
+            "status": "active",
+            "validation_state": "validated",
+            "edge_validated": true,
+            "cost_model_verified": true,
+            "risk_approved": true,
+            "net_edge_bps": { "$gt": 0.0 },
+            "decision": { "$in": ["BUY", "SELL"] },
+            "engine_action": "START",
+            "live_timing_eligible": true,
+            "signal_ts_ms": { "$gte": archive_fresh_cutoff_ms, "$lte": archive_now_ms + 5_000_i64 },
+            "validation_evidence_observed_at_ms": { "$gte": archive_fresh_cutoff_ms, "$lte": archive_now_ms },
+            "validation_evidence_expires_at_ms": { "$gt": archive_now_ms },
+            "expires_at_ms": { "$gt": archive_now_ms },
+            "execution_authorized": false
+        }, None).await {
+            Ok(value) => value,
+            Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error": format!("Archive START revalidation unavailable: {error}"),
+                "dispatch_started": false
+            }))).into_response(),
+        };
+        if archived_start.is_none() {
+            return (StatusCode::CONFLICT, Json(serde_json::json!({
+                "error": "entry requires a currently fresh, validated Archive instrument with an explicit engine START",
+                "dispatch_started": false
+            }))).into_response();
+        }
+    }
+    if requires_live_entry_session(submission.order.reduce_only) {
         let pending_timing_exit = state.database.collection::<Document>("live_timing_exit_instructions")
             .find_one(doc! {
                 "owner_uid": &owner_uid,
