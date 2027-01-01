@@ -2350,6 +2350,7 @@ pub(crate) async fn run(){
     crate::backtest_sessions::spawn_recovery_worker(state.clone());
     crate::autonomous_backtest_supervisor::spawn_recovery_worker(state.clone());
     crate::scanner_worker::spawn_scanner_worker(state.clone());
+    crate::live_execution::spawn_live_order_queue_worker(state.clone());
     handlers::spawn_broker_execution_recovery_worker(state.clone());
     // Consume fully reconciled Live position outcomes even when no client is connected.
     // The shared Mongo lease fences replicas; learner checkpoints and outbox ack are
