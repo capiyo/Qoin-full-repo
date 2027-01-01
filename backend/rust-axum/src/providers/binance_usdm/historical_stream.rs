@@ -984,6 +984,7 @@ mod decimal_adapter_regression_tests {
                 base_currency: Some("BTC".into()), quote_currency: "USDT".into(),
                 settlement_currency: "USDT".into(), contract_multiplier: Decimal::ONE,
                 tick_size: Decimal::new(1, 1), quantity_step: Decimal::new(1, 3),
+                activity_threshold: None,
                 expiry_ts_ms: None, strike_price: None, option_right: None,
                 settlement_type: Some(crate::market_instrument::SettlementType::Cash),
                 exercise_style: None, margin_currency: Some("USDT".into()), inverse: false,
