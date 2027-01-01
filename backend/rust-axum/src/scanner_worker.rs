@@ -850,6 +850,79 @@ async fn persist_archive_opportunity(
     Ok(())
 }
 
+async fn persist_archive_edge_stop(
+    state: &AppState,
+    owner_uid: &str,
+    raw_instrument_id: &str,
+    canonical_instrument_id: &str,
+    reason: &str,
+    now_ms: i64,
+) {
+    let opportunities: Collection<Document> = state.database.collection("instrument_opportunities");
+    let mut cursor = match opportunities.find(doc! {
+        "owner_uid": owner_uid,
+        "status": "active",
+        "$or": [
+            { "instrument_id": raw_instrument_id },
+            { "native_symbol": raw_instrument_id },
+            { "instrument_id": canonical_instrument_id },
+            { "native_symbol": canonical_instrument_id }
+        ]
+    }, None).await {
+        Ok(cursor) => cursor,
+        Err(error) => {
+            tracing::warn!(error=%error, owner_uid, raw_instrument_id,
+                "Archive STOP candidates could not be loaded");
+            return;
+        }
+    };
+    loop {
+        match cursor.try_next().await {
+            Ok(Some(mut opportunity)) => {
+                let filter = opportunity.get("_id").cloned().map(|id| doc! {
+                    "_id": id, "owner_uid": owner_uid, "status": "active"
+                }).unwrap_or_else(|| doc! {
+                    "owner_uid": owner_uid,
+                    "instrument_id": opportunity.get_str("instrument_id").unwrap_or_default(),
+                    "status": "active"
+                });
+                match opportunities.update_one(filter, doc! { "$set": {
+                    "status": "edge_faded",
+                    "validation_state": "faded",
+                    "engine_action": "STOP",
+                    "execution_authorized": false,
+                    "removed_at_ms": now_ms,
+                    "removal_reason": reason
+                }}, None).await {
+                    Ok(result) if result.modified_count == 1 => {
+                        opportunity.insert("status", "edge_faded");
+                        opportunity.insert("validation_state", "faded");
+                        opportunity.insert("engine_action", "STOP");
+                        opportunity.insert("removed_at_ms", now_ms);
+                        let mut metrics = archive_opportunity_metrics(&opportunity);
+                        metrics.insert("removal_reason", reason);
+                        if let Err(error) = persist_archive_opportunity(
+                            state, &opportunity, "opportunity_removed", reason, metrics, now_ms,
+                        ).await {
+                            tracing::warn!(error=%error, owner_uid,
+                                "Archive STOP lifecycle event persistence failed");
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(error) => tracing::warn!(error=%error, owner_uid,
+                        "Archive STOP transition failed"),
+                }
+            }
+            Ok(None) => break,
+            Err(error) => {
+                tracing::warn!(error=%error, owner_uid,
+                    "Archive STOP cursor failed");
+                break;
+            }
+        }
+    }
+}
+
 fn archive_opportunity_metrics(opportunity: &Document) -> Document {
     doc! {
         "gross_edge_bps": opportunity.get("gross_edge_bps").cloned().unwrap_or(mongodb::bson::Bson::Null),
@@ -1123,6 +1196,13 @@ async fn dispatch_account_mechanics_decisions_for_owner(
                 )
             {
                 continue;
+            }
+            if is_exit_instruction {
+                persist_archive_edge_stop(
+                    state, owner_uid, raw_symbol, &instrument_id,
+                    "engine_emitted_CLOSE_or_EXIT_for_archived_instrument",
+                    chrono::Utc::now().timestamp_millis(),
+                ).await;
             }
             let client_order_id = match crate::live_execution::deterministic_client_order_id(&account_mechanics_decision_id, &account_id) {
                 Ok(value) => value,
