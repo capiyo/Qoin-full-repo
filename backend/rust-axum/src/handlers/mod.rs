@@ -8989,7 +8989,7 @@ pub(crate) async fn ingest(
                     // matured outcome queue, edge lifecycle and timing calibration.
                     // This is deliberately separate from the shared Live learner.
                     {
-                        let sessions = s.active_paper_sessions.lock().await;
+                        let mut sessions = s.active_paper_sessions.lock().await;
                         for (owner_uid, current_paper) in sessions.iter() {
                             let owns_instrument_worker = current_paper.instrument_worker_keys(owner_uid).iter()
                                 .any(|key| key.broker.eq_ignore_ascii_case(&event.venue)
@@ -9064,12 +9064,34 @@ pub(crate) async fn ingest(
                                 ),
                             }
                         }
+                        for (owner_uid, checkpoint) in poke_adaptive_checkpoints.drain(..) {
+                            if let Err(error) = persist_poke_adaptive_checkpoint(&s, &owner_uid, &checkpoint, &event).await {
+                                tracing::error!(error=%error, owner_uid=%owner_uid, symbol=%event.symbol,
+                                    "Poke adaptive learner checkpoint persistence failed");
+                                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                    "error":"Poke adaptive learner checkpoint persistence failed",
+                                    "retryable":true
+                                })));
+                            }
+                            sessions.insert(owner_uid.clone(), checkpoint.clone());
+                            poke_staged_sessions.insert(owner_uid, checkpoint);
+                        }
+                        // Publish neutral as well as directional learner progress
+                        // before releasing the session lock. This prevents a later
+                        // provider callback from cloning an older learner snapshot.
+                        for (owner_uid, staged) in &poke_staged_sessions {
+                            if let Some(current) = sessions.get(owner_uid) {
+                                if current.cycle_id_owned() != staged.cycle_id_owned()
+                                    || current.persisted_state_is_newer_than(staged) { continue; }
+                            }
+                            sessions.insert(owner_uid.clone(), staged.clone());
+                        }
                     }
                     // Instrument-card Poke owns a separate adaptive learner and
                     // checkpoint for each card session; it never borrows the
                     // owner-wide AppHeader learner or its paper account.
                     {
-                        let sessions = s.card_poke_sessions.lock().await;
+                        let mut sessions = s.card_poke_sessions.lock().await;
                         for (session_key, current_paper) in sessions.iter() {
                             let owner = session_key.split('|').next().unwrap_or_default();
                             let owns_instrument_worker = current_paper.instrument_worker_keys(owner).iter()
@@ -9142,77 +9164,6 @@ pub(crate) async fn ingest(
                                     "instrument-card Poke adaptive tick rejected; this event remains fail-closed"
                                 ),
                             }
-                        }
-                    }
-                    for (owner_uid, checkpoint) in poke_adaptive_checkpoints.drain(..) {
-                        if let Err(error) = persist_poke_adaptive_checkpoint(&s, &owner_uid, &checkpoint, &event).await {
-                            tracing::error!(error=%error, owner_uid=%owner_uid, symbol=%event.symbol,
-                                "Poke adaptive learner checkpoint persistence failed");
-                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                                "error":"Poke adaptive learner checkpoint persistence failed",
-                                "retryable":true
-                            })));
-                        }
-                        // Keep the checkpointed learner staged. If later event
-                        // history/account persistence fails, the active cache is
-                        // not advanced past an event that has not been committed.
-                        poke_staged_sessions.insert(owner_uid.clone(), checkpoint);
-                    }
-                    // Publish the owner-scoped learner decision to the in-memory
-                    // session after its optional learner checkpoint is durable.
-                    // A failed paper-account write can then retry this exact
-                    // decision without advancing the learner a second time.
-                    if !poke_staged_sessions.is_empty() {
-                        let mut sessions = s.active_paper_sessions.lock().await;
-                        for (owner_uid, staged) in &poke_staged_sessions {
-                            if let Some(current) = sessions.get(owner_uid) {
-                                if current.cycle_id_owned() != staged.cycle_id_owned()
-                                    || current.persisted_state_is_newer_than(staged) {
-                                    continue;
-                                }
-                            }
-                            sessions.insert(owner_uid.clone(), staged.clone());
-                        }
-                    }
-                    // Publish card-owned learner state just like the global
-                    // Poke learner. Without this staging step the decision map
-                    // contains a fresh direction while the card session cache
-                    // still has the previous event identity, causing the exact
-                    // event guard to neutralize every card decision.
-                    for (session_key, owner_uid, checkpoint) in card_poke_adaptive_checkpoints.drain(..) {
-                        let suffix = session_key.splitn(2, '|').nth(1).unwrap_or_default();
-                        let mut parts = suffix.splitn(2, '|');
-                        let venue = parts.next().unwrap_or_default();
-                        let symbol = parts.next().unwrap_or_default();
-                        if venue.is_empty() || symbol.is_empty() {
-                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                                "error":"instrument-card Poke checkpoint identity is invalid",
-                                "event_persisted":false
-                            })));
-                        }
-                        let persisted_key = format!("card:{venue}:{symbol}");
-                        if let Err(error) = persist_card_poke_adaptive_checkpoint(
-                            &s, &owner_uid, &persisted_key, &checkpoint, &event,
-                        ).await {
-                            tracing::error!(error=%error, owner_uid=%owner_uid, session_key=%session_key,
-                                "instrument-card Poke adaptive checkpoint persistence failed");
-                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                                "error":"instrument-card Poke adaptive checkpoint persistence failed",
-                                "retryable":true
-                            })));
-                        }
-                        card_poke_staged_sessions.insert(session_key, checkpoint);
-                    }
-                    if !card_poke_staged_sessions.is_empty() {
-                        let mut sessions = s.card_poke_sessions.lock().await;
-                        for (session_key, staged) in &card_poke_staged_sessions {
-                            if let Some(current) = sessions.get(session_key) {
-                                if current.cycle_id_owned() != staged.cycle_id_owned()
-                                    || current.persisted_state_is_newer_than(staged) {
-                                    continue;
-                                }
-                            }
-                            sessions.insert(session_key.clone(), staged.clone());
                         }
                     }
                     if let Ok(decision) = crate::adaptive_mechanics::evaluate_adaptive_tick_snapshot(
