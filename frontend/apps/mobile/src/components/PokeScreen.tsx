@@ -108,6 +108,7 @@ function initialAccount(): QoinPaperAccountConfig {
     stop_loss_bps: null,
     take_profit_bps: null,
     trailing_stop_bps: null,
+    max_drawdown_pct_limit: null,
     activity_unit: "ticks",
     cost_overrides: {},
   };
@@ -128,6 +129,7 @@ function normalizeAccount(form: QoinPaperAccountConfig): QoinPaperAccountConfig 
     stop_loss_bps: form.stop_loss_bps == null || String(form.stop_loss_bps).trim() === "" ? null : Number(form.stop_loss_bps),
     take_profit_bps: form.take_profit_bps == null || String(form.take_profit_bps).trim() === "" ? null : Number(form.take_profit_bps),
     trailing_stop_bps: form.trailing_stop_bps == null || String(form.trailing_stop_bps).trim() === "" ? null : Number(form.trailing_stop_bps),
+    max_drawdown_pct_limit: form.max_drawdown_pct_limit == null || String(form.max_drawdown_pct_limit).trim() === "" ? null : Number(form.max_drawdown_pct_limit),
     execution_latency_ms: form.execution_latency_ms == null ? undefined : Number(form.execution_latency_ms),
     max_order_age_ms: form.max_order_age_ms == null ? undefined : Number(form.max_order_age_ms),
     activity_threshold: form.activity_threshold == null ? null : Number(form.activity_threshold),
@@ -150,6 +152,7 @@ function validAccount(account: QoinPaperAccountConfig): boolean {
       || (Number.isFinite(account.cost_overrides.funding_bps_per_interval)
         && Math.abs(account.cost_overrides.funding_bps_per_interval) < 10_000))
     && optionalStops.every(value => value == null || (Number.isFinite(value) && value > 0 && value <= 10_000))
+    && (account.max_drawdown_pct_limit == null || (Number.isFinite(account.max_drawdown_pct_limit) && account.max_drawdown_pct_limit > 0 && account.max_drawdown_pct_limit <= 100))
     && (account.execution_latency_ms == null || (Number.isInteger(account.execution_latency_ms) && account.execution_latency_ms >= 0 && account.execution_latency_ms <= 60_000))
     && (account.max_order_age_ms == null || (Number.isInteger(account.max_order_age_ms) && account.max_order_age_ms >= 1_000 && account.max_order_age_ms <= 86_400_000))
     ;
@@ -442,6 +445,7 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
           <Field label="Stop loss (bps)" value={form.stop_loss_bps == null ? "" : String(form.stop_loss_bps)} onChangeText={value => change("stop_loss_bps", value.trim() ? Number(value) : null)} keyboardType="decimal-pad" editable={!locked && !busy} placeholder="Optional" />
           <Field label="Take profit (bps)" value={form.take_profit_bps == null ? "" : String(form.take_profit_bps)} onChangeText={value => change("take_profit_bps", value.trim() ? Number(value) : null)} keyboardType="decimal-pad" editable={!locked && !busy} placeholder="Optional" />
           <Field label="Trailing stop (bps)" value={form.trailing_stop_bps == null ? "" : String(form.trailing_stop_bps)} onChangeText={value => change("trailing_stop_bps", value.trim() ? Number(value) : null)} keyboardType="decimal-pad" editable={!locked && !busy} placeholder="Optional" />
+          <Field label="Max drawdown exit (%)" value={form.max_drawdown_pct_limit == null ? "" : String(form.max_drawdown_pct_limit)} onChangeText={value => change("max_drawdown_pct_limit", value.trim() ? Number(value) : null)} keyboardType="decimal-pad" editable={!locked && !busy} placeholder="Optional; 0.01–100" />
           <Field label="Execution latency (ms)" value={form.execution_latency_ms == null ? "" : String(form.execution_latency_ms)} onChangeText={value => change("execution_latency_ms", value.trim() ? Number(value) : undefined)} keyboardType="numeric" editable={!locked && !busy} placeholder="Optional" />
           <Field label="Max order age (ms)" value={form.max_order_age_ms == null ? "" : String(form.max_order_age_ms)} onChangeText={value => change("max_order_age_ms", value.trim() ? Number(value) : undefined)} keyboardType="numeric" editable={!locked && !busy} placeholder="Optional" />
           </View>
@@ -488,6 +492,7 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
               <Metric label="Realized" value={money(selectedAccount.realized_pnl, currency)} />
               <Metric label="Unrealized" value={money(selectedAccount.unrealized_pnl, currency)} />
               <Metric label="Drawdown" value={`${selectedAccount.max_drawdown_pct.toFixed(2)}%`} />
+              <Metric label="Drawdown exit limit" value={selectedAccount.max_drawdown_pct_limit == null ? "Disabled" : `${selectedAccount.max_drawdown_pct_limit.toFixed(2)}%`} />
               <Metric label="Fees paid" value={money(selectedAccount.fees_paid, currency)} />
               <Metric label="Funding paid / received" value={money(selectedAccount.funding_paid, currency)} />
               <Metric label="Funding cost source" value={selectedAccount.cost_schedule?.funding?.source ?? selectedAccount.cost_schedule?.funding?.availability ?? "unavailable"} />

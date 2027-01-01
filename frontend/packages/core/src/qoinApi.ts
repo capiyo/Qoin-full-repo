@@ -1994,6 +1994,7 @@ export type QoinPaperAccountConfig = {
   initial_cash: number; notional_per_trade: number; contract_multiplier: number;
   quantity_step: number; reinvest_profits: boolean; fee_bps: number; slippage_bps: number;
   stop_loss_bps?: number | null; take_profit_bps?: number | null; trailing_stop_bps?: number | null;
+  max_drawdown_pct_limit?: number | null;
   execution_latency_ms?: number; max_order_age_ms?: number;
   activity_unit?: "ticks" | "volume"; activity_threshold?: number | null;
   provider_metadata_fingerprint?: string | null;
@@ -2018,7 +2019,7 @@ export type QoinOperatingCycleSnapshot = {
 export type QoinPaperAccountSnapshot = {
   symbol: string; venue: string; quote_currency: string; contract_multiplier: number; quantity_step: number;
   initial_cash: number; cash: number; equity: number; net_pnl: number; realized_pnl: number; unrealized_pnl: number;
-  fees_paid: number; funding_paid: number; max_drawdown_pct: number; events: number; decisions: number;
+  fees_paid: number; funding_paid: number; max_drawdown_pct: number; max_drawdown_pct_limit?: number | null; events: number; decisions: number;
   cost_schedule?: QoinProviderCostSchedule | null;
   funding_cost_history?: QoinPaperFundingCostRecord[];
   buy_signals: number; sell_signals: number; wait_signals: number; entries: number; exits: number;
