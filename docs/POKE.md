@@ -291,3 +291,9 @@ passing**; exact-HEAD Rust and MongoDB CI verification remains pending.
 
 - Instrument-card Adaptive Mechanics now publishes its staged event identity and learner state into the owner/card session cache before card Poke execution consumes the Scanner decision. Previously the per-card decision map could contain a new result while the cached card session still held the prior event identity, causing the exact-event guard to neutralize the card decision.
 - When a card learner checkpoint is due, the staged checkpoint is persisted to the exact owner and `card:<venue>:<symbol>` session before it is published to the cache. Global Poke and card Poke therefore use the same checkpoint-before-cache ordering.
+
+
+### Forward-outcome maturation on neutral Scanner ticks
+
+- Both global and instrument-card Poke now retain staged learner mutations when an accepted event matures prior forward outcomes but does not emit a new directional decision. When the adaptive checkpoint interval is due, the updated owner/session learner state is persisted before the staged cache is published.
+- This prevents matured labels, calibration and edge-lifecycle updates from being discarded merely because the current Scanner output is neutral.

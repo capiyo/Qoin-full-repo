@@ -2306,3 +2306,9 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 - Fixed the card Poke event path so staged Adaptive Mechanics decisions and exact provider-event identity are published into the matching owner/card session cache before Scanner decision materialization and simulated execution. This closes a path where the fresh decision map and old card cache disagreed, causing card decisions to fail the exact-event guard.
 - Card learner checkpoints due on the current event are now persisted to the exact owner and `card:<venue>:<symbol>` MongoDB session before cache publication. Lifecycle fencing remains enforced by the active/unpaused session predicate.
 - Exact-HEAD Rust, MongoDB integration and full 28-case acceptance verification remain pending.
+
+
+## Poke forward-outcome maturation persistence — implementation committed, verification pending
+
+- Global and card Poke now stage Adaptive Mechanics state on accepted ticks that mature prior forward outcomes even when no new directional decision is emitted. Due checkpoints are persisted before cache publication; non-due staged updates remain available to the same event's paper-account persistence.
+- This keeps causal outcome maturation, calibration and edge lifecycle updates from being dropped on neutral Scanner ticks. Exact-HEAD tests and MongoDB integration remain pending.

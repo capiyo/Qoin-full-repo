@@ -8970,6 +8970,12 @@ pub(crate) async fn ingest(
                                             "event_persisted":false
                                         })));
                                     }
+                                    if staged_paper.adaptive_checkpoint_due(&event) {
+                                        let mut checkpoint = staged_paper.clone();
+                                        checkpoint.mark_adaptive_checkpointed(&event);
+                                        poke_adaptive_checkpoints.push((owner_uid.clone(), checkpoint));
+                                    }
+                                    poke_staged_sessions.insert(owner_uid.clone(), staged_paper);
                                 }
                                 Err(error) => tracing::warn!(
                                     error=%error, owner_uid=%owner_uid, symbol=%event.symbol,
@@ -9043,6 +9049,12 @@ pub(crate) async fn ingest(
                                             "event_persisted":false
                                         })));
                                     }
+                                    if staged_paper.adaptive_checkpoint_due(&event) {
+                                        let mut checkpoint = staged_paper.clone();
+                                        checkpoint.mark_adaptive_checkpointed(&event);
+                                        card_poke_adaptive_checkpoints.push((session_key.clone(), owner.to_owned(), checkpoint));
+                                    }
+                                    card_poke_staged_sessions.insert(session_key.clone(), staged_paper);
                                 }
                                 Err(error) => tracing::warn!(
                                     error=%error, session_key=%session_key, symbol=%event.symbol,
