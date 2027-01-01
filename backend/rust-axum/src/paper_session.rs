@@ -995,9 +995,12 @@ impl PaperAccount {
                         let entry_fee = open.entry_fee * (fill_quantity / open.quantity);
                         let gross = fill_quantity * (exit_price - open.entry_price) * self.config.contract_multiplier;
                         let exit_fee = fill_quantity * exit_price * self.config.contract_multiplier * self.config.fee_bps / 10_000.0;
-                        let net = gross - entry_fee - exit_fee;
+                        let funding_paid = open.funding_paid * (fill_quantity / open.quantity);
+                        let net = gross - entry_fee - exit_fee - funding_paid;
+                        open.funding_paid -= funding_paid;
+                        open.last_funding_accrual_ms = Some(event.ts_ms);
                         self.cash += fill_quantity * exit_price * self.config.contract_multiplier - exit_fee;
-                        self.fees_paid += exit_fee; self.realized_pnl += net; self.exits = self.exits.saturating_add(1);
+                        self.fees_paid += exit_fee; self.realized_pnl += gross - entry_fee - exit_fee; self.exits = self.exits.saturating_add(1);
                         order_fill_quantity = Some(fill_quantity); order_fill_price = Some(exit_price); order_fees = exit_fee;
                         if net > 0.0 { self.wins = self.wins.saturating_add(1); self.net_winning_pnl += net; }
                         else if net < 0.0 { self.losses = self.losses.saturating_add(1); self.net_losing_pnl += -net; }
@@ -1008,11 +1011,11 @@ impl PaperAccount {
                             exit_ts_ms: event.ts_ms, quantity: fill_quantity, contract_multiplier: self.config.contract_multiplier,
                             quantity_step: self.config.quantity_step, fee_bps: self.config.fee_bps, slippage_bps: self.config.slippage_bps,
                             reinvest_profits: self.config.reinvest_profits, entry_price: open.entry_price,
-                            exit_price, gross_pnl: gross, fees: entry_fee + exit_fee, net_pnl: net,
+                            exit_price, gross_pnl: gross, fees: entry_fee + exit_fee, funding_paid, net_pnl: net,
                             return_pct: net / (fill_quantity * open.entry_price * self.config.contract_multiplier) * 100.0,
                             exit_reason: if remaining_order_quantity >= self.config.quantity_step { "partial_exit".into() } else { exit_reason.unwrap_or("strategy_sell").into() },
                         });
-                        open.adaptive_realized_net_pnl += net;
+                        open.adaptive_realized_net_pnl += gross - entry_fee - exit_fee;
                         let remaining_position = (open.quantity - fill_quantity).max(0.0);
                         if remaining_position > 0.0 {
                             // Never erase a sub-step residual position: it remains
@@ -1104,6 +1107,7 @@ impl PaperAccount {
             magnitude: decision.magnitude, angle_radians: decision.angle_radians, spread_bps, execution,
             order: self.latest_order.clone(),
             equity, cash: self.cash, realized_pnl: self.realized_pnl, fees_paid: self.fees_paid,
+            funding_paid: self.funding_paid,
             open_position: self.position.is_some(),
         };
         (record, trade)
@@ -1230,7 +1234,9 @@ pub struct PaperMirrorRecord {
     pub attended_features: Vec<f64>, pub decision_vector: [f64; 2], pub magnitude: f64,
     pub angle_radians: f64, pub spread_bps: Option<f64>, pub execution: String,
     #[serde(default)] pub order: Option<PaperOrderLifecycle>,
-    pub equity: f64, pub cash: f64, pub realized_pnl: f64, pub fees_paid: f64, pub open_position: bool,
+    pub equity: f64, pub cash: f64, pub realized_pnl: f64, pub fees_paid: f64,
+    #[serde(default)] pub funding_paid: f64,
+    pub open_position: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1239,7 +1245,9 @@ pub struct PaperTradeRecord {
     pub strategy_version: String, pub entry_event_id: String, pub exit_event_id: String,
     pub entry_ts_ms: i64, pub exit_ts_ms: i64, pub quantity: f64, pub contract_multiplier: f64,
     pub quantity_step: f64, pub fee_bps: f64, pub slippage_bps: f64, pub reinvest_profits: bool, pub entry_price: f64,
-    pub exit_price: f64, pub gross_pnl: f64, pub fees: f64, pub net_pnl: f64,
+    pub exit_price: f64, pub gross_pnl: f64, pub fees: f64,
+    #[serde(default)] pub funding_paid: f64,
+    pub net_pnl: f64,
     pub return_pct: f64, pub exit_reason: String,
 }
 
@@ -1247,6 +1255,7 @@ pub struct PaperTradeRecord {
 pub struct PaperOpenPositionSnapshot {
     pub entry_ts_ms: i64, pub entry_event_id: String, pub strategy_version: String, pub quantity: f64, pub contract_multiplier: f64, pub entry_price: f64, pub entry_fee: f64,
     pub stop_loss_price: Option<f64>, pub take_profit_price: Option<f64>, pub trailing_stop_price: Option<f64>,
+    #[serde(default)] pub funding_paid: f64,
     pub unrealized_pnl: f64,
 }
 
@@ -1255,7 +1264,11 @@ pub struct PaperAccountSnapshot {
     pub symbol: String, pub venue: String, pub quote_currency: String,
     pub contract_multiplier: f64, pub quantity_step: f64,
     pub initial_cash: f64, pub cash: f64, pub equity: f64, pub net_pnl: f64,
-    pub realized_pnl: f64, pub unrealized_pnl: f64, pub fees_paid: f64, pub max_drawdown_pct: f64,
+    pub realized_pnl: f64, pub unrealized_pnl: f64, pub fees_paid: f64,
+    #[serde(default)] pub funding_paid: f64,
+    #[serde(default)] pub cost_schedule: Option<crate::providers::cost_schedule::ProviderCostSchedule>,
+    #[serde(default)] pub funding_cost_history: Vec<PaperFundingCostRecord>,
+    pub max_drawdown_pct: f64,
     pub events: u64, pub decisions: u64, pub buy_signals: u64, pub sell_signals: u64,
     pub wait_signals: u64, pub entries: u64, pub exits: u64, pub wins: u64, pub losses: u64,
     pub win_rate_pct: f64, pub net_winning_pnl: f64, pub net_losing_pnl: f64, pub profit_factor: Option<f64>, pub skipped_entries: u64,
@@ -1573,7 +1586,11 @@ impl PaperSession {
                 contract_multiplier: account.config.contract_multiplier, quantity_step: account.config.quantity_step,
                 initial_cash: account.config.initial_cash, cash: account.cash, equity,
                 net_pnl: equity - account.config.initial_cash, realized_pnl: account.realized_pnl,
-                unrealized_pnl: account.unrealized_pnl(), fees_paid: account.fees_paid, max_drawdown_pct: account.max_drawdown_pct,
+                unrealized_pnl: account.unrealized_pnl(), fees_paid: account.fees_paid,
+                funding_paid: account.funding_paid,
+                cost_schedule: account.config.cost_schedule.clone(),
+                funding_cost_history: account.funding_cost_history.clone(),
+                max_drawdown_pct: account.max_drawdown_pct,
                 events: account.events, decisions: account.decisions, buy_signals: account.buy_signals,
                 sell_signals: account.sell_signals, wait_signals: account.wait_signals,
                 entries: account.entries, exits: account.exits, wins: account.wins, losses: account.losses,
@@ -1586,7 +1603,8 @@ impl PaperSession {
                     entry_ts_ms: position.entry_ts_ms, entry_event_id: position.entry_event_id.clone(), strategy_version: position.strategy_version.clone(),
                     quantity: position.quantity, contract_multiplier: account.config.contract_multiplier, entry_price: position.entry_price,
                     entry_fee: position.entry_fee, stop_loss_price: position.stop_loss_price, take_profit_price: position.take_profit_price,
-                    trailing_stop_price: position.trailing_stop_price, unrealized_pnl: account.unrealized_pnl(),
+                    trailing_stop_price: position.trailing_stop_price, funding_paid: position.funding_paid,
+                    unrealized_pnl: account.unrealized_pnl(),
                 }),
                 pending_action: account.pending.as_ref().map(|pending| pending.action.clone()),
                 adaptive_edge_status: account.adaptive_edge.as_ref().map(|edge| edge.lifecycle_status.clone()),
@@ -1598,7 +1616,7 @@ impl PaperSession {
         PaperSessionSnapshot {
             cycle_id: self.cycle_id.clone(), active: self.is_active(), paused: self.is_paused(), accounts,
             live_execution_enabled: false,
-            note: "Isolated quote-currency paper ledgers; marketable fills use observed bid/ask plus configured slippage and fees. No broker orders are sent.",
+            note: "Isolated owner-scoped paper ledgers; fills use observed bid/ask, resolved commission/slippage and provider funding/financing costs. No broker orders are sent."
         }
     }
 }
