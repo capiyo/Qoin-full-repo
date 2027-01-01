@@ -2431,7 +2431,10 @@ pub(crate) fn spawn_live_order_queue_worker(state: AppState) {
             let candidate = match queue.find_one(
                 doc! {
                     "$or": [
-                        { "status": "queued" },
+                        { "status": "queued", "$or": [
+                            { "next_attempt_at_ms": { "$lte": now_ms } },
+                            { "next_attempt_at_ms": { "$exists": false } }
+                        ]},
                         { "status": "processing", "lease_expires_at_ms": { "$lte": now_ms } }
                     ]
                 },
@@ -2459,7 +2462,10 @@ pub(crate) fn spawn_live_order_queue_worker(state: AppState) {
                 doc! {
                     "_id": &intent_id,
                     "$or": [
-                        { "status": "queued" },
+                        { "status": "queued", "$or": [
+                            { "next_attempt_at_ms": { "$lte": now_ms } },
+                            { "next_attempt_at_ms": { "$exists": false } }
+                        ]},
                         { "status": "processing", "lease_expires_at_ms": { "$lte": now_ms } }
                     ]
                 },
@@ -2506,17 +2512,32 @@ pub(crate) fn spawn_live_order_queue_worker(state: AppState) {
                     .unwrap_or(serde_json::Value::Null),
                 Err(_) => serde_json::Value::Null,
             };
-            let status = if status_code.is_success() { "dispatch_accepted" } else { "dispatch_blocked" };
-            let _ = queue.update_one(
-                doc! { "_id": &intent_id, "lease_owner": &worker_id, "status": "processing" },
-                doc! { "$set": {
+            let completed_at_ms = chrono::Utc::now().timestamp_millis();
+            let reduce_only = record.get_bool("reduce_only").unwrap_or(false);
+            // A failed close remains durable and retries with backoff. Entries
+            // are never auto-retried after a failed/ambiguous dispatch.
+            let retry_exit = reduce_only && !status_code.is_success();
+            let status = if status_code.is_success() { "dispatch_accepted" }
+                else if retry_exit { "queued" } else { "dispatch_blocked" };
+            let mut update = doc! {
+                "$set": {
                     "status": status,
                     "http_status": i64::from(status_code.as_u16()),
                     "dispatch_response": mongodb::bson::to_bson(&body).unwrap_or(mongodb::bson::Bson::Null),
-                    "completed_at_ms": chrono::Utc::now().timestamp_millis(),
-                    "updated_at_ms": chrono::Utc::now().timestamp_millis(),
+                    "completed_at_ms": completed_at_ms,
+                    "updated_at_ms": completed_at_ms,
                     "lease_expires_at_ms": 0_i64
-                }},
+                },
+                "$unset": { "lease_owner": "" }
+            };
+            if retry_exit {
+                update.get_document_mut("$set").unwrap().insert(
+                    "next_attempt_at_ms", completed_at_ms.saturating_add(5_000_i64)
+                );
+            }
+            let _ = queue.update_one(
+                doc! { "_id": &intent_id, "lease_owner": &worker_id, "status": "processing" },
+                update,
                 None,
             ).await;
         }
