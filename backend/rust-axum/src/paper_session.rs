@@ -908,8 +908,12 @@ impl PaperAccount {
         // A quote-less trade/funding event is not a spread failure. It
         // cannot authorize an entry, but it must not cancel an existing pending
         // paper order solely because this event carries no quote.
+        let drawdown_limit_breached = self.config.max_drawdown_pct_limit
+            .is_some_and(|limit| self.max_drawdown_pct >= limit);
         let risk_rejection = if event.bid.is_none() && event.ask.is_none() {
             None
+        } else if self.position.is_none() && drawdown_limit_breached {
+            Some("max_drawdown_limit".to_owned())
         } else {
             poke_execution_rejection(decision).map(|reason| format!("{reason:?}"))
         };
@@ -2968,6 +2972,27 @@ mod tests {
         assert_eq!(trade.as_ref().map(|trade| trade.exit_reason.as_str()), Some("adaptive_edge_invalidated"));
         assert!(account.position.is_none());
         assert!(account.pending_exit_reason.is_none());
+    }
+
+    #[test]
+    fn configured_max_drawdown_limit_blocks_new_entries_after_position_closes() {
+        let mut account_config = config();
+        account_config.max_drawdown_pct_limit = Some(5.0);
+        let mut account = PaperAccount::new(account_config);
+        account.max_drawdown_pct = 5.0;
+
+        let provider_event = event(1_500, Some(99.9), Some(100.1));
+        let buy = decision("buy");
+        let (record, trade) = account.process(
+            &provider_event, &buy, "cycle-risk-halt", "test-v1", None, None,
+        );
+        assert_eq!(record.action, "buy");
+        assert_eq!(record.execution, "rejected_risk_gate");
+        assert_eq!(record.reject_reason.as_deref(), Some("max_drawdown_limit"));
+        assert!(trade.is_none());
+        assert!(account.position.is_none());
+        assert!(account.pending.is_none());
+        assert_eq!(account.entries, 0);
     }
 
     #[test]
