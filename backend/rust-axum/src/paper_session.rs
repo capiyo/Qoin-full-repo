@@ -65,7 +65,7 @@ fn build_poke_signal(
     // directional output and Live spread diagnostics are never execution inputs.
     let (spread_present, spread_within_limit, quote_available, reject_reason) =
         match (event.bid, event.ask) {
-            (None, None) => (true, true, false, None),
+            (None, None) => (false, false, false, None),
             (Some(bid), Some(ask))
                 if bid.is_finite() && ask.is_finite() && bid > 0.0 && ask >= bid =>
             {
@@ -835,7 +835,14 @@ impl PaperAccount {
         let mut order_remaining_quantity: Option<f64> = None;
         let mut order_fill_price: Option<f64> = None;
         let mut order_fees = 0.0_f64;
-        let risk_rejection = poke_execution_rejection(decision).map(|reason| format!("{reason:?}"));
+        // A quote-less trade/funding event is not a spread failure. It
+        // cannot authorize an entry, but it must not cancel an existing pending
+        // paper order solely because this event carries no quote.
+        let risk_rejection = if event.bid.is_none() && event.ask.is_none() {
+            None
+        } else {
+            poke_execution_rejection(decision).map(|reason| format!("{reason:?}"))
+        };
         if let Some((bid, _)) = quote {
             if let Some(position) = self.position.as_mut() {
                 let highest_bid = position.highest_bid.unwrap_or(position.entry_price).max(bid);
@@ -2523,6 +2530,7 @@ mod tests {
         ).unwrap();
         assert_eq!(record.action, "neutral");
         assert_eq!(record.execution, "no_action");
+        assert_eq!(record.reject_reason, None);
         assert!(trade.is_none());
         let account = &session.snapshot().accounts[0];
         assert_eq!(account.entries, 0);
