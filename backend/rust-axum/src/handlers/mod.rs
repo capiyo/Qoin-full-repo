@@ -1347,11 +1347,14 @@ pub(crate) async fn persist_poke_adaptive_checkpoint(
         mongodb::bson::Bson::Document(older_tick),
         mongodb::bson::Bson::Document(same_tick_uncheckpointed),
     ]));
-    let result = s.paper_sessions.update_one(
-        filter,
-        doc! {"$set": fields},
-        None,
-    ).await;
+    let mut event_ids = Document::new();
+    event_ids.insert(
+        format!("accounts.{account_key}.last_adaptive_checkpoint_event_ids"),
+        event.event_id.clone(),
+    );
+    let mut update = doc! {"$set": fields};
+    update.insert("$addToSet", event_ids);
+    let result = s.paper_sessions.update_one(filter, update, None).await;
     if matches!(&result, Ok(write) if write.matched_count == 1) {
         return Ok(());
     }
