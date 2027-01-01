@@ -33,6 +33,7 @@ fn build_poke_signal(
         value.instrument_id.eq_ignore_ascii_case(&event.symbol)
             && value.venue_id.eq_ignore_ascii_case(&event.venue)
             && value.evidence_readiness.ready
+            && value.evidence_readiness.data_fresh
             && value.warmup_complete
             && value.temporal.decision_eligible
             && value.score.is_finite()
@@ -2394,6 +2395,25 @@ mod tests {
         assert!(record.adaptive_decision.is_none());
         assert!(trade.is_none());
         assert!(!session.snapshot().accounts[0].has_open_position);
+    }
+
+    #[test]
+    fn stale_provider_data_cannot_authorize_a_poke_entry() {
+        let mut session = PaperSession::start("cycle-poke-stale-data".into(), &[config()]).unwrap();
+        let mut stale = adaptive_decision("BTCUSDT", "venue-a", "buy");
+        stale.evidence_readiness.data_fresh = false;
+        let (record, trade) = session.process_event_with_adaptive_decision(
+            &event(1, Some(99.9), Some(100.1)),
+            &decision("buy"),
+            "test-v1",
+            Some(&stale),
+        ).unwrap();
+        assert_eq!(record.action, "neutral");
+        assert_eq!(record.execution, "no_action");
+        assert!(trade.is_none());
+        let account = &session.snapshot().accounts[0];
+        assert_eq!(account.entries, 0);
+        assert!(!account.has_open_position);
     }
 
     #[test]
