@@ -331,8 +331,10 @@ async fn resolve_owner_paper_account_config(
     // Fee and slippage are persistent paper-account settings, not transient
     // run overrides. Preserve account-level provenance in the stored schedule.
     let mut account_cost_overrides = config.cost_overrides.clone();
-    account_cost_overrides.commission_bps = account_cost_overrides.commission_bps.or(Some(config.fee_bps));
-    account_cost_overrides.slippage_bps = account_cost_overrides.slippage_bps.or(Some(config.slippage_bps));
+    // The explicit owner-entered account fields are authoritative on every
+    // reconfiguration; a previous stored override must not shadow a new value.
+    account_cost_overrides.commission_bps = Some(config.fee_bps);
+    account_cost_overrides.slippage_bps = Some(config.slippage_bps);
     let schedule = crate::providers::cost_schedule::resolve_schedule(
         defaults, Some(&account_cost_overrides), None,
     )?;
@@ -354,6 +356,7 @@ async fn resolve_owner_paper_account_config(
     resolved.activity_unit = activity_unit;
     resolved.activity_threshold = activity_threshold;
     resolved.funding_interval_ms = funding_interval_ms;
+    resolved.cost_overrides = account_cost_overrides;
     resolved.fee_bps = schedule.commission.value
         .ok_or_else(|| format!("provider commission schedule has no usable value for {venue}:{symbol}"))?;
     resolved.slippage_bps = schedule.slippage.value
