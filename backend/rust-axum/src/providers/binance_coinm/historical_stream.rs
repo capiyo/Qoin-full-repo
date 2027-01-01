@@ -539,6 +539,7 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
         contract_multiplier: spec.contract_size_quote,
         tick_size: spec.tick_size,
         quantity_step: spec.quantity_step,
+        activity_threshold: None,
         expiry_ts_ms: None,
         strike_price: None,
         option_right: None,
