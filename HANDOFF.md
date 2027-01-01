@@ -2325,3 +2325,10 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 
 - Added backward-compatible owner/account snapshot fields for latest Scanner authority, decision ID, source event and timestamp, action, reason (including protective-exit reasons), and last provider event identity/time.
 - Connected the shared Poke API type and both React web/Tauri and React Native Poke surfaces to display those fields and decision-history provenance. Frontend typecheck/build remains pending on exact HEAD.
+
+
+## Poke entry-edge invalidation exits — implementation committed, verification pending
+
+- Code commit: `c9cb1974ed61ef5e301176a31a41d041017d3bbb`. Paper positions now retain their entry edge ID. A superseded, non-VALIDATED or no-longer-eligible edge records a durable `adaptive_edge_invalidated` exit intent. The paper account converts that intent into an exit-only SELL instruction, preserves it through missing quotes/insufficient liquidity and clears it only after full simulated closure.
+- Snapshot/UI commit: `80cff1b2ca51483c935a13ba034e96eace0cf113` exposes pending exit reason and entry edge identity; React web/Tauri and React Native render them.
+- Regression source covers edge identity/status/eligibility, insufficient depth and later fill. Tests and frontend builds have not yet been observed passing. Current implementation snapshot before this handoff update: `17fc85a9acf14794f44cb7d979519c5ca9140d39`.

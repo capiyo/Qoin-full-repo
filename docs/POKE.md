@@ -309,3 +309,11 @@ passing**; exact-HEAD Rust and MongoDB CI verification remains pending.
 
 - Owner-scoped paper account snapshots now expose the latest decision authority, Scanner decision ID/source event/time, directional action, decision or protective-exit reason, and last provider event ID/time. Older stored accounts deserialize with these fields absent.
 - React web/Tauri and React Native Poke surfaces render the decision source, reason and event freshness alongside the account, order and cost ledgers. Persisted decision history also displays the causal reason and authority.
+
+
+### Durable exit when a Poke entry edge is invalidated
+
+- Each new paper position stores the exact Adaptive Mechanics edge ID that authorized its entry. When the same instrument's learner reports that edge as superseded, no longer validated, or no longer decision-eligible, Poke persists an `adaptive_edge_invalidated` exit intent in the paper account.
+- The exit intent overrides a neutral/missing directional Scanner instruction only for the existing open position; it cannot create a new entry. It remains pending through quote gaps and insufficient observed bid depth, then retries against later provider liquidity using the normal simulated sell path.
+- Full position closure clears the pending exit intent. The entry edge ID and pending exit reason are included in owner-scoped account snapshots and displayed in React web/Tauri and React Native.
+- Added regression coverage for edge identity/status/eligibility changes, insufficient depth, pending exit persistence and later observed-liquidity completion. Exact-HEAD CI verification remains pending; this is not a claim that the test has passed.
