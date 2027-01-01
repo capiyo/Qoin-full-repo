@@ -1603,10 +1603,19 @@ impl PaperSession {
         account.last_event_ts_ms = Some(event.ts_ms);
         account.last_event_id = Some(event.event_id.clone());
         let cycle_id = self.cycle_id.as_deref().unwrap_or("unknown");
+        // An Adaptive Mechanics decision is executable only for the exact
+        // provider event whose completed activity window produced and stored it.
+        // This prevents a delayed/replayed caller from attaching an older
+        // direction to a newer quote, even when instrument and venue match.
+        let exact_adaptive_decision = adaptive_decision.filter(|_| {
+            account.last_adaptive_tick_event_time_ms == Some(event.ts_ms)
+                && account.latest_adaptive_decision_ts_ms == Some(event.ts_ms)
+                && account.latest_adaptive_decision_event_id.as_deref() == Some(event.event_id.as_str())
+        });
         let (poke_signal, poke_strategy_version) = if require_poke_decision {
             // Poke records and executes its own adaptive vector. Only the
             // shared hard spread-quality gate is reused from the Live signal.
-            build_poke_signal(decision, event, adaptive_decision)
+            build_poke_signal(decision, event, exact_adaptive_decision)
         } else {
             (decision.clone(), strategy_version.to_owned())
         };
@@ -2433,6 +2442,28 @@ mod tests {
         let account = &session.snapshot().accounts[0];
         assert_eq!(account.entries, 0);
         assert!(!account.has_open_position);
+    }
+
+    #[test]
+    fn poke_rejects_adaptive_decision_from_a_different_provider_event() {
+        let mut session = PaperSession::start("cycle-stale-adaptive".into(), &[config()]).unwrap();
+        let account = session.accounts.get_mut("venue-a::BTCUSDT").unwrap();
+        account.last_adaptive_tick_event_time_ms = Some(1_000);
+        account.latest_adaptive_decision_ts_ms = Some(1_000);
+        account.latest_adaptive_decision_event_id = Some("e1000".into());
+
+        let stale = adaptive_decision("BTCUSDT", "venue-a", "buy");
+        let (record, trade) = session.process_event_with_adaptive_decision(
+            &event(2_000, Some(99.99), Some(100.01)),
+            &decision("wait"),
+            "test-v1",
+            Some(&stale),
+        ).unwrap();
+
+        assert_eq!(record.action, "neutral");
+        assert!(record.adaptive_decision.is_none());
+        assert!(trade.is_none());
+        assert_eq!(session.snapshot().accounts[0].entries, 0);
     }
 
     #[test]
