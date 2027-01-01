@@ -267,8 +267,10 @@ jobs:
           test "$missing_cost_status" = "422"
           FUNDING_POKE_CONFIG='{"minimum_observations":1,"minimum_signal_evaluations":1,"session_minutes":0,"mode":"paper","paper_accounts":[{"symbol":"ETHUSDT","venue":"binance_usdm","quote_currency":"USDT","initial_cash":20000,"notional_per_trade":2000,"contract_multiplier":1,"quantity_step":0.001,"reinvest_profits":true,"fee_bps":10,"slippage_bps":5,"execution_latency_ms":0,"max_order_age_ms":60000}]}'
           funding_cost_status=$(curl -sS -o /tmp/poke-funding-costs.json -w '%{http_code}' -X PUT http://127.0.0.1:8080/api/v1/poke/config -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data "$FUNDING_POKE_CONFIG")
-          test "$funding_cost_status" = "422"
-          jq -e '.execution_blocked == true and (.error | contains("funding costs are applicable"))' /tmp/poke-funding-costs.json
+          test "$funding_cost_status" = "200"
+          jq -e '.config.paper_accounts[0].symbol == "ETHUSDT" and .config.paper_accounts[0].funding_interval_ms == 28800000 and .config.paper_accounts[0].cost_schedule.funding.availability == "available" and .config.paper_accounts[0].cost_schedule.funding.source == "assumed"' /tmp/poke-funding-costs.json
+          curl -fsS -X PUT http://127.0.0.1:8080/api/v1/poke/config -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data "$POKE_CONFIG" >/tmp/poke-config-restored-after-funding-test.json
+          jq -e '.config.paper_accounts[0].symbol == "BTCUSDT"' /tmp/poke-config-restored-after-funding-test.json
           poke_unauthenticated_status=$(curl -sS -o /tmp/poke-unauthorized.json -w '%{http_code}' http://127.0.0.1:8080/api/v1/poke)
           test "$poke_unauthenticated_status" = "401"
           curl -fsS -X PUT http://127.0.0.1:8080/api/v1/poke/config -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data "$POKE_CONFIG" >/tmp/poke-config-owner-a.json

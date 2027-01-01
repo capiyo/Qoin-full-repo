@@ -338,9 +338,6 @@ async fn resolve_owner_paper_account_config(
     if schedule.funding.availability == crate::providers::cost_schedule::CostAvailability::Unavailable {
         return Err(format!("provider financing/funding costs are unavailable for {venue}:{symbol}; Poke execution is blocked"));
     }
-    if schedule.funding.availability == crate::providers::cost_schedule::CostAvailability::Available {
-        return Err(format!("provider financing/funding costs are applicable for {venue}:{symbol}, but the Poke ledger does not yet accrue per-interval funding; simulated execution is blocked rather than omitting this cost"));
-    }
     let funding_interval_ms = definition.funding_interval_ms;
     if schedule.funding.availability == crate::providers::cost_schedule::CostAvailability::Available
         && !funding_interval_ms.is_some_and(|interval| interval > 0)
