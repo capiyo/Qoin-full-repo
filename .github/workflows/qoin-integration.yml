@@ -312,6 +312,10 @@ jobs:
           POKE_CARD_CYCLE=$(jq -er '.cycle_id' /tmp/poke-card-start.json)
           curl -fsS http://127.0.0.1:8081/internal/poke/instruments -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-card-list-owner-a.json
           jq -e --arg cycle "$POKE_CARD_CYCLE" '.items | length == 1 and .[0].cycle_id == $cycle and .[0].symbol == "BTCUSDT" and .[0].venue == "binance_spot" and .[0].active == true' /tmp/poke-card-list-owner-a.json
+          curl -fsS http://127.0.0.1:8080/api/v1/poke/instruments -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-card-list-public-owner-a.json
+          jq -e --arg cycle "$POKE_CARD_CYCLE" '.items | length == 1 and .[0].cycle_id == $cycle and .[0].symbol == "BTCUSDT" and .[0].venue == "binance_spot" and .[0].active == true' /tmp/poke-card-list-public-owner-a.json
+          curl -fsS http://127.0.0.1:8080/api/v1/poke/instruments -H "authorization: Bearer $OTHER_BACKTEST_AUTH_TOKEN" >/tmp/poke-card-list-public-owner-b.json
+          jq -e '.items | length == 0' /tmp/poke-card-list-public-owner-b.json
           curl -fsS http://127.0.0.1:8081/internal/poke/instruments -H "authorization: Bearer $OTHER_BACKTEST_AUTH_TOKEN" >/tmp/poke-card-list-owner-b.json
           jq -e '.items | length == 0' /tmp/poke-card-list-owner-b.json
           POKE_CARD_EVENT_TS=$(date +%s%3N)
