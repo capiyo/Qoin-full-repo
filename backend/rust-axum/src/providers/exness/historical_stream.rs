@@ -360,6 +360,7 @@ pub(crate) async fn run_exness_state_paced_backtest(
         contract_multiplier,
         tick_size: rust_decimal::Decimal::new(1, point_digits),
         quantity_step,
+        activity_threshold: None,
         expiry_ts_ms: None,
         strike_price: None,
         option_right: None,
