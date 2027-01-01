@@ -1489,8 +1489,28 @@ pub(crate) async fn start_operating_cycle(State(s): State<AppState>, headers: He
         }
     }
     if let Err(error) = ensure_poke_worker_leases(&s, &owner_uid, &worker_session).await {
-        tracing::error!(error=%error, owner_uid=%owner_uid, "Poke worker lease startup failed");
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":format!("Poke worker leases could not be established: {error}"),"execution_blocked":true})));
+        tracing::error!(error=%error, owner_uid=%owner_uid, "Poke worker lease startup failed; rolling back the persisted cycle");
+        let rollback_cycle_id = worker_session.cycle_id_owned();
+        let _ = stop_poke_worker_leases(&s, &owner_uid, rollback_cycle_id.as_deref()).await;
+        {
+            let mut sessions = s.active_paper_sessions.lock().await;
+            if let Some(paper) = sessions.get_mut(&owner_uid) {
+                paper.stop();
+                if let Err(persist_error) = persist_paper_session(&s, &owner_uid, paper).await {
+                    tracing::error!(error=%persist_error, owner_uid=%owner_uid, "failed to persist Poke start rollback");
+                }
+            }
+        }
+        {
+            let mut cycles = s.active_cycles.lock().await;
+            if let Some(cycle) = cycles.get_mut(&owner_uid) {
+                cycle.stop();
+                if let Err(persist_error) = persist_operating_cycle(&s, &owner_uid, cycle).await {
+                    tracing::error!(error=%persist_error, owner_uid=%owner_uid, "failed to persist Poke cycle start rollback");
+                }
+            }
+        }
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":format!("Poke worker leases could not be established: {error}"),"execution_blocked":true,"lifecycle_rolled_back":true})));
     }
     _lifecycle_guard.release().await;
     (StatusCode::OK, Json(serde_json::to_value(snapshot).unwrap_or_default()))
@@ -1569,8 +1589,28 @@ pub(crate) async fn resume_operating_cycle(State(s): State<AppState>, headers: H
     let worker_session = paper.clone();
     drop(sessions);
     if let Err(error) = ensure_poke_worker_leases(&s, &owner_uid, &worker_session).await {
-        tracing::error!(error=%error, owner_uid=%owner_uid, "Poke worker lease resume failed");
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":format!("Poke worker leases could not be resumed: {error}"),"execution_blocked":true})));
+        tracing::error!(error=%error, owner_uid=%owner_uid, "Poke worker lease resume failed; restoring paused state");
+        let rollback_cycle_id = worker_session.cycle_id_owned();
+        let _ = stop_poke_worker_leases(&s, &owner_uid, rollback_cycle_id.as_deref()).await;
+        {
+            let mut sessions = s.active_paper_sessions.lock().await;
+            if let Some(paper) = sessions.get_mut(&owner_uid) {
+                paper.pause();
+                if let Err(persist_error) = persist_paper_session(&s, &owner_uid, paper).await {
+                    tracing::error!(error=%persist_error, owner_uid=%owner_uid, "failed to persist Poke resume rollback");
+                }
+            }
+        }
+        {
+            let mut cycles = s.active_cycles.lock().await;
+            if let Some(cycle) = cycles.get_mut(&owner_uid) {
+                cycle.pause();
+                if let Err(persist_error) = persist_operating_cycle(&s, &owner_uid, cycle).await {
+                    tracing::error!(error=%persist_error, owner_uid=%owner_uid, "failed to persist Poke cycle resume rollback");
+                }
+            }
+        }
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":format!("Poke worker leases could not be resumed: {error}"),"execution_blocked":true,"lifecycle_rolled_back":true})));
     }
     _lifecycle_guard.release().await;
     (StatusCode::OK, Json(serde_json::to_value(snapshot).unwrap_or_default()))
@@ -16327,8 +16367,15 @@ async fn control_instrument_poke(
     }
     if paper.is_active() && !paper.is_paused() {
         if let Err(error)=ensure_poke_worker_leases(s,&owner,&paper).await {
-            tracing::error!(%error,"instrument Poke resume worker lease failed");
-            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":format!("instrument Poke workers could not resume: {error}"),"execution_blocked":true})));
+            tracing::error!(%error,"instrument Poke resume worker lease failed; restoring paused state");
+            paper.pause();
+            if let Err(persist_error)=persist_card_poke_session(s,&owner,&session_key,&paper,false).await {
+                tracing::error!(error=%persist_error,owner_uid=%owner,session_key=%session_key,
+                    "instrument Poke resume rollback could not be persisted");
+            }
+            let _ = stop_poke_worker_leases(s,&owner,paper.cycle_id_owned().as_deref()).await;
+            s.card_poke_sessions.lock().await.insert(key.clone(),paper.clone());
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":format!("instrument Poke workers could not resume: {error}"),"execution_blocked":true,"lifecycle_rolled_back":true})));
         }
     } else if let Err(error)=stop_poke_worker_leases(s,&owner,paper.cycle_id_owned().as_deref()).await {
         tracing::error!(%error,"instrument Poke worker fencing failed");
