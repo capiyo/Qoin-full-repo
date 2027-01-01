@@ -61,8 +61,7 @@ This namespace cannot collide with a funded broker account. Starting or resuming
 establishes the MongoDB worker lease; the actor renews its fenced lease heartbeat while the
 server is running, independently of browser/mobile connectivity. Startup recovery restores
 active Poke sessions and reacquires their worker leases before scanner ingestion begins.
-Pausing fences and releases that session's instrument workers so no new learning or
-execution is processed; resume reacquires the same owner/session/instrument worker leases.
+Pausing retains that session's worker lease and heartbeat so accepted provider quotes can continue to drive protective and reduce-only exits. The paused paper ledger rejects new Scanner entry instructions and freezes new Adaptive Mechanics ticks; pending BUY orders are cancelled immediately. Resume reuses the same owner/session/instrument worker lease.
 Stopping archives the session and releases only that session's worker leases.
 
 Accepted provider events are also routed to the exact Poke worker. Only provider-native
