@@ -16387,14 +16387,28 @@ async fn persist_card_poke_adaptive_checkpoint(
         }
     }
     let tick_path = format!("accounts.{account_key}.last_adaptive_tick_event_time_ms");
+    let checkpoint_path = format!("accounts.{account_key}.last_adaptive_checkpoint_ts_ms");
     let mut missing_tick = Document::new();
     missing_tick.insert(tick_path.clone(), doc! {"$exists": false});
     let mut older_tick = Document::new();
     older_tick.insert(tick_path.clone(), doc! {"$lt": event.ts_ms});
+    // A same-timestamp sibling may be the first callback that reaches the
+    // configured checkpoint interval. Permit it to persist the already
+    // evaluated tick if the durable checkpoint watermark still lags.
+    let mut same_tick_uncheckpointed = Document::new();
+    same_tick_uncheckpointed.insert(tick_path, event.ts_ms);
+    let mut checkpoint_older = Document::new();
+    checkpoint_older.insert(checkpoint_path.clone(), doc! {"$lt": event.ts_ms});
+    let mut checkpoint_missing = Document::new();
+    checkpoint_missing.insert(checkpoint_path, doc! {"$exists": false});
+    same_tick_uncheckpointed.insert("$or", mongodb::bson::Bson::Array(vec![
+        mongodb::bson::Bson::Document(checkpoint_older),
+        mongodb::bson::Bson::Document(checkpoint_missing),
+    ]));
     let filter = doc! {
         "owner_uid": owner_uid, "session_key": session_key,
         "cycle_id": &cycle_id, "active": true, "paused": session.is_paused(),
-        "$or": [missing_tick, older_tick],
+        "$or": [missing_tick, older_tick, same_tick_uncheckpointed],
     };
     let result = s.paper_sessions.update_one(filter, doc! {"$set": fields}, None)
         .await.map_err(|error| format!("instrument Poke adaptive checkpoint failed: {error}"))?;
