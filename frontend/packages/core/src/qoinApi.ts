@@ -1944,6 +1944,50 @@ export function getQoinDecisionExecutionAttempts(decisionId: string): Promise<Qo
 }
 
 
+/** Provider cost provenance is returned with the authoritative paper-account snapshot. */
+export type QoinCostAvailability = "available" | "unavailable" | "not_applicable";
+export type QoinCostSource = "published" | "assumed";
+export type QoinCostOverrideLevel = "provider_instrument_default" | "account" | "run";
+export type QoinCostField = {
+  value: number | null;
+  unit: string;
+  availability: QoinCostAvailability;
+  source: QoinCostSource | null;
+  source_reference: string | null;
+  override_level: QoinCostOverrideLevel | null;
+};
+export type QoinProviderCostOverrides = {
+  commission_bps?: number | null;
+  spread_bps?: number | null;
+  slippage_bps?: number | null;
+  leverage?: number | null;
+  initial_margin_ratio?: number | null;
+  maintenance_margin_ratio?: number | null;
+  funding_bps_per_interval?: number | null;
+};
+export type QoinProviderCostSchedule = {
+  provider_id: string;
+  instrument_id: string;
+  account_id: string | null;
+  commission: QoinCostField;
+  spread: QoinCostField;
+  slippage: QoinCostField;
+  leverage: QoinCostField;
+  initial_margin: QoinCostField;
+  maintenance_margin: QoinCostField;
+  funding: QoinCostField;
+};
+export type QoinPaperFundingCostRecord = {
+  event_id: string;
+  ts_ms: number;
+  funding_rate: number;
+  interval_count: number;
+  position_notional: number;
+  amount: number;
+  source: string;
+  source_reference: string;
+};
+
 /** Authenticated per-user operating cycle and paper-only execution ledger. */
 export type QoinPaperAccountConfig = {
   symbol: string; venue: string; quote_currency: string;
@@ -1953,6 +1997,9 @@ export type QoinPaperAccountConfig = {
   execution_latency_ms?: number; max_order_age_ms?: number;
   activity_unit?: "ticks" | "volume"; activity_threshold?: number | null;
   provider_metadata_fingerprint?: string | null;
+  funding_interval_ms?: number | null;
+  cost_overrides?: QoinProviderCostOverrides;
+  cost_schedule?: QoinProviderCostSchedule | null;
 };
 export type QoinOperatingCycleConfig = {
   minimum_observations: number; minimum_signal_evaluations: number; session_minutes: number;
@@ -1971,7 +2018,9 @@ export type QoinOperatingCycleSnapshot = {
 export type QoinPaperAccountSnapshot = {
   symbol: string; venue: string; quote_currency: string; contract_multiplier: number; quantity_step: number;
   initial_cash: number; cash: number; equity: number; net_pnl: number; realized_pnl: number; unrealized_pnl: number;
-  fees_paid: number; max_drawdown_pct: number; events: number; decisions: number;
+  fees_paid: number; funding_paid: number; max_drawdown_pct: number; events: number; decisions: number;
+  cost_schedule?: QoinProviderCostSchedule | null;
+  funding_cost_history?: QoinPaperFundingCostRecord[];
   buy_signals: number; sell_signals: number; wait_signals: number; entries: number; exits: number;
   wins: number; losses: number; win_rate_pct: number; net_winning_pnl: number; net_losing_pnl: number;
   profit_factor: number | null; skipped_entries: number; has_open_position: boolean;
