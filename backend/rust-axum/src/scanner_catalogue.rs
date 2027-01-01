@@ -372,7 +372,7 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
                     venue_id:provider.to_owned(),native_symbol:item.symbol.clone(),
                     underlying_instrument_id:None,base_currency:Some(item.base_asset.clone()),
                     quote_currency:item.quote_asset.clone(),settlement_currency:item.quote_asset.clone(),
-                    contract_multiplier:Decimal::ONE,tick_size,quantity_step,expiry_ts_ms:None,
+                    contract_multiplier:Decimal::ONE,tick_size,quantity_step,activity_threshold:None,expiry_ts_ms:None,
                     strike_price:None,option_right:None,settlement_type:None,exercise_style:None,
                     margin_currency:None,inverse:false,contract_value:None,funding_interval_ms:None,
                     last_trade_ts_ms:None,delivery_ts_ms:None,
@@ -412,7 +412,7 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
                         underlying_instrument_id:Some(format!("underlying:{}",item.base_asset)),
                         base_currency:Some(item.base_asset.clone()),quote_currency:item.quote_asset.clone(),
                         settlement_currency:margin.to_owned(),contract_multiplier:Decimal::ONE,
-                        tick_size,quantity_step,expiry_ts_ms:Some(expiry),strike_price:None,option_right:None,
+                        tick_size,quantity_step,activity_threshold:None,expiry_ts_ms:Some(expiry),strike_price:None,option_right:None,
                         settlement_type:Some(if coin_m {
                             crate::market_instrument::SettlementType::Physical
                         } else { crate::market_instrument::SettlementType::Cash }),
@@ -460,7 +460,7 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
                     underlying_instrument_id:Some(format!("underlying:{}",item.base_asset)),
                     base_currency:Some(item.base_asset.clone()),quote_currency:item.quote_asset.clone(),
                     settlement_currency:margin.to_owned(),contract_multiplier:Decimal::ONE,
-                    tick_size,quantity_step,expiry_ts_ms:None,strike_price:None,option_right:None,
+                    tick_size,quantity_step,activity_threshold:None,expiry_ts_ms:None,strike_price:None,option_right:None,
                     settlement_type:Some(crate::market_instrument::SettlementType::Cash),
                     exercise_style:None,margin_currency:Some(margin.to_owned()),inverse:coin_m,
                     contract_value:if coin_m {inverse_contract_value} else {None},
