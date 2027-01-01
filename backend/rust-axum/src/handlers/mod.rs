@@ -8002,6 +8002,11 @@ pub(crate) async fn ingest(
     });
     let mut decision_record = None;
     let mut actual_signal: Option<Signal> = None;
+    // Keep the market-evidence signal available to Poke even when the
+    // independent state-paced Live position-risk path emits a close and clears
+    // actual_signal. Poke must still evaluate its own adaptive decision and
+    // protective exits for this exact provider event.
+    let mut poke_reference_signal: Option<Signal> = None;
     let mut learned_signal_for_exit: Option<Signal> = None;
     let mut new_position: Option<crate::state_paced::PositionRecord<7>> = None;
     let mut entry_trace: Option<crate::state_paced::WeightedEntryTrace> = None;
@@ -10596,6 +10601,7 @@ pub(crate) async fn ingest(
                         if market_mechanics_decision.is_some() {
                             learned_signal_for_exit = Some(signal.clone());
                         }
+                        poke_reference_signal = Some(signal.clone());
                         actual_signal = Some(signal);
                         if let (Some(risk), Some(daily_loss_bps)) =
                             (config.position_risk.as_ref(), daily_realized_loss_bps)
@@ -11051,7 +11057,10 @@ pub(crate) async fn ingest(
 
     // Operating cycles and paper sessions remain state documents only. Detailed
     // per-event paper decisions/trades are intentionally not inserted into Mongo.
-    if let Some(signal) = actual_signal.as_ref() {
+    // A Live hard-risk close may intentionally clear actual_signal after
+    // the event's market signal has been computed. Do not let that Live-only
+    // state transition suppress owner-scoped Poke paper processing.
+    if let Some(signal) = actual_signal.as_ref().or(poke_reference_signal.as_ref()) {
         let mut cycle_updates = Vec::new();
         {
             let mut cycles = s.active_cycles.lock().await;
