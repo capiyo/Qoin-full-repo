@@ -356,7 +356,10 @@ fn paper_account_metadata_matches(
 pub(crate) async fn ensure_poke_worker_leases(
     s: &AppState, owner_uid: &str, paper: &PaperSession,
 ) -> Result<usize, String> {
-    let mut started = Vec::new();
+    // Validate every configured instrument before acquiring any worker lease.
+    // A missing/stale definition on the final account must not leave earlier
+    // instruments running after the owner-level start/resume request fails.
+    let mut resolved_workers = Vec::new();
     for key in paper.instrument_worker_keys(owner_uid) {
         let configured = paper.instrument_account_config(&key)
             .ok_or_else(|| format!("Poke paper account configuration is missing for {}", key.instrument))?;
@@ -364,9 +367,12 @@ pub(crate) async fn ensure_poke_worker_leases(
         if !paper_account_metadata_matches(&configured, &resolved) {
             return Err(format!("provider metadata changed for {}:{}; reconfigure this owner's paper account before Poke can resume", key.broker, key.instrument));
         }
-        match s.instrument_workers.ensure_poke_worker(
-            key.clone(), resolved.activity_unit, resolved.activity_threshold,
-        ).await {
+        resolved_workers.push((key, resolved.activity_unit, resolved.activity_threshold));
+    }
+
+    let mut started = Vec::new();
+    for (key, unit, threshold) in resolved_workers {
+        match s.instrument_workers.ensure_poke_worker(key.clone(), unit, threshold).await {
             Ok(was_started) => { if was_started { started.push(key); } }
             Err(error) => {
                 for key in started { let _ = s.instrument_workers.stop_worker(&key).await; }
