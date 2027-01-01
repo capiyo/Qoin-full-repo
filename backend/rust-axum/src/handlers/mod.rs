@@ -1630,7 +1630,6 @@ pub(crate) async fn pause_operating_cycle(State(s): State<AppState>, headers: He
     let mut sessions = s.active_paper_sessions.lock().await;
     let paper = sessions.entry(owner_uid.clone()).or_default();
     paper.pause();
-    let paused_cycle_id = paper.cycle_id_owned();
     if let Err(error) = persist_paper_session(&s, &owner_uid, paper).await {
         tracing::error!(error=%error, "Poke simulated ledger pause persistence failed");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke ledger pause persistence failed"})));
