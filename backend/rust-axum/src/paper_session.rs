@@ -3385,7 +3385,6 @@ mod tests {
         session.process_event_with_scanner_decision("owner-a", &resumed_quote, None).unwrap();
         assert!(!session.snapshot().accounts[0].has_open_position,
             "a pending entry cancelled by pause must not reappear after resume");
-        session.pause();
 
         let account = session.accounts.get_mut("venue-a::BTCUSDT").unwrap();
         account.position = Some(OpenPosition {
@@ -3397,6 +3396,7 @@ mod tests {
             action: "sell".into(), signal_ts_ms: 1_500, remaining_quantity: Some(1.0),
             order_id: "pending-protective-sell".into(), eligible_after_ms: 1_500,
         });
+        session.pause();
         assert_eq!(session.snapshot().accounts[0].pending_action.as_deref(), Some("sell"),
             "pause must preserve a reduce-only pending exit");
         let mut protective = event(2_000, Some(94.0), Some(94.1));
