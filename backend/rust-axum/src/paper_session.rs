@@ -2564,8 +2564,11 @@ mod tests {
         let (exit, _) = session.process_event(&sibling, &decision("sell"), "v1").unwrap();
         assert_ne!(entry.event_id, exit.event_id);
         assert_eq!(session.snapshot().accounts[0].events, 2);
-        assert!(session.process_event(&first, &decision("sell"), "v1").is_none());
-        assert_eq!(session.snapshot().accounts[0].events, 2);
+        let checkpoint = serde_json::to_vec(&session).unwrap();
+        let mut restored: PaperSession = serde_json::from_slice(&checkpoint).unwrap();
+        assert!(restored.process_event(&first, &decision("sell"), "v1").is_none(),
+            "a duplicate sibling remains rejected after session restart");
+        assert_eq!(restored.snapshot().accounts[0].events, 2);
         let mut stale = event(999, Some(100.0), Some(100.2));
         stale.event_id = "older-event".into();
         assert!(session.process_event(&stale, &decision("buy"), "v1").is_none());
