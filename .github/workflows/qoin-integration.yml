@@ -326,11 +326,17 @@ jobs:
           POKE_CARD_STALE_TS=$((POKE_CARD_EVENT_TS - 10000))
           curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data "{\"event_id\":\"poke-card-stale-$POKE_CARD_STALE_TS\",\"venue\":\"binance_spot\",\"symbol\":\"BTCUSDT\",\"event_type\":\"book\",\"ts_ms\":$POKE_CARD_STALE_TS,\"bid\":99.91,\"ask\":99.92,\"bid_size\":10,\"ask_size\":10}" >/tmp/poke-card-stale-event.json
           jq -e '.status == "late_event_ignored" and .event_persisted == false and .decision_generated == false' /tmp/poke-card-stale-event.json
+          POKE_CARD_CONCURRENT_TS=$(date +%s%3N)
+          for n in $(seq 1 8); do
+            curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data "{\"event_id\":\"poke-card-concurrent-$POKE_CARD_CONCURRENT_TS\",\"venue\":\"binance_spot\",\"symbol\":\"BTCUSDT\",\"event_type\":\"book\",\"ts_ms\":$POKE_CARD_CONCURRENT_TS,\"bid\":100.03,\"ask\":100.04,\"bid_size\":10,\"ask_size\":10}" >"/tmp/poke-card-concurrent-$n.json" &
+          done
+          wait
+          jq -s -e '([.[] | select(.status == "accepted")] | length) == 1 and ([.[] | select(.status == "duplicate_ignored")] | length) == 7' /tmp/poke-card-concurrent-*.json
           test "$POKE_CARD_CYCLE" != "$POKE_CYCLE_A"
           card_duplicate_status=$(curl -sS -o /tmp/poke-card-duplicate.json -w '%{http_code}' -X POST http://127.0.0.1:8081/internal/poke/instrument/start -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"BTCUSDT","venue":"binance_spot"}')
           test "$card_duplicate_status" = "409"
           docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const card=db.paper_sessions.findOne({owner_uid:'$BACKTEST_OWNER_UID',session_key:'card:binance_spot:BTCUSDT'}); const account=card?.accounts?.['binance_spot::BTCUSDT']; print(EJSON.stringify({owner:card?.owner_uid,cycle:card?.cycle_id,active:card?.active===true,cash:account?.config?.initial_cash,notional:account?.config?.notional_per_trade,fee:account?.config?.fee_bps,slippage:account?.config?.slippage_bps,currency:account?.config?.quote_currency,unit:account?.config?.activity_unit,threshold:account?.config?.activity_threshold,events:account?.events??0}));" >/tmp/poke-card-config.json
-          jq -e --arg cycle "$POKE_CARD_CYCLE" '.owner == "'"$BACKTEST_OWNER_UID"'" and .cycle == $cycle and .active == true and .cash == 20000 and .notional == 2000 and .fee == 10 and .slippage == 5 and .currency == "USDT" and .unit == "volume" and .threshold == 0.001 and .events == 1' /tmp/poke-card-config.json
+          jq -e --arg cycle "$POKE_CARD_CYCLE" '.owner == "'"$BACKTEST_OWNER_UID"'" and .cycle == $cycle and .active == true and .cash == 20000 and .notional == 2000 and .fee == 10 and .slippage == 5 and .currency == "USDT" and .unit == "volume" and .threshold == 0.001 and .events == 2' /tmp/poke-card-config.json
           curl -fsS -X POST http://127.0.0.1:8081/internal/poke/instrument/pause -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"BTCUSDT","venue":"binance_spot"}' >/tmp/poke-card-pause.json
           curl -fsS 'http://127.0.0.1:8081/internal/poke/instrument?symbol=BTCUSDT&venue=binance_spot' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-card-paused.json
           jq -e '.active == false and .paused == true' /tmp/poke-card-paused.json
