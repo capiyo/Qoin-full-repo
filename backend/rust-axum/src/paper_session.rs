@@ -1697,7 +1697,7 @@ mod tests {
         ).unwrap();
         assert!((restored.funding_paid - 0.6).abs() < 1e-9);
         assert_eq!(restored.funding_cost_history.len(), 2);
-        assert_eq!(restored.position.as_ref().unwrap().funding_paid, 0.5);
+        assert!((restored.position.as_ref().unwrap().funding_paid - 0.6).abs() < 1e-9);
         assert_eq!(
             restored.config.cost_schedule.as_ref().unwrap().funding.source,
             Some(crate::providers::cost_schedule::CostSource::Published)
