@@ -293,7 +293,7 @@ jobs:
           jq -e --arg cycle "$POKE_CARD_CYCLE" '.owner == "'"$BACKTEST_OWNER_UID"'" and .cycle == $cycle and .active == true and .cash == 20000 and .notional == 2000 and .fee == 10 and .slippage == 5 and .currency == "USDT" and .unit == "volume" and .threshold == 0.000001' /tmp/poke-card-config.json
           curl -fsS -X POST http://127.0.0.1:8081/internal/poke/instrument/pause -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"BTCUSDT","venue":"ci-poke"}' >/tmp/poke-card-pause.json
           curl -fsS 'http://127.0.0.1:8081/internal/poke/instrument?symbol=BTCUSDT&venue=ci-poke' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-card-paused.json
-          jq -e '.active == true and .paused == true' /tmp/poke-card-paused.json
+          jq -e '.active == false and .paused == true' /tmp/poke-card-paused.json
           curl -fsS -X POST http://127.0.0.1:8081/internal/poke/instrument/resume -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"BTCUSDT","venue":"ci-poke"}' >/tmp/poke-card-resume.json
           curl -fsS -X POST http://127.0.0.1:8081/internal/poke/instrument/stop -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"BTCUSDT","venue":"ci-poke"}' >/tmp/poke-card-stop.json
           curl -fsS http://127.0.0.1:8080/api/v1/poke -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-global-after-card-stop.json
