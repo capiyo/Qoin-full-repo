@@ -668,8 +668,10 @@ export function BrokerCollectionPanel() {
 function createDefaultPokeAccount(): QoinPaperAccountConfig {
   return {
     symbol: "", venue: "", quote_currency: "",
-    initial_cash: 100, notional_per_trade: 25, contract_multiplier: 1,
-    quantity_step: 0.000001, reinvest_profits: true, fee_bps: 10, slippage_bps: 5,
+    // Owner capital, notional, fees and slippage must be entered explicitly.
+    // Contract increments and activity configuration are resolved server-side.
+    initial_cash: 0, notional_per_trade: 0, contract_multiplier: 0,
+    quantity_step: 0, reinvest_profits: true, fee_bps: -1, slippage_bps: -1,
     stop_loss_bps: null, take_profit_bps: null, trailing_stop_bps: null,
     activity_unit: "ticks", activity_threshold: null,
   };
@@ -698,17 +700,15 @@ function normalizePokeAccount(account: QoinPaperAccountConfig): QoinPaperAccount
 
 function validPokeAccount(account: QoinPaperAccountConfig): boolean {
   const stops = [account.stop_loss_bps, account.take_profit_bps, account.trailing_stop_bps];
-  return account.symbol.length > 0 && account.venue.length > 0 && account.quote_currency.length > 0
-    && [account.initial_cash, account.notional_per_trade, account.contract_multiplier, account.quantity_step, account.fee_bps, account.slippage_bps].every(Number.isFinite)
+  return account.symbol.length > 0 && account.venue.length > 0
+    && [account.initial_cash, account.notional_per_trade, account.fee_bps, account.slippage_bps].every(Number.isFinite)
     && account.initial_cash > 0 && account.notional_per_trade > 0 && account.notional_per_trade <= account.initial_cash
-    && account.contract_multiplier > 0 && account.quantity_step > 0
     && account.fee_bps >= 0 && account.fee_bps <= 100
     && account.slippage_bps >= 0 && account.slippage_bps <= 100
     && stops.every(value => value == null || (Number.isFinite(value) && value > 0 && value <= 10_000))
     && (account.execution_latency_ms == null || (Number.isInteger(account.execution_latency_ms) && account.execution_latency_ms >= 0 && account.execution_latency_ms <= 60_000))
     && (account.max_order_age_ms == null || (Number.isInteger(account.max_order_age_ms) && account.max_order_age_ms >= 1_000 && account.max_order_age_ms <= 86_400_000))
-    && (account.activity_threshold == null || (Number.isFinite(account.activity_threshold) && account.activity_threshold > 0))
-    && ((account.activity_unit ?? "ticks") !== "volume" || (account.activity_threshold != null && Number.isFinite(account.activity_threshold) && account.activity_threshold > 0));
+    ;
 }
 
 export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }: { authenticated: boolean; accountKey: string; onRequireAuth: () => void }) {
@@ -870,20 +870,16 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
       <div className="poke-config-controls">
         <label>Engine symbol<input value={form.symbol} onChange={e=>updateAccount("symbol",e.target.value)} disabled={locked} /></label>
         <label>Venue / provider ID<input value={form.venue} onChange={e=>updateAccount("venue",e.target.value)} disabled={locked} /></label>
-        <label>Quote currency<input value={form.quote_currency} onChange={e=>updateAccount("quote_currency",e.target.value)} disabled={locked} /></label>
         <label>Starting capital<input type="number" min="0.01" value={String(form.initial_cash)} onChange={e=>updateAccount("initial_cash",Number(e.target.value))} disabled={locked} /></label>
         <label>Entry notional<input type="number" min="0.01" value={String(form.notional_per_trade)} onChange={e=>updateAccount("notional_per_trade",Number(e.target.value))} disabled={locked} /></label>
-        <label>Contract multiplier<input type="number" min="0.00000001" value={String(form.contract_multiplier)} onChange={e=>updateAccount("contract_multiplier",Number(e.target.value))} disabled={locked} /></label>
-        <label>Quantity step<input type="number" min="0.00000001" value={String(form.quantity_step)} onChange={e=>updateAccount("quantity_step",Number(e.target.value))} disabled={locked} /></label>
-        <label>Fee (bps)<input type="number" min="0" max="100" value={String(form.fee_bps)} onChange={e=>updateAccount("fee_bps",Number(e.target.value))} disabled={locked} /></label>
-        <label>Slippage (bps)<input type="number" min="0" max="100" value={String(form.slippage_bps)} onChange={e=>updateAccount("slippage_bps",Number(e.target.value))} disabled={locked} /></label>
+        <label>Fee (bps; enter 0 if none)<input type="number" min="0" max="100" value={form.fee_bps < 0 ? "" : String(form.fee_bps)} onChange={e=>updateAccount("fee_bps",e.target.value.trim() ? Number(e.target.value) : -1)} disabled={locked} /></label>
+        <label>Slippage (bps; enter 0 if none)<input type="number" min="0" max="100" value={form.slippage_bps < 0 ? "" : String(form.slippage_bps)} onChange={e=>updateAccount("slippage_bps",e.target.value.trim() ? Number(e.target.value) : -1)} disabled={locked} /></label>
         <label>Stop loss (bps; optional)<input type="number" min="0.01" max="10000" value={form.stop_loss_bps == null ? "" : String(form.stop_loss_bps)} onChange={e=>updateAccount("stop_loss_bps",e.target.value.trim() ? Number(e.target.value) : null)} disabled={locked} /></label>
         <label>Take profit (bps; optional)<input type="number" min="0.01" max="10000" value={form.take_profit_bps == null ? "" : String(form.take_profit_bps)} onChange={e=>updateAccount("take_profit_bps",e.target.value.trim() ? Number(e.target.value) : null)} disabled={locked} /></label>
         <label>Trailing stop (bps; optional)<input type="number" min="0.01" max="10000" value={form.trailing_stop_bps == null ? "" : String(form.trailing_stop_bps)} onChange={e=>updateAccount("trailing_stop_bps",e.target.value.trim() ? Number(e.target.value) : null)} disabled={locked} /></label>
         <label>Execution latency (ms)<input type="number" min="0" max="60000" value={form.execution_latency_ms == null ? "" : String(form.execution_latency_ms)} onChange={e=>updateAccount("execution_latency_ms",e.target.value.trim() ? Number(e.target.value) : undefined)} disabled={locked} /></label>
         <label>Maximum order age (ms)<input type="number" min="1000" max="86400000" value={form.max_order_age_ms == null ? "" : String(form.max_order_age_ms)} onChange={e=>updateAccount("max_order_age_ms",e.target.value.trim() ? Number(e.target.value) : undefined)} disabled={locked} /></label>
-        <label>Activity threshold<input type="number" min="0.00000001" value={form.activity_threshold == null ? "" : String(form.activity_threshold)} onChange={e=>updateAccount("activity_threshold",e.target.value.trim() ? Number(e.target.value) : null)} disabled={locked} /></label>
-        <label>Activity unit<select value={form.activity_unit ?? "ticks"} onChange={e=>updateAccount("activity_unit",e.target.value as "ticks" | "volume")} disabled={locked}><option value="ticks">Ticks</option><option value="volume">Volume</option></select></label>
+        <p className="disclaimer">Quote currency, contract multiplier, quantity increment and activity unit/threshold are resolved from validated provider instrument metadata. Missing or invalid metadata blocks Poke.</p>
         <label className="poke-checkbox"><input type="checkbox" checked={form.reinvest_profits} onChange={e=>updateAccount("reinvest_profits",e.target.checked)} disabled={locked} /> Reinvest profits</label>
       </div>
       <div className="coverage-actions">
