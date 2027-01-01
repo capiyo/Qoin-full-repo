@@ -3390,6 +3390,12 @@ mod tests {
             quantity: 1.0, entry_price: 100.0, stop_loss_price: Some(95.0),
             ..OpenPosition::default()
         });
+        account.pending = Some(PendingAction {
+            action: "sell".into(), signal_ts_ms: 1_500, remaining_quantity: Some(1.0),
+            order_id: "pending-protective-sell".into(), eligible_after_ms: 1_500,
+        });
+        assert_eq!(session.snapshot().accounts[0].pending_action.as_deref(), Some("sell"),
+            "pause must preserve a reduce-only pending exit");
         let mut protective = event(2_000, Some(94.0), Some(94.1));
         protective.bid_size = Some(1.0);
         let (record, trade) = session.process_event_with_scanner_decision(
