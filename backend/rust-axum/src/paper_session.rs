@@ -411,6 +411,11 @@ struct PaperAccount {
     last_event_ts_ms: Option<i64>,
     #[serde(default)]
     last_event_id: Option<String>,
+    /// Bounded durable idempotency cursor. Unlike ordering event IDs lexically,
+    /// this accepts distinct provider events sharing one millisecond timestamp
+    /// while still rejecting redelivery after later siblings have arrived.
+    #[serde(default)]
+    processed_event_ids: Vec<String>,
     /// Poke owns a distinct adaptive learner for this owner-scoped instrument account.
     /// Closed-position outcomes survive transient learner/checkpoint failures.
     /// They are retried against the exact pending decision after restart.
@@ -445,6 +450,26 @@ struct PaperAccount {
 }
 
 impl PaperAccount {
+    fn can_accept_provider_event(&self, event: &MarketEvent) -> bool {
+        !event.event_id.trim().is_empty()
+            && event.ts_ms > 0
+            && !self.last_event_ts_ms.is_some_and(|last| event.ts_ms < last)
+            && !self.processed_event_ids.iter().any(|id| id == &event.event_id)
+    }
+
+    fn record_provider_event(&mut self, event: &MarketEvent) {
+        const MAX_RECENT_EVENT_IDS: usize = 4096;
+        self.processed_event_ids.push(event.event_id.clone());
+        if self.processed_event_ids.len() > MAX_RECENT_EVENT_IDS {
+            let excess = self.processed_event_ids.len() - MAX_RECENT_EVENT_IDS;
+            self.processed_event_ids.drain(..excess);
+        }
+        if self.last_event_ts_ms.is_none_or(|last| event.ts_ms >= last) {
+            self.last_event_ts_ms = Some(event.ts_ms);
+            self.last_event_id = Some(event.event_id.clone());
+        }
+    }
+
     fn new(config: PaperAccountConfig) -> Self {
         Self {
             cash: config.initial_cash, peak_equity: config.initial_cash, config,
@@ -454,7 +479,7 @@ impl PaperAccount {
             events: 0, decisions: 0, buy_signals: 0, sell_signals: 0, wait_signals: 0,
             entries: 0, exits: 0, wins: 0, losses: 0, net_winning_pnl: 0.0, net_losing_pnl: 0.0,
             skipped_entries: 0, max_drawdown_pct: 0.0, last_bid: None,
-            last_event_ts_ms: None, last_event_id: None,
+            last_event_ts_ms: None, last_event_id: None, processed_event_ids: Vec::new(),
             pending_adaptive_execution_outcomes: Vec::new(),
             adaptive_schema: None, adaptive_learner: None, adaptive_edge: None,
             adaptive_edge_history: Vec::new(), latest_adaptive_summary: None,
@@ -1831,14 +1856,11 @@ impl PaperSession {
         let cycle_id = self.cycle_id.as_deref().unwrap_or("unknown").to_owned();
         let key = format!("{}::{}", event.venue, event.symbol);
         let account = self.accounts.get_mut(&key)?;
-        if account.last_event_ts_ms.zip(account.last_event_id.as_deref())
-            .is_some_and(|previous| (event.ts_ms, event.event_id.as_str()) <= previous)
-        {
+        if !account.can_accept_provider_event(event) {
             return None;
         }
         account.apply_funding_costs(event).ok()?;
-        account.last_event_ts_ms = Some(event.ts_ms);
-        account.last_event_id = Some(event.event_id.clone());
+        account.record_provider_event(event);
         Some(account.process(event, signal, &cycle_id, strategy_version, None, None))
     }
 
@@ -1854,17 +1876,13 @@ impl PaperSession {
         if event.event_id.trim().is_empty() || event.ts_ms <= 0 {
             return None;
         }
-        let event_key = (event.ts_ms, event.event_id.as_str());
-        if account.last_event_ts_ms.zip(account.last_event_id.as_deref())
-            .is_some_and(|previous| event_key <= previous)
-        {
+        if !account.can_accept_provider_event(event) {
             return None;
         }
         if account.apply_funding_costs(event).is_err() {
             return None;
         }
-        account.last_event_ts_ms = Some(event.ts_ms);
-        account.last_event_id = Some(event.event_id.clone());
+        account.record_provider_event(event);
         let cycle_id = self.cycle_id.as_deref().unwrap_or("unknown");
         // An Adaptive Mechanics decision is executable only for the exact
         // provider event whose completed activity window produced and stored it.
@@ -2497,6 +2515,24 @@ mod tests {
         let (exit, _) = session.process_event(&sell, &decision("sell"), "v1").unwrap();
         assert_ne!(entry.order.unwrap().order_id, exit.order.unwrap().order_id);
         assert_eq!(session.accounts["venue-a::BTCUSDT"].order_history.len(), 2);
+    }
+
+    #[test]
+    fn same_timestamp_sibling_events_accept_any_id_order_and_reject_redelivery() {
+        let mut session = PaperSession::start("cycle-sibling-idempotency".into(), &[config()]).unwrap();
+        let mut first = event(1_000, Some(99.9), Some(100.1));
+        first.event_id = "z-sibling".into();
+        let (entry, _) = session.process_event(&first, &decision("buy"), "v1").unwrap();
+        let mut sibling = event(1_000, Some(101.0), Some(101.1));
+        sibling.event_id = "a-sibling".into();
+        let (exit, _) = session.process_event(&sibling, &decision("sell"), "v1").unwrap();
+        assert_ne!(entry.event_id, exit.event_id);
+        assert_eq!(session.snapshot().accounts[0].events, 2);
+        assert!(session.process_event(&first, &decision("sell"), "v1").is_none());
+        assert_eq!(session.snapshot().accounts[0].events, 2);
+        let mut stale = event(999, Some(100.0), Some(100.2));
+        stale.event_id = "older-event".into();
+        assert!(session.process_event(&stale, &decision("buy"), "v1").is_none());
     }
 
     #[test]
