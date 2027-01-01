@@ -114,6 +114,26 @@ pub(crate) fn requires_live_entry_session(reduce_only: bool) -> bool {
     !reduce_only
 }
 
+/// A Live session is bound to one exact Archive START. A fresh START for a
+/// different instrument (or account outside the saved session scope) must not
+/// authorize dispatch merely because it belongs to the same owner.
+fn live_session_matches_archive_start(
+    controls: &Document,
+    broker_id: &str,
+    account_id: &str,
+    instrument_id: &str,
+    archive_signal_ts_ms: i64,
+) -> bool {
+    let account_key = format!("{}:{}", broker_id.trim().to_ascii_lowercase(), account_id.trim());
+    controls.get_str("live_session_state").ok() == Some("active")
+        && controls.get_bool("execution_enabled").ok() == Some(true)
+        && controls.get_str("execution_mode").ok() == Some("live")
+        && controls.get_str("live_start_instrument_id").ok() == Some(instrument_id)
+        && controls.get_i64("live_start_archive_signal_ts_ms").ok() == Some(archive_signal_ts_ms)
+        && controls.get_array("selected_account_ids").ok().is_some_and(|accounts|
+            accounts.iter().any(|value| value.as_str() == Some(account_key.as_str())))
+}
+
 pub(crate) fn deterministic_client_order_id(decision_id: &str, account_id: &str) -> Result<String, &'static str> {
     let decision_id = decision_id.trim();
     let account_id = account_id.trim();
@@ -1772,6 +1792,54 @@ fn close_inventory_quantity_converged(
 }
 
 #[cfg(test)]
+mod live_archive_session_binding_tests {
+    use super::live_session_matches_archive_start;
+    use mongodb::bson::doc;
+
+    #[test]
+    fn live_session_must_match_exact_archive_start_and_account_scope() {
+        let controls = doc! {
+            "live_session_state": "active",
+            "execution_enabled": true,
+            "execution_mode": "live",
+            "live_start_instrument_id": "broker:exness:EURUSD",
+            "live_start_archive_signal_ts_ms": 1_800_000_000_000_i64,
+            "selected_account_ids": ["exness:account-1"]
+        };
+        assert!(live_session_matches_archive_start(
+            &controls, "Exness", "account-1", "broker:exness:EURUSD", 1_800_000_000_000
+        ));
+        assert!(!live_session_matches_archive_start(
+            &controls, "Exness", "account-1", "broker:exness:GBPUSD", 1_800_000_000_000
+        ));
+        assert!(!live_session_matches_archive_start(
+            &controls, "Exness", "account-2", "broker:exness:EURUSD", 1_800_000_000_000
+        ));
+        assert!(!live_session_matches_archive_start(
+            &controls, "Exness", "account-1", "broker:exness:EURUSD", 1_800_000_000_001
+        ));
+    }
+
+    #[test]
+    fn inactive_or_disabled_live_session_never_authorizes_archive_start() {
+        let mut controls = doc! {
+            "live_session_state": "active",
+            "execution_enabled": true,
+            "execution_mode": "live",
+            "live_start_instrument_id": "EURUSD",
+            "live_start_archive_signal_ts_ms": 100_i64,
+            "selected_account_ids": ["exness:account-1"]
+        };
+        assert!(live_session_matches_archive_start(&controls, "exness", "account-1", "EURUSD", 100));
+        controls.insert("live_session_state", "inactive");
+        assert!(!live_session_matches_archive_start(&controls, "exness", "account-1", "EURUSD", 100));
+        controls.insert("live_session_state", "active");
+        controls.insert("execution_enabled", false);
+        assert!(!live_session_matches_archive_start(&controls, "exness", "account-1", "EURUSD", 100));
+    }
+}
+
+#[cfg(test)]
 mod partial_close_terminal_tests {
     use super::*;
     use crate::broker_contract::BrokerOrderState;
@@ -2686,9 +2754,34 @@ pub(crate) async fn dispatch_state_paced_order(
                 "dispatch_started": false
             }))).into_response(),
         };
-        if archived_start.is_none() {
+        let Some(archived_start) = archived_start else {
             return (StatusCode::CONFLICT, Json(serde_json::json!({
                 "error": "entry requires a currently fresh, validated Archive instrument with an explicit engine START",
+                "dispatch_started": false
+            }))).into_response();
+        };
+        let archive_signal_ts_ms = archived_start.get_i64("signal_ts_ms").unwrap_or_default();
+        let controls = state.database.collection::<Document>("scanner_controls");
+        let live_controls = match controls.find_one(doc! { "owner_uid": &owner_uid }, None).await {
+            Ok(Some(value)) => value,
+            Ok(None) => return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error": "an active Live session bound to this Archive START is required",
+                "dispatch_started": false
+            }))).into_response(),
+            Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error": format!("Live session binding could not be revalidated: {error}"),
+                "dispatch_started": false
+            }))).into_response(),
+        };
+        if !live_session_matches_archive_start(
+            &live_controls,
+            &submission.broker_id,
+            &account_id,
+            &submission.order.instrument_id,
+            archive_signal_ts_ms,
+        ) {
+            return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error": "Live session is not bound to this exact broker account, instrument and Archive START",
                 "dispatch_started": false
             }))).into_response();
         }
