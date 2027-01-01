@@ -961,7 +961,7 @@ mod tests {
         let session=AlpacaSession{
             http:reqwest::Client::new(),credentials,
             base_url:Box::leak(format!("http://{address}").into_boxed_str()),
-            data_url:"http://unused",environment:"paper".into(),
+            data_url:"http://unused".to_owned(),environment:"paper".into(),
         };
         let database=mongodb::Client::with_uri_str("mongodb://127.0.0.1:1").await.unwrap().database("qoin-test");
         let adapter=AlpacaBrokerAdapter::new(database);
@@ -994,7 +994,7 @@ mod tests {
         let session=AlpacaSession{
             http:reqwest::Client::new(),credentials,
             base_url:Box::leak(format!("http://{address}").into_boxed_str()),
-            data_url:"http://unused",environment:"paper".into(),
+            data_url:"http://unused".to_owned(),environment:"paper".into(),
         };
         let database=mongodb::Client::with_uri_str("mongodb://127.0.0.1:1").await.unwrap().database("qoin-test");
         let adapter=AlpacaBrokerAdapter::new(database);

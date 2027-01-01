@@ -2354,14 +2354,14 @@ mod tests {
     #[test]
     fn poke_execution_uses_only_its_own_adaptive_decision() {
         let mut session = PaperSession::start("cycle-adaptive-execution".into(), &[config()]).unwrap();
-        let event = event(1_000, Some(99.9), Some(100.1));
+        let initial_event = event(1_000, Some(99.9), Some(100.1));
 
         // A baseline BUY is deliberately supplied while Poke's own learner
         // says SELL. The simulated ledger must follow the owner-scoped Poke
         // decision, never the shared Live/baseline signal.
         let adaptive_sell = adaptive_decision("BTCUSDT", "venue-a", "sell");
         let (sell_record, _) = session.process_event_with_adaptive_decision(
-            &event, &decision("buy"), "baseline-must-not-execute", Some(&adaptive_sell),
+            &initial_event, &decision("buy"), "baseline-must-not-execute", Some(&adaptive_sell),
         ).unwrap();
         assert_eq!(sell_record.action, "sell");
         assert_eq!(sell_record.adaptive_decision.as_ref().unwrap().action, "sell");
