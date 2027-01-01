@@ -1483,7 +1483,50 @@ impl PaperSession {
         }
         Ok(Self { cycle_id: Some(cycle_id), active: true, paused: false, accounts })
     }
-    pub fn stop(&mut self) { self.active = false; self.paused = false; }
+    pub fn stop(&mut self) {
+        self.active = false;
+        self.paused = false;
+        let stopped_at_ms = chrono::Utc::now().timestamp_millis();
+        let cycle_id = self.cycle_id.as_deref().unwrap_or("unknown");
+        for account in self.accounts.values_mut() {
+            if account.position.is_some() {
+                // No synthetic close price is available at a lifecycle mutation.
+                // Preserve the open position and its durable exit intent in the
+                // archive so it cannot be mistaken for a completed trade.
+                account.pending_exit_reason.get_or_insert_with(|| "session_stopped".to_owned());
+            }
+            if let Some(pending) = account.pending.take() {
+                if pending.action == "buy" {
+                    account.record_order(PaperOrderLifecycle {
+                        order_id: if pending.order_id.is_empty() {
+                            format!("poke:{}:{}:{}:{}", cycle_id, account.config.venue, account.config.symbol, pending.signal_ts_ms)
+                        } else {
+                            pending.order_id.clone()
+                        },
+                        side: "buy".to_owned(),
+                        status: "cancelled".to_owned(),
+                        created_at_ms: pending.signal_ts_ms,
+                        updated_at_ms: stopped_at_ms,
+                        requested_quantity: pending.remaining_quantity,
+                        filled_quantity: None,
+                        remaining_quantity: pending.remaining_quantity,
+                        average_fill_price: None,
+                        fees_paid: 0.0,
+                        reject_reason: Some("cancelled_by_session_stop".to_owned()),
+                    });
+                } else {
+                    // Retain an existing sell instruction as archived state;
+                    // it is not reported as filled without a later provider quote.
+                    account.pending = Some(pending);
+                }
+            }
+            if account.position.is_some() {
+                account.latest_decision_reason = Some(
+                    "Poke session stopped; open paper position archived with an exit pending".to_owned(),
+                );
+            }
+        }
+    }
     pub fn pause(&mut self) { if self.active { self.paused = true; } }
     pub fn resume(&mut self) { if self.active { self.paused = false; } }
     pub fn is_active(&self) -> bool { self.active && !self.paused }
@@ -3085,6 +3128,42 @@ mod tests {
         let (_, trade) = session.process_event(&event(3, Some(100.9), Some(101.0)), &decision("wait"), "v1").unwrap();
         assert_eq!(trade.unwrap().exit_reason, "trailing_stop");
         assert!(!session.snapshot().accounts[0].has_open_position);
+    }
+
+    #[test]
+    fn session_stop_cancels_pending_entries_and_archives_open_position_without_fake_fill() {
+        let mut session = PaperSession::start("cycle-stop-open-position".into(), &[config()]).unwrap();
+        let account = session.accounts.get_mut("venue-a::BTCUSDT").unwrap();
+        account.position = Some(OpenPosition {
+            entry_ts_ms: 1_000,
+            entry_event_id: "stop-entry".into(),
+            quantity: 1.0,
+            entry_price: 100.0,
+            adaptive_edge_id: Some("edge-stop".into()),
+            ..OpenPosition::default()
+        });
+        account.pending = Some(PendingAction {
+            action: "buy".into(),
+            signal_ts_ms: 1_100,
+            remaining_quantity: Some(0.5),
+            order_id: "pending-entry-before-stop".into(),
+            eligible_after_ms: 1_100,
+        });
+
+        session.stop();
+        let snapshot = session.snapshot();
+        let account = &snapshot.accounts[0];
+        assert!(!snapshot.active);
+        assert!(!snapshot.paused);
+        assert!(account.has_open_position);
+        assert_eq!(account.pending_exit_reason.as_deref(), Some("session_stopped"));
+        assert_eq!(account.latest_order.as_ref().map(|order| order.status.as_str()), Some("cancelled"));
+        assert_eq!(
+            account.latest_order.as_ref().and_then(|order| order.reject_reason.as_deref()),
+            Some("cancelled_by_session_stop"),
+        );
+        assert_eq!(account.open_position.as_ref().and_then(|position| position.adaptive_edge_id.as_deref()), Some("edge-stop"));
+        assert_eq!(account.exits, 0);
     }
 
     #[test]
