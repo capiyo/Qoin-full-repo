@@ -6,5 +6,8 @@
   "types": "src/index.ts",
   "dependencies": {
     "@qoin/cache": "workspace:*"
+  },
+  "exports": {
+    ".": "./src/index.ts"
   }
 }
