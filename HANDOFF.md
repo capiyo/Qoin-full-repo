@@ -2340,3 +2340,11 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 - UI/type commit: `786e65d06740defdda887aa714f5c118c67b950f` adds an explicit optional drawdown limit field to React web and React Native, with no default assumption.
 - The exit intent is preserved until the next executable provider quote, including when liquidity is insufficient. It does not synthesize a price or fill.
 - Exact-HEAD CI/build results remain pending. Latest source snapshot before this handoff update: `50bb8624ecbcd140a183f2ac61b4e1d6ea49b3c0`.
+
+
+## Poke session-stop and risk-halt continuation
+
+- Commit `aacaf98364a49e707a68211a36bbcc694c3fbc75` adds explicit stop handling: pending BUY entries are cancelled with a durable order record; open positions remain archived with a pending `session_stopped` exit intent (or their existing more-specific risk/edge reason). No close is invented without a provider quote/depth observation. Scanner/shared provider infrastructure is not stopped.
+- The configured drawdown limit is optional and owner supplied. It creates a durable exit intent at the limit, blocks new entries once flat, and is exposed in web/mobile snapshots together with `risk_halt_active`.
+- Current code HEAD before this documentation update: `aacaf98364a49e707a68211a36bbcc694c3fbc75`.
+- Exact-HEAD GitHub Actions were queued at the preceding code commits; no Rust, MongoDB, frontend, desktop, or Android check has yet been observed passing. Run IDs for the immediately preceding full workflow set include `53178844533` (Axum-Drogon-MongoDB), `53178844541` (Rust workspace), `53178844544` (provider/broker/frontend integration), `53178844551` (React Native/Android), `53178844528` (Desktop), and `53178844611` (React web). All were queued at the time checked.

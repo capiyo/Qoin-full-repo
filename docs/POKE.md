@@ -325,3 +325,11 @@ passing**; exact-HEAD Rust and MongoDB CI verification remains pending.
 - When observed account drawdown reaches the configured limit while a position is open, the account persists a `max_drawdown_limit` exit intent. The next observed provider quote drives the simulated exit; missing quotes and insufficient liquidity keep the intent retryable. Once flat, the same breached limit blocks new entries.
 - Web and React Native expose the optional setting and the authoritative configured threshold. Snapshot tests verify that the threshold and pending exit state are returned.
 - Regression tests cover exit execution, entry blocking and invalid configuration. Exact-HEAD CI is still pending; no test-pass claim is made.
+
+
+### Session-stop handling with open paper positions
+
+- Stopping a Poke session cancels any unfilled pending BUY entry order and records the cancellation reason `cancelled_by_session_stop`.
+- An open position is not fabricated closed at a stale or missing price. Stop preserves the position and its exact entry-edge identity in the archived account, records a durable `session_stopped` exit intent unless a more specific risk/edge exit is already pending, and exposes that pending reason in the account snapshot.
+- Existing pending SELL exits remain recorded as pending; no fill is claimed without a subsequent provider quote and observed depth. A stopped session releases its workers and does not stop the independent Scanner/provider supervisor.
+- Regression coverage verifies pending-entry cancellation and that the open position remains explicitly open with an exit pending rather than a synthetic close.
