@@ -328,12 +328,13 @@ async fn resolve_owner_paper_account_config(
         .map_err(|error| format!("provider activity metadata is incomplete for {venue}:{symbol}; Poke execution is blocked: {error}"))?;
     let defaults = crate::providers::default_cost_schedule(&venue, &definition.instrument_id, None)
         .ok_or_else(|| format!("provider cost schedule is unavailable for {venue}:{}; Poke execution is blocked", definition.instrument_id))?;
-    let schedule = crate::providers::cost_schedule::resolve_for_run_with_account(
-        defaults,
-        Some(&config.cost_overrides),
-        None,
-        Some(config.fee_bps),
-        Some(config.slippage_bps),
+    // Fee and slippage are persistent paper-account settings, not transient
+    // run overrides. Preserve account-level provenance in the stored schedule.
+    let mut account_cost_overrides = config.cost_overrides.clone();
+    account_cost_overrides.commission_bps = account_cost_overrides.commission_bps.or(Some(config.fee_bps));
+    account_cost_overrides.slippage_bps = account_cost_overrides.slippage_bps.or(Some(config.slippage_bps));
+    let schedule = crate::providers::cost_schedule::resolve_schedule(
+        defaults, Some(&account_cost_overrides), None,
     )?;
     if schedule.funding.availability == crate::providers::cost_schedule::CostAvailability::Unavailable {
         return Err(format!("provider financing/funding costs are unavailable for {venue}:{symbol}; Poke execution is blocked"));
