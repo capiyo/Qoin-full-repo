@@ -43,6 +43,20 @@ impl ScannerPokeDecision {
     }
 }
 
+fn adaptive_edge_requires_position_exit(
+    entry_edge_id: Option<&str>,
+    current_edge_id: &str,
+    lifecycle_status: &str,
+    decision_eligible_at_ms: Option<i64>,
+    event_time_ms: i64,
+) -> bool {
+    entry_edge_id.is_some_and(|entry_id| {
+        entry_id != current_edge_id
+            || lifecycle_status != "VALIDATED"
+            || !decision_eligible_at_ms.is_some_and(|eligible_at| eligible_at <= event_time_ms)
+    })
+}
+
 fn poke_execution_rejection(signal: &Signal) -> Option<RejectReason> {
     match signal.reject_reason {
         Some(RejectReason::SpreadMissingOrWide) => Some(RejectReason::SpreadMissingOrWide),
@@ -292,6 +306,10 @@ struct OpenPosition {
     /// Legacy positions have no execution-linked learning label.
     #[serde(default)]
     adaptive_decision_id: Option<String>,
+    /// Edge lifecycle identity that authorized the entry; an invalidated or
+    /// superseded edge triggers a durable paper exit instruction.
+    #[serde(default)]
+    adaptive_edge_id: Option<String>,
     /// Immutable opening notional used to normalize the completed net result.
     #[serde(default)]
     adaptive_risk_budget: f64,
@@ -356,6 +374,9 @@ struct PaperAccount {
     funding_cost_history: Vec<PaperFundingCostRecord>,
     position: Option<OpenPosition>,
     pending: Option<PendingAction>,
+    /// Durable exit intent survives missing liquidity and process restarts.
+    #[serde(default)]
+    pending_exit_reason: Option<String>,
     #[serde(default)] latest_order: Option<PaperOrderLifecycle>,
     #[serde(default)] order_history: Vec<PaperOrderLifecycle>,
     events: u64,
@@ -422,7 +443,7 @@ impl PaperAccount {
             cash: config.initial_cash, peak_equity: config.initial_cash, config,
             realized_pnl: 0.0, fees_paid: 0.0, funding_paid: 0.0,
             funding_cost_history: Vec::new(), position: None, pending: None,
-            latest_order: None, order_history: Vec::new(),
+            pending_exit_reason: None, latest_order: None, order_history: Vec::new(),
             events: 0, decisions: 0, buy_signals: 0, sell_signals: 0, wait_signals: 0,
             entries: 0, exits: 0, wins: 0, losses: 0, net_winning_pnl: 0.0, net_losing_pnl: 0.0,
             skipped_entries: 0, max_drawdown_pct: 0.0, last_bid: None,
@@ -773,6 +794,16 @@ impl PaperAccount {
             previous_edge.clone(), &window_view, &decision, config.minimum_coverage,
             &learner.temporal_calibration,
         ).map_err(|error| format!("Poke edge lifecycle update failed: {error}"))?;
+        if let Some(entry_edge_id) = self.position.as_ref()
+            .and_then(|position| position.adaptive_edge_id.as_deref())
+        {
+            if adaptive_edge_requires_position_exit(
+                Some(entry_edge_id), &edge.edge_id, &edge.lifecycle_status,
+                edge.decision_eligible_at_ms, tick.event_time_ms,
+            ) {
+                self.pending_exit_reason = Some("adaptive_edge_invalidated".to_owned());
+            }
+        }
         let eligible = decision.evidence_readiness.ready
             && decision.temporal.decision_eligible
             && decision.action != "neutral"
@@ -825,6 +856,16 @@ impl PaperAccount {
     }
 
     fn process(&mut self, event: &MarketEvent, decision: &Signal, cycle_id: &str, strategy_version: &str, adaptive_decision: Option<&crate::adaptive_mechanics::AdaptiveMechanicsDecision>, scanner_decision: Option<&ScannerPokeDecision>) -> (PaperMirrorRecord, Option<PaperTradeRecord>) {
+        let mut forced_exit_decision;
+        let decision = if self.position.is_some() && self.pending_exit_reason.is_some() {
+            forced_exit_decision = decision.clone();
+            forced_exit_decision.decision = Decision::Sell;
+            forced_exit_decision.action = "sell".to_owned();
+            forced_exit_decision.rationale = "Poke exit required because the position's entry edge was invalidated or superseded".to_owned();
+            &forced_exit_decision
+        } else {
+            decision
+        };
         self.events = self.events.saturating_add(1);
         self.decisions = self.decisions.saturating_add(1);
         self.latest_decision_authority = Some(if scanner_decision.is_some() {
@@ -869,7 +910,8 @@ impl PaperAccount {
                     let next_trailing = highest_bid * (1.0 - trailing_bps / 10_000.0);
                     position.trailing_stop_price = Some(position.trailing_stop_price.unwrap_or(next_trailing).max(next_trailing));
                 }
-                exit_reason = if position.stop_loss_price.is_some_and(|price| bid <= price) { Some("stop_loss") }
+                exit_reason = if self.pending_exit_reason.is_some() { Some("adaptive_edge_invalidated") }
+                    else if position.stop_loss_price.is_some_and(|price| bid <= price) { Some("stop_loss") }
                     else if position.take_profit_price.is_some_and(|price| bid >= price) { Some("take_profit") }
                     else if position.trailing_stop_price.is_some_and(|price| bid <= price) { Some("trailing_stop") }
                     else { None };
@@ -1013,6 +1055,7 @@ impl PaperAccount {
                 order_requested_quantity = Some(desired_quantity); order_remaining_quantity = Some(remaining);
                 if debit <= self.cash && quantity.is_finite() && quantity > 0.0 {
                     self.cash -= debit; self.fees_paid += fee;
+                    if self.position.is_none() { self.pending_exit_reason = None; }
                     self.entries = self.entries.saturating_add(if self.position.is_none() { 1 } else { 0 });
                     if let Some(position) = self.position.as_mut() {
                         let total = position.quantity + quantity;
@@ -1046,6 +1089,7 @@ impl PaperAccount {
                             trailing_stop_price: self.config.trailing_stop_bps.map(|bps| bid * (1.0 - bps / 10_000.0)),
                             highest_bid: Some(bid),
                             adaptive_decision_id,
+                            adaptive_edge_id: self.adaptive_edge.as_ref().map(|edge| edge.edge_id.clone()),
                             adaptive_risk_budget: filled_notional,
                             adaptive_realized_net_pnl: 0.0,
                             funding_paid: 0.0,
@@ -1131,6 +1175,7 @@ impl PaperAccount {
                             // position predates execution-linked Mechanics labels.
                             self.enqueue_completed_paper_outcome(&open, event.ts_ms);
                             self.retry_pending_paper_outcomes();
+                            self.pending_exit_reason = None;
                             execution = exit_reason.map(str::to_owned).unwrap_or_else(|| if action.signal_ts_ms == event.ts_ms { "exited_long" } else { "filled_pending_sell" }.into());
                         }
                     } else {
@@ -2014,6 +2059,7 @@ mod tests {
             trailing_stop_price: None,
             highest_bid: Some(100.0),
             adaptive_decision_id: Some("test-schema:1000".into()),
+            adaptive_edge_id: None,
             adaptive_risk_budget: 1_000.0,
             adaptive_realized_net_pnl: 125.0,
             funding_paid: 0.0,
@@ -2807,6 +2853,65 @@ mod tests {
             assert!(trade.is_none());
             assert_eq!(session.snapshot().accounts[0].entries, 0);
         }
+    }
+
+    #[test]
+    fn entry_edge_invalidation_is_detected_and_forces_a_durable_exit() {
+        assert!(!adaptive_edge_requires_position_exit(
+            Some("edge-a"), "edge-a", "VALIDATED", Some(1_000), 1_001,
+        ));
+        assert!(adaptive_edge_requires_position_exit(
+            Some("edge-a"), "edge-a", "INVALIDATED", Some(1_000), 1_001,
+        ));
+        assert!(adaptive_edge_requires_position_exit(
+            Some("edge-a"), "edge-b", "VALIDATED", Some(1_000), 1_001,
+        ));
+        assert!(adaptive_edge_requires_position_exit(
+            Some("edge-a"), "edge-a", "VALIDATED", Some(1_100), 1_001,
+        ));
+        assert!(!adaptive_edge_requires_position_exit(
+            None, "edge-a", "INVALIDATED", None, 1_001,
+        ));
+
+        let mut account = PaperAccount::new(config());
+        account.position = Some(OpenPosition {
+            entry_ts_ms: 1_000,
+            entry_event_id: "entry-event".into(),
+            quantity: 2.0,
+            entry_price: 100.0,
+            adaptive_edge_id: Some("edge-a".into()),
+            ..OpenPosition::default()
+        });
+        if adaptive_edge_requires_position_exit(
+            account.position.as_ref().and_then(|position| position.adaptive_edge_id.as_deref()),
+            "edge-b", "VALIDATED", Some(1_100), 1_200,
+        ) {
+            account.pending_exit_reason = Some("adaptive_edge_invalidated".into());
+        }
+
+        let illiquid_event = event(1_200, Some(99.9), Some(100.1));
+        let (signal, version) = build_poke_signal(&illiquid_event, None);
+        let mut illiquid_event = illiquid_event;
+        illiquid_event.bid_size = Some(0.0);
+        let (pending_exit, trade) = account.process(
+            &illiquid_event, &signal, "cycle-edge-exit", &version, None, None,
+        );
+        assert_eq!(pending_exit.action, "sell");
+        assert_eq!(pending_exit.execution, "pending_sell_insufficient_depth");
+        assert!(trade.is_none());
+        assert_eq!(account.pending.as_ref().map(|pending| pending.action.as_str()), Some("sell"));
+        assert_eq!(account.pending_exit_reason.as_deref(), Some("adaptive_edge_invalidated"));
+
+        let recovered_event = event(1_300, Some(99.9), Some(100.1));
+        let (signal, version) = build_poke_signal(&recovered_event, None);
+        let (exit, trade) = account.process(
+            &recovered_event, &signal, "cycle-edge-exit", &version, None, None,
+        );
+        assert_eq!(exit.action, "sell");
+        assert_eq!(exit.execution, "adaptive_edge_invalidated");
+        assert_eq!(trade.as_ref().map(|trade| trade.exit_reason.as_str()), Some("adaptive_edge_invalidated"));
+        assert!(account.position.is_none());
+        assert!(account.pending_exit_reason.is_none());
     }
 
     #[test]
