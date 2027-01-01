@@ -259,7 +259,7 @@ pub fn parse_catalogue_entry(
             venue_id:"binance_options".to_owned(),native_symbol:symbol.to_owned(),
             underlying_instrument_id:Some(format!("underlying:{underlying_base}")),
             base_currency:None,quote_currency:quote.to_owned(),settlement_currency:quote.to_owned(),
-            contract_multiplier,tick_size,quantity_step,expiry_ts_ms:Some(expiry),
+            contract_multiplier,tick_size,quantity_step,activity_threshold:None,expiry_ts_ms:Some(expiry),
             strike_price:Some(strike_price),option_right:Some(right),
             settlement_type:Some(crate::market_instrument::SettlementType::Cash),
             exercise_style:Some(crate::market_instrument::OptionExerciseStyle::European),
