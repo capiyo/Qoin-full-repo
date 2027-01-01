@@ -320,25 +320,8 @@ async fn resolve_owner_paper_account_config(
     let contract_multiplier = definition.contract_multiplier.to_string().parse::<f64>()
         .ok().filter(|value| value.is_finite() && *value > 0.0)
         .ok_or_else(|| format!("provider contract multiplier is invalid for {venue}:{symbol}"))?;
-    let (activity_unit, activity_threshold) = match definition.market_class {
-        crate::market_instrument::MarketClass::Forex => (
-            crate::adaptive_timing::ActivityUnit::Ticks,
-            None,
-        ),
-        crate::market_instrument::MarketClass::Equity
-        | crate::market_instrument::MarketClass::Etf
-        | crate::market_instrument::MarketClass::Index
-        | crate::market_instrument::MarketClass::Commodity
-        | crate::market_instrument::MarketClass::FixedIncome
-        | crate::market_instrument::MarketClass::CryptoSpot
-        | crate::market_instrument::MarketClass::Future
-        | crate::market_instrument::MarketClass::Option
-        | crate::market_instrument::MarketClass::Forward
-        | crate::market_instrument::MarketClass::PerpetualSwap => (
-            crate::adaptive_timing::ActivityUnit::Volume,
-            Some(quantity_step),
-        ),
-    };
+    let (activity_unit, activity_threshold) = definition.activity_config()
+        .map_err(|error| format!("provider activity metadata is incomplete for {venue}:{symbol}; Poke execution is blocked: {error}"))?;
     let mut resolved = config.clone();
     resolved.symbol = symbol;
     resolved.venue = venue;
@@ -12440,7 +12423,9 @@ fn canonical_definition_from_registry_item(
         instrument_id: format!("{venue_id}:{native_symbol}"),
         market_class, venue_id: venue_id.to_owned(), native_symbol: native_symbol.to_owned(),
         underlying_instrument_id, base_currency, quote_currency, settlement_currency,
-        contract_multiplier, tick_size, quantity_step, expiry_ts_ms, strike_price, option_right, settlement_type,
+        contract_multiplier, tick_size, quantity_step,
+        activity_threshold: decimal("activity_threshold"),
+        expiry_ts_ms, strike_price, option_right, settlement_type,
         exercise_style, margin_currency, inverse, contract_value, funding_interval_ms,
         last_trade_ts_ms, delivery_ts_ms,
     };
@@ -12857,6 +12842,7 @@ fn exness_forex_instrument_definition(
             &["tick_size", "tickSize", "price_step", "priceStep", "min_price_step", "minPriceStep"])?,
         quantity_step: exness_condition_decimal(conditions,
             &["lot_step", "lotStep", "volume_step", "volumeStep", "min_volume_step", "minVolumeStep"])?,
+        activity_threshold: None,
         expiry_ts_ms: None,
         strike_price: None,
         option_right: None,

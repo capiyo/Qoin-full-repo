@@ -188,11 +188,14 @@ registry before it is saved or started. The registry record must be current, mar
 `TRADING`, marked `canonical_definition_validated`, deserialize as a valid
 `InstrumentDefinition`, and match the exact provider/native symbol. Quote currency,
 contract multiplier and quantity step are taken from that validated definition rather
-than guessed by the client. Forex timing uses ticks; all other supported asset classes
-use volume timing with a per-instrument threshold derived from that instrument's own
-validated quantity step. Each worker remains isolated by owner, provider, virtual Poke
-session and instrument. Unsupported inverse/face-value contracts fail closed until the
-paper ledger implements their accounting convention.
+than guessed by the client. Forex timing uses provider tick events. All other supported asset classes require an
+explicit positive `activity_threshold` in the validated provider instrument definition,
+expressed in the provider's completed-bar volume units. Order `quantity_step` is never
+used as a volume threshold. If the provider does not publish a valid threshold, Poke
+execution is blocked with a metadata-specific reason until the provider catalogue is
+updated; no value is guessed. Each worker remains isolated by owner, provider, virtual
+Poke session and instrument. Unsupported inverse/face-value contracts fail closed until
+the paper ledger implements their accounting convention.
 
 Instrument-card Poke no longer creates an account with hard-coded capital, notional,
 fees, slippage, quote currency or tick timing. It reuses only the authenticated owner's

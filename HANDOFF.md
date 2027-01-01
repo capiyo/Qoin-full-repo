@@ -2247,3 +2247,11 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 - Instrument-card Poke no longer fabricates a $10,000 account, $500 notional, 10 bps fee, 5 bps slippage, guessed quote currency or tick timing. It reuses only the authenticated owner's saved configuration for the exact provider/instrument while retaining an independent card session ID, persistence key and lifecycle.
 - Unconfigured instruments and missing/invalid provider definitions return explicit execution-blocked responses.
 - Rust formatting, compilation, Clippy, tests, MongoDB integration, web/mobile/desktop builds and Android verification remain pending for this commit; no completion claim is made.
+
+
+## Poke activity-bar metadata correction
+
+- Added an explicit optional provider `activity_threshold` to the canonical instrument definition. Forex uses provider ticks; non-Forex Poke requires a positive provider-published volume threshold. The threshold is validated and persisted with the canonical instrument definition.
+- Removed the incorrect use of `quantity_step` as a volume activity threshold. Quantity step controls order increments and is dimensionally unrelated to completed-bar volume.
+- Non-Forex instruments without provider activity-threshold metadata remain discoverable but Poke execution is blocked with an explicit reason. No guessed or hard-coded threshold is substituted.
+- Added unit coverage for Forex tick mode, missing volume threshold, valid provider volume threshold and invalid zero threshold. Verification is pending the exact-head CI run.

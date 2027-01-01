@@ -69,6 +69,9 @@ pub struct InstrumentDefinition {
     pub contract_multiplier: Decimal,
     pub tick_size: Decimal,
     pub quantity_step: Decimal,
+    /// Provider-published minimum completed-bar volume; never inferred from order quantity_step.
+    #[serde(default)]
+    pub activity_threshold: Option<Decimal>,
     pub expiry_ts_ms: Option<i64>,
     pub strike_price: Option<Decimal>,
     pub option_right: Option<OptionRight>,
@@ -93,6 +96,7 @@ pub enum InstrumentDefinitionError {
     UnexpectedDerivativeField(&'static str),
     InvalidExpiry,
     InvalidStrike,
+    MissingActivityThreshold,
     ExecutionMappingMismatch(&'static str),
 }
 
@@ -106,6 +110,7 @@ impl std::fmt::Display for InstrumentDefinitionError {
             Self::UnexpectedDerivativeField(field) => write!(f, "non-applicable derivative field {field} was supplied"),
             Self::InvalidExpiry => write!(f, "derivative expiry must be a positive Unix-millisecond timestamp"),
             Self::InvalidStrike => write!(f, "option strike must be positive"),
+            Self::MissingActivityThreshold => write!(f, "volume activity threshold is missing from provider instrument metadata"),
             Self::ExecutionMappingMismatch(field) => write!(f, "market and execution instrument disagree on {field}"),
         }
     }
@@ -160,6 +165,9 @@ impl InstrumentDefinition {
             if value <= Decimal::ZERO {
                 return Err(InstrumentDefinitionError::InvalidIncrement(field));
             }
+        }
+        if self.activity_threshold.is_some_and(|value| value <= Decimal::ZERO) {
+            return Err(InstrumentDefinitionError::InvalidIncrement("activity_threshold"));
         }
 
         if let Some(underlying) = self.underlying_instrument_id.as_deref() {
@@ -288,6 +296,19 @@ impl InstrumentDefinition {
     /// Reject derivative contracts that have passed their final executable
     /// timestamp. The caller supplies the engine's clock so live execution and
     /// historical simulation can evaluate the same contract deterministically.
+    /// Return the activity clock and threshold permitted by validated provider metadata.
+    /// Forex uses provider tick events. Other markets require a provider-published volume threshold.
+    pub fn activity_config(&self) -> Result<(crate::adaptive_timing::ActivityUnit, Option<f64>), InstrumentDefinitionError> {
+        if self.market_class == MarketClass::Forex {
+            return Ok((crate::adaptive_timing::ActivityUnit::Ticks, None));
+        }
+        let threshold = self.activity_threshold.ok_or(InstrumentDefinitionError::MissingActivityThreshold)?;
+        let threshold = threshold.to_string().parse::<f64>()
+            .ok().filter(|value| value.is_finite() && *value > 0.0)
+            .ok_or(InstrumentDefinitionError::InvalidIncrement("activity_threshold"))?;
+        Ok((crate::adaptive_timing::ActivityUnit::Volume, Some(threshold)))
+    }
+
     pub fn validate_tradable_at(&self, now_ms: i64) -> Result<(), InstrumentDefinitionError> {
         self.validate()?;
         if now_ms <= 0 {
@@ -375,6 +396,7 @@ mod tests {
             contract_multiplier: Decimal::from(1u32),
             tick_size: Decimal::new(1, 4),
             quantity_step: Decimal::new(1, 2),
+            activity_threshold: None,
             expiry_ts_ms: None,
             strike_price: None,
             option_right: None,
@@ -457,6 +479,20 @@ mod tests {
         assert!(perpetual.validate().is_ok());
         perpetual.expiry_ts_ms = Some(1_800_000_000_000);
         assert_eq!(perpetual.validate(), Err(InstrumentDefinitionError::UnexpectedDerivativeField("expiry_ts_ms")));
+    }
+
+    #[test]
+    fn activity_threshold_is_provider_metadata_not_order_quantity_step() {
+        let forex = definition(MarketClass::Forex);
+        assert_eq!(forex.activity_config().unwrap().0, crate::adaptive_timing::ActivityUnit::Ticks);
+        assert_eq!(forex.activity_config().unwrap().1, None);
+        let mut equity = definition(MarketClass::Equity);
+        assert_eq!(equity.activity_config(), Err(InstrumentDefinitionError::MissingActivityThreshold));
+        equity.activity_threshold = Some(Decimal::from(250));
+        assert_eq!(equity.activity_config().unwrap().0, crate::adaptive_timing::ActivityUnit::Volume);
+        assert_eq!(equity.activity_config().unwrap().1, Some(250.0));
+        equity.activity_threshold = Some(Decimal::ZERO);
+        assert_eq!(equity.validate(), Err(InstrumentDefinitionError::InvalidIncrement("activity_threshold")));
     }
 
     #[test]
