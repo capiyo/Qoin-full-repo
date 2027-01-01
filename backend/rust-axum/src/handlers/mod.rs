@@ -375,6 +375,27 @@ fn cost_field_matches(
         && left.override_level == right.override_level
 }
 
+fn funding_schedule_matches(
+    saved: &crate::providers::cost_schedule::CostField,
+    resolved: &crate::providers::cost_schedule::CostField,
+) -> bool {
+    // Once an observed provider funding event is applied, the account snapshot
+    // legitimately changes from an assumed provider baseline to a run-level
+    // published rate. Do not mistake that evolving ledger state for provider
+    // metadata drift and fence the worker after its first funding payment.
+    let observed_run_rate = saved.availability == crate::providers::cost_schedule::CostAvailability::Available
+        && saved.source == Some(crate::providers::cost_schedule::CostSource::Published)
+        && saved.override_level == Some(crate::providers::cost_schedule::CostOverrideLevel::Run)
+        && saved.source_reference.as_deref().is_some_and(|value| value.starts_with("provider market event "));
+    if observed_run_rate {
+        resolved.availability == saved.availability
+            && resolved.unit == saved.unit
+            && resolved.value.is_some_and(|value| value.is_finite())
+    } else {
+        cost_field_matches(saved, resolved)
+    }
+}
+
 fn cost_schedules_match(
     left: Option<&crate::providers::cost_schedule::ProviderCostSchedule>,
     right: Option<&crate::providers::cost_schedule::ProviderCostSchedule>,
@@ -388,7 +409,7 @@ fn cost_schedules_match(
                 && cost_field_matches(&left.commission, &right.commission)
                 && cost_field_matches(&left.spread, &right.spread)
                 && cost_field_matches(&left.slippage, &right.slippage)
-                && cost_field_matches(&left.funding, &right.funding)
+                && funding_schedule_matches(&left.funding, &right.funding)
                 && cost_field_matches(&left.initial_margin, &right.initial_margin)
                 && cost_field_matches(&left.maintenance_margin, &right.maintenance_margin)
                 && cost_field_matches(&left.leverage, &right.leverage)
@@ -412,6 +433,9 @@ fn paper_account_metadata_matches(
         && close(configured.quantity_step, resolved.quantity_step)
         && configured.activity_unit == resolved.activity_unit
         && configured.funding_interval_ms == resolved.funding_interval_ms
+        && close(configured.fee_bps, resolved.fee_bps)
+        && close(configured.slippage_bps, resolved.slippage_bps)
+        && configured.cost_overrides == resolved.cost_overrides
         && cost_schedules_match(configured.cost_schedule.as_ref(), resolved.cost_schedule.as_ref())
         && match (configured.activity_threshold, resolved.activity_threshold) {
             (None, None) => true,
