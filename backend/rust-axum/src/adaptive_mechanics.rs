@@ -526,12 +526,12 @@ pub struct CrossVariableDependencyState {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct MaturedLivePositionOutcomeIdentity {
     pub decision_id: String,
     pub signed_net_outcome: f64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AdaptiveRelationshipState {
     /// Immutable identity of this learner. Persisted identity prevents accidental
     /// reuse across instruments even if a caller supplies a matching fingerprint.

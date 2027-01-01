@@ -151,7 +151,7 @@ export default function ReplayCostPanel({ visible, authenticated }: Props) {
         <Text style={styles.value}>{row.valueLabel}</Text>
         <Text style={styles.override}>Override: {row.overrideLabel}</Text>
         <Text style={styles.reference}>{row.sourceReference}</Text>
-      </View>)}}
+      </View>)}
       {schedule.account_id ? <View style={styles.accountEditor}>
         <Text style={styles.accountEditorTitle}>Account-level overrides</Text>
         <Text style={styles.reference}>Saved to this linked account in MongoDB. Blank fields inherit provider defaults. Changes apply to future runs only.</Text>

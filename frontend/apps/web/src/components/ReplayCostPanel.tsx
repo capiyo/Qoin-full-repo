@@ -165,7 +165,7 @@ export default function ReplayCostPanel({ authenticated }: Props) {
     {schedule ? <>
       <div className="qoin-replay-cost-meta" style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", marginTop: 12, color: "#F0B90B" }}><strong>{schedule.provider_id}</strong><span>{title}</span><small>Run {summary?.run_id}</small></div>
       <div className="qoin-replay-cost-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 10, marginTop: 12 }}>
-        {getQoinCostScheduleRows(schedule).map((row) => <ReplayCostFieldCard key={row.key} row={row} />)}}
+        {getQoinCostScheduleRows(schedule).map((row) => <ReplayCostFieldCard key={row.key} row={row} />)}
       </div>
       {schedule.account_id ? <div style={{ marginTop: 18, paddingTop: 14, borderTop: "1px solid #303843" }}>
         <strong style={{ color: "#F4F6F8" }}>Account-level overrides</strong>
