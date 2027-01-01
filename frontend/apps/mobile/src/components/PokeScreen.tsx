@@ -9,6 +9,7 @@ import {
   View,
 } from "react-native";
 import {
+  getQoinCostScheduleRows,
   getQoinPokeConfig,
   getQoinPokeSession,
   getQoinPokeSessionHistory,
@@ -500,6 +501,18 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
               <Metric label="Matured outcomes" value={recordValue(selectedAccount.latest_adaptive_decision ?? {}, "directional_outcomes_matured") === "—" ? "0" : recordValue(selectedAccount.latest_adaptive_decision ?? {}, "directional_outcomes_matured")} />
             </View>
             <Text style={styles.accountIdentity}>{selectedAccount.venue} · {selectedAccount.symbol} · {selectedAccount.quote_currency}</Text>
+            <View style={styles.rowCard}>
+              <Text style={styles.rowTitle}>Transaction-cost provenance</Text>
+              {selectedAccount.cost_schedule ? getQoinCostScheduleRows(selectedAccount.cost_schedule).map(row => (
+                <View key={row.key} style={styles.rowCopy}>
+                  <Text style={styles.rowSub}>{row.label}: {row.valueLabel} · {row.sourceLabel ?? "Unverified"} · {row.overrideLabel}</Text>
+                  <Text style={styles.rowSub}>{row.sourceReference}</Text>
+                </View>
+              )) : <Text style={styles.rowSub}>No persisted provider cost schedule is available. New entries must remain blocked.</Text>}
+              {selectedAccount.funding_cost_history?.slice(-3).reverse().map(record => (
+                <Text key={record.event_id} style={styles.rowSub}>Funding {record.source} · {record.interval_count} interval(s) · {money(record.amount, currency)} · {record.source_reference}</Text>
+              ))}
+            </View>
             <View style={styles.costSchedule}>
               <Text style={styles.rowTitle}>Resolved cost schedule</Text>
               {selectedAccount.cost_schedule ? (

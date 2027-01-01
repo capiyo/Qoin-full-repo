@@ -8,7 +8,7 @@ import { StatusBadge } from "../components/StatusBadge";
 import { CandleChart } from "../components/CandleChart";
 import { FeedBanner } from "../components/FeedBanner";
 import { MarketCoveragePanel } from "../components/MarketCoveragePanel";
-import { getQoinPokeSession, getQoinPokeSessionHistory, getQoinPokeConfig, saveQoinPokeConfig, startQoinPoke, pauseQoinPoke, resumeQoinPoke, stopQoinPoke, startQoinScanner, type QoinPokeSessionSnapshot } from "@qoin/core";
+import { getQoinCostScheduleRows, getQoinPokeSession, getQoinPokeSessionHistory, getQoinPokeConfig, saveQoinPokeConfig, startQoinPoke, pauseQoinPoke, resumeQoinPoke, stopQoinPoke, startQoinScanner, type QoinPokeSessionSnapshot } from "@qoin/core";
 
 function fmt(n: number) {
   return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
