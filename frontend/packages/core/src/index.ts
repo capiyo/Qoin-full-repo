@@ -17,5 +17,10 @@ export * from "./decisionExecution";
 export * from "./costSchedulePresentation";
 
 // Explicitly publish the shared replay-cost API surface to Node/TSX consumers.
-export { getQoinAccountCostOverrides, putQoinAccountCostOverrides } from "./qoinApi";
+export {
+  getQoinAccountCostOverrides,
+  putQoinAccountCostOverrides,
+  getQoinBacktestRunSummary,
+  getQoinBacktestRuns,
+} from "./qoinApi";
 export { getQoinCostScheduleRows } from "./costSchedulePresentation";
