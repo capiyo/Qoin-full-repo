@@ -2617,6 +2617,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                     ).await;
                     let mut opportunity = doc! {
                         "owner_uid": &owner_uid,
+                        "decision_id": candidate.get_str("decision_id").unwrap_or_default(),
                         // Preserve immutable source/evidence identities so Archive can
                         // trace every promoted row back to its shared signal and this
                         // owner's exact verified risk/cost evidence.
