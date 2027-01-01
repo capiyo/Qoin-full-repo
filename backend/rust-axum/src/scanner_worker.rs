@@ -815,8 +815,11 @@ async fn persist_archive_opportunity(
     let strategy_version = opportunity.get_str("strategy_version").unwrap_or("baseline-v2");
     let signal_ts_ms = opportunity.get_i64("signal_ts_ms").unwrap_or_default();
     let lifecycle_state = opportunity.get_str("status").unwrap_or("unknown");
-    let event_id = format!("archive:{}:{}:{}:{}:{}:{}",
-        owner_uid, instrument_id, strategy_version, signal_ts_ms, event_type, lifecycle_state);
+    let execution_state = opportunity.get_str("execution_status").unwrap_or("not_dispatched");
+    let validation_state = opportunity.get_str("validation_state").unwrap_or("unknown");
+    let event_id = format!("archive:{}:{}:{}:{}:{}:{}:{}:{}",
+        owner_uid, instrument_id, strategy_version, signal_ts_ms, event_type, lifecycle_state,
+        validation_state, execution_state);
     let events: Collection<Document> = state.database.collection("archive_event_outbox");
     events.update_one(
         doc! { "event_id": &event_id },
@@ -875,14 +878,50 @@ async fn record_scanner_opportunity_status(
         "last_opportunity_skip_reason": reason
     }}, None).await;
     let opportunities: Collection<Document> = state.database.collection("instrument_opportunities");
-    let _ = opportunities.update_many(doc! {
+    if let Err(error) = opportunities.update_many(doc! {
         "owner_uid": owner_uid,
         "decision_id": decision_id
     }, doc! { "$set": {
         "execution_status": status,
         "execution_skip_reason": reason,
         "execution_updated_at_ms": now_ms
-    }}, None).await;
+    }}, None).await {
+        tracing::warn!(error=%error, owner_uid=%owner_uid, decision_id=%decision_id,
+            "Archive execution-state update failed");
+        return;
+    }
+    let mut cursor = match opportunities.find(doc! {
+        "owner_uid": owner_uid,
+        "decision_id": decision_id
+    }, None).await {
+        Ok(cursor) => cursor,
+        Err(error) => {
+            tracing::warn!(error=%error, owner_uid=%owner_uid, decision_id=%decision_id,
+                "Archive execution-state lifecycle rows could not be loaded");
+            return;
+        }
+    };
+    loop {
+        match cursor.try_next().await {
+            Ok(Some(mut opportunity)) => {
+                opportunity.insert("execution_status", status);
+                let mut metrics = archive_opportunity_metrics(&opportunity);
+                metrics.insert("execution_skip_reason", reason);
+                if let Err(error) = persist_archive_opportunity(
+                    state, &opportunity, "opportunity_state_changed", reason, metrics, now_ms,
+                ).await {
+                    tracing::warn!(error=%error, owner_uid=%owner_uid, decision_id=%decision_id,
+                        "Archive execution-state event persistence failed");
+                }
+            }
+            Ok(None) => break,
+            Err(error) => {
+                tracing::warn!(error=%error, owner_uid=%owner_uid, decision_id=%decision_id,
+                    "Archive execution-state lifecycle cursor failed");
+                break;
+            }
+        }
+    }
 }
 
 fn scanner_kill_switch_block_reason(
