@@ -14,7 +14,8 @@ use crate::{
     state_paced_backtest::{HistoricalStream, StreamingHistoricalWindowSource, WindowSourceMetadata},
 };
 
-const ALPACA_DATA_URL: &str = "https://data.alpaca.markets/v2/stocks";
+const DEFAULT_ALPACA_DATA_URL: &str = "https://data.alpaca.markets";
+const ALPACA_STOCKS_PATH: &str = "/v2/stocks";
 const BAR_INTERVAL_MS: i64 = 5 * 60 * 1_000;
 const ALPACA_CONTEXT_LOOKBACK_MS: i64 = 60 * 60 * 1_000;
 const CLOSED_BAR_GUARD_MS: i64 = BAR_INTERVAL_MS;
@@ -61,12 +62,16 @@ impl AlpacaHistoricalStream {
         {
             return Err("Alpaca history requires a valid stock symbol and a bounded range ending at least five minutes behind server time".into());
         }
-        let api_key = std::env::var("ALPACA_API_KEY_ID")
+        // Render deployments may use Alpaca's documented APCA_* credential
+        // names. Keep the older Qoin names as fallbacks for existing deployments.
+        let api_key = std::env::var("APCA_API_KEY_ID")
+            .or_else(|_| std::env::var("ALPACA_API_KEY_ID"))
             .or_else(|_| std::env::var("ALPACA_API_KEY"))
-            .map_err(|_| "Alpaca historical data requires ALPACA_API_KEY_ID")?;
-        let secret_key = std::env::var("ALPACA_API_SECRET_KEY")
+            .map_err(|_| "Alpaca historical data requires APCA_API_KEY_ID")?;
+        let secret_key = std::env::var("APCA_API_SECRET_KEY")
+            .or_else(|_| std::env::var("ALPACA_API_SECRET_KEY"))
             .or_else(|_| std::env::var("ALPACA_API_SECRET"))
-            .map_err(|_| "Alpaca historical data requires ALPACA_API_SECRET_KEY")?;
+            .map_err(|_| "Alpaca historical data requires APCA_API_SECRET_KEY")?;
         if api_key.trim().is_empty() || secret_key.trim().is_empty() {
             return Err("Alpaca historical API credentials cannot be empty".into());
         }
@@ -92,7 +97,15 @@ impl AlpacaHistoricalStream {
             .ok_or("Alpaca history start timestamp is invalid")?.to_rfc3339();
         let end = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(self.end_ms)
             .ok_or("Alpaca history end timestamp is invalid")?.to_rfc3339();
-        let mut request = self.http.get(format!("{ALPACA_DATA_URL}/{}/bars", self.symbol))
+        let data_url = std::env::var("ALPACA_DATA_URL")
+            .unwrap_or_else(|_| DEFAULT_ALPACA_DATA_URL.to_owned());
+        let data_url = data_url.trim_end_matches('/');
+        // Restrict the configurable origin to Alpaca's official data host.
+        // This prevents a deployment variable from turning this adapter into an SSRF client.
+        if data_url != DEFAULT_ALPACA_DATA_URL {
+            return Err("ALPACA_DATA_URL must be https://data.alpaca.markets".into());
+        }
+        let mut request = self.http.get(format!("{data_url}{ALPACA_STOCKS_PATH}/{}/bars", self.symbol))
             .query(&[
                 ("timeframe", "5Min"), ("start", start.as_str()), ("end", end.as_str()),
                 ("limit", "10000"), ("adjustment", "split"), ("feed", self.feed.as_str()),
