@@ -2255,3 +2255,7 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 - Removed the incorrect use of `quantity_step` as a volume activity threshold. Quantity step controls order increments and is dimensionally unrelated to completed-bar volume.
 - Non-Forex instruments without provider activity-threshold metadata remain discoverable but Poke execution is blocked with an explicit reason. No guessed or hard-coded threshold is substituted.
 - Added unit coverage for Forex tick mode, missing volume threshold, valid provider volume threshold and invalid zero threshold. Verification is pending the exact-head CI run.
+
+
+- Removed the residual provider-event path that could read legacy scanner-born sessions, produce scanner-owned adaptive decisions, and write `scanner:` learner checkpoints. The scanner namespace now exists only in the legacy retirement/fencing supervisor; it cannot consume provider events or act as a Poke learning/execution authority.
+- Added this final event-path isolation change to `docs/POKE.md`. Verification is pending in CI; do not treat this commit as fully verified until its Rust and MongoDB integration workflows complete.

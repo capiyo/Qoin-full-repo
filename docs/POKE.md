@@ -204,3 +204,14 @@ own durable card session and worker leases. If the owner has not configured that
 instrument, or provider metadata is missing/stale/invalid, card Poke is rejected with
 an explicit execution-blocked reason. Card session lifecycle remains independent of
 the global AppHeader Poke lifecycle.
+
+
+### Scanner isolation hardening
+
+The provider-event ingestion path no longer reads, learns for, or checkpoints legacy
+scanner-born paper sessions. The legacy namespace is handled only by the retirement
+supervisor, which stops persisted sessions and fences their worker leases. Market-wide
+Poke decisions can be generated only by an authenticated owner's configured global
+Poke session; instrument-card sessions remain separately owner-scoped. This removes
+the retired scanner namespace as an event-processing or learning authority, not merely
+as a worker-lease authorization.
