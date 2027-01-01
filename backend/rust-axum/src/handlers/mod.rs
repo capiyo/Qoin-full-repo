@@ -1348,7 +1348,6 @@ pub(crate) async fn persist_poke_adaptive_checkpoint(
         .and_then(|accounts| accounts.get_document(&account_key).ok())
         .is_some_and(|account| {
             account.get_i64("last_adaptive_checkpoint_ts_ms").ok() == Some(event.ts_ms)
-                || account.get_i64("last_adaptive_tick_event_time_ms").ok() == Some(event.ts_ms)
         });
     if already_applied { return Ok(()); }
     match result {
@@ -16417,8 +16416,7 @@ async fn persist_card_poke_adaptive_checkpoint(
         .and_then(|document| document.get_document("accounts").ok())
         .and_then(|accounts| accounts.get_document(&account_key).ok())
         .is_some_and(|account| {
-            account.get_i64("last_adaptive_tick_event_time_ms").ok() == Some(event.ts_ms)
-                && account.get_str("latest_adaptive_decision_event_id").ok() == Some(event.event_id.as_str())
+            account.get_i64("last_adaptive_checkpoint_ts_ms").ok() == Some(event.ts_ms)
         });
     if already_applied { Ok(()) } else {
         Err("instrument Poke adaptive checkpoint was fenced by a newer tick or lifecycle change".to_owned())
