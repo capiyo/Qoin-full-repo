@@ -4,7 +4,6 @@
 //! across instruments or currencies.
 use crate::MarketEvent;
 use qoin_vector_engine::{Decision, RejectReason, Signal};
-#[cfg(test)]
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use crate::instrument_workers::InstrumentWorkerKey;
