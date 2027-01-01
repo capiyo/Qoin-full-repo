@@ -9178,8 +9178,8 @@ pub(crate) async fn ingest(
                             })));
                         }
                         let persisted_key = format!("card:{venue}:{symbol}");
-                        if let Err(error) = persist_card_poke_event_session(
-                            &s, &owner_uid, &persisted_key, &checkpoint,
+                        if let Err(error) = persist_card_poke_adaptive_checkpoint(
+                            &s, &owner_uid, &persisted_key, &checkpoint, &event,
                         ).await {
                             tracing::error!(error=%error, owner_uid=%owner_uid, session_key=%session_key,
                                 "instrument-card Poke adaptive checkpoint persistence failed");
@@ -16323,7 +16323,7 @@ async fn process_card_poke_market_event(
         let session_key = format!("card:{venue}:{symbol}");
         // Persist the owning card ledger before publishing the new cache state
         // or attaching its prediction to the exact virtual worker.
-        persist_card_poke_event_session(s, &owner, &session_key, &paper).await?;
+        persist_card_poke_event_session(s, &owner, &session_key, &paper, event).await?;
         sessions.insert(key.clone(), paper);
         drop(sessions);
         if let Some((worker_key, draft)) = timing_draft {
@@ -16362,20 +16362,106 @@ async fn persist_card_poke_session(
     Ok(())
 }
 
+async fn persist_card_poke_adaptive_checkpoint(
+    s: &AppState, owner_uid: &str, session_key: &str,
+    session: &PaperSession, event: &MarketEvent,
+) -> Result<(), String> {
+    let cycle_id = session.cycle_id_owned()
+        .ok_or_else(|| "instrument Poke adaptive checkpoint has no cycle identity".to_owned())?;
+    let account_key = format!("{}::{}", event.venue, event.symbol);
+    let serialized = mongodb::bson::to_document(session)
+        .map_err(|error| format!("instrument Poke adaptive checkpoint serialization failed: {error}"))?;
+    let account = serialized.get_document("accounts")
+        .and_then(|accounts| accounts.get_document(&account_key))
+        .map_err(|error| format!("instrument Poke adaptive checkpoint is missing its account: {error}"))?;
+    let adaptive_fields = [
+        "adaptive_schema", "adaptive_learner", "adaptive_edge", "adaptive_edge_history",
+        "latest_adaptive_summary", "latest_adaptive_decision", "latest_adaptive_decision_ts_ms",
+        "latest_adaptive_decision_event_id", "last_adaptive_checkpoint_ts_ms",
+        "last_adaptive_tick_event_time_ms", "last_adaptive_price",
+    ];
+    let mut fields = Document::new();
+    for field in adaptive_fields {
+        if let Some(value) = account.get(field) {
+            fields.insert(format!("accounts.{account_key}.{field}"), value.clone());
+        }
+    }
+    let tick_path = format!("accounts.{account_key}.last_adaptive_tick_event_time_ms");
+    let mut missing_tick = Document::new();
+    missing_tick.insert(tick_path.clone(), doc! {"$exists": false});
+    let mut older_tick = Document::new();
+    older_tick.insert(tick_path.clone(), doc! {"$lt": event.ts_ms});
+    let filter = doc! {
+        "owner_uid": owner_uid, "session_key": session_key,
+        "cycle_id": &cycle_id, "active": true, "paused": session.is_paused(),
+        "$or": [missing_tick, older_tick],
+    };
+    let result = s.paper_sessions.update_one(filter, doc! {"$set": fields}, None)
+        .await.map_err(|error| format!("instrument Poke adaptive checkpoint failed: {error}"))?;
+    if result.matched_count == 1 { return Ok(()); }
+    let stored = s.paper_sessions.find_one(
+        doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":&cycle_id}, None,
+    ).await.map_err(|error| format!("instrument Poke adaptive checkpoint reconciliation failed: {error}"))?;
+    let already_applied = stored.as_ref()
+        .and_then(|document| document.get_document("accounts").ok())
+        .and_then(|accounts| accounts.get_document(&account_key).ok())
+        .is_some_and(|account| {
+            account.get_i64("last_adaptive_tick_event_time_ms").ok() == Some(event.ts_ms)
+                && account.get_str("latest_adaptive_decision_event_id").ok() == Some(event.event_id.as_str())
+        });
+    if already_applied { Ok(()) } else {
+        Err("instrument Poke adaptive checkpoint was fenced by a newer tick or lifecycle change".to_owned())
+    }
+}
+
 async fn persist_card_poke_event_session(
-    s: &AppState, owner_uid: &str, session_key: &str, session: &PaperSession,
+    s: &AppState, owner_uid: &str, session_key: &str,
+    session: &PaperSession, event: &MarketEvent,
 ) -> Result<(), String> {
     let mut document = mongodb::bson::to_document(session).map_err(|e| e.to_string())?;
     document.insert("owner_uid", owner_uid);
     document.insert("session_key", session_key);
     let cycle_id = document.get("cycle_id").cloned().unwrap_or(mongodb::bson::Bson::Null);
     let paused = session.is_paused();
-    let result = s.paper_sessions.replace_one(
-        doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id,"active":true,"paused":paused},
-        document, None,
-    ).await.map_err(|e| format!("instrument Poke event checkpoint failed: {e}"))?;
-    if result.matched_count != 1 { return Err("instrument Poke event was fenced by stop or generation change".to_owned()); }
-    Ok(())
+    let account_key = format!("{}::{}", event.venue, event.symbol);
+    let account_path = format!("accounts.{account_key}");
+    let timestamp_path = format!("{account_path}.last_event_ts_ms");
+    let last_id_path = format!("{account_path}.last_event_id");
+    let processed_ids_path = format!("{account_path}.processed_event_ids");
+    let mut missing = Document::new();
+    missing.insert(timestamp_path.clone(), doc! {"$exists":false});
+    let mut older = Document::new();
+    older.insert(timestamp_path.clone(), doc! {"$lt":event.ts_ms});
+    let mut sibling = Document::new();
+    sibling.insert(timestamp_path, event.ts_ms);
+    let mut filter = doc! {
+        "owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id,
+        "active":true,"paused":paused,
+    };
+    filter.insert(processed_ids_path, doc! {"$ne":&event.event_id});
+    filter.insert(last_id_path, doc! {"$ne":&event.event_id});
+    filter.insert("$or", mongodb::bson::Bson::Array(vec![
+        mongodb::bson::Bson::Document(missing),
+        mongodb::bson::Bson::Document(older),
+        mongodb::bson::Bson::Document(sibling),
+    ]));
+    let result = s.paper_sessions.replace_one(filter, document, None)
+        .await.map_err(|e| format!("instrument Poke event checkpoint failed: {e}"))?;
+    if result.matched_count == 1 { return Ok(()); }
+    let stored = s.paper_sessions.find_one(
+        doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id}, None,
+    ).await.map_err(|e| format!("instrument Poke event checkpoint reconciliation failed: {e}"))?;
+    let already_applied = stored.as_ref()
+        .and_then(|document| document.get_document("accounts").ok())
+        .and_then(|accounts| accounts.get_document(&account_key).ok())
+        .is_some_and(|account| {
+            account.get_array("processed_event_ids").ok().is_some_and(|ids|
+                ids.iter().any(|value| value.as_str() == Some(event.event_id.as_str())))
+                || account.get_str("last_event_id").ok() == Some(event.event_id.as_str())
+        });
+    if already_applied { Ok(()) } else {
+        Err("instrument Poke event was fenced by a newer event, duplicate delivery, or lifecycle change".to_owned())
+    }
 }
 
 pub(crate) async fn restore_active_card_poke_sessions(s: &AppState) -> Result<usize, String> {
