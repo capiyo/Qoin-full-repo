@@ -539,12 +539,13 @@ pub(crate) async fn restore_active_poke_sessions(s: &AppState) -> Result<usize, 
         .map(|(owner_uid, paper)| (owner_uid.clone(), paper.clone()))
         .collect::<Vec<_>>();
     for (owner_uid, paper) in active {
-        let cycle_paused = s.active_cycles.lock().await.get(&owner_uid)
-            .is_some_and(|cycle| {
-                let snapshot = cycle.snapshot();
-                !snapshot.active || snapshot.paused
-            });
-        if cycle_paused && !paper.is_paused() && paper.is_running() {
+        let cycle_state = s.active_cycles.lock().await.get(&owner_uid)
+            .map(|cycle| { let snapshot = cycle.snapshot(); (snapshot.active, snapshot.paused) });
+        let cycle_paused = cycle_state.is_some_and(|(_, paused)| paused);
+        let cycle_stopped = cycle_state.is_some_and(|(active, paused)| !active && !paused);
+        if cycle_stopped {
+            stop_poke_worker_leases(s, &owner_uid, paper.cycle_id_owned().as_deref()).await?;
+        } else if cycle_paused && !paper.is_paused() && paper.is_running() {
             // The operating-cycle record may have committed its pause just
             // before the paper-session checkpoint. Reconcile that authority
             // into the paper ledger before accepting any further entry signal.
