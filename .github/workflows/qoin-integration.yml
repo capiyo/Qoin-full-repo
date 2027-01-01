@@ -321,6 +321,11 @@ jobs:
           POKE_CARD_EVENT_TS=$(date +%s%3N)
           curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data "{\"event_id\":\"poke-card-$POKE_CARD_EVENT_TS\",\"venue\":\"binance_spot\",\"symbol\":\"BTCUSDT\",\"event_type\":\"book\",\"ts_ms\":$POKE_CARD_EVENT_TS,\"bid\":100.01,\"ask\":100.02,\"bid_size\":10,\"ask_size\":10}" >/tmp/poke-card-event.json
           jq -e '.status == "accepted" and .event_persisted == true' /tmp/poke-card-event.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data "{\"event_id\":\"poke-card-$POKE_CARD_EVENT_TS\",\"venue\":\"binance_spot\",\"symbol\":\"BTCUSDT\",\"event_type\":\"book\",\"ts_ms\":$POKE_CARD_EVENT_TS,\"bid\":100.01,\"ask\":100.02,\"bid_size\":10,\"ask_size\":10}" >/tmp/poke-card-duplicate-event.json
+          jq -e '.status == "duplicate_ignored" and .event_persisted == false' /tmp/poke-card-duplicate-event.json
+          POKE_CARD_STALE_TS=$((POKE_CARD_EVENT_TS - 10000))
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data "{\"event_id\":\"poke-card-stale-$POKE_CARD_STALE_TS\",\"venue\":\"binance_spot\",\"symbol\":\"BTCUSDT\",\"event_type\":\"book\",\"ts_ms\":$POKE_CARD_STALE_TS,\"bid\":99.91,\"ask\":99.92,\"bid_size\":10,\"ask_size\":10}" >/tmp/poke-card-stale-event.json
+          jq -e '.status == "late_event_ignored" and .event_persisted == false and .decision_generated == false' /tmp/poke-card-stale-event.json
           test "$POKE_CARD_CYCLE" != "$POKE_CYCLE_A"
           card_duplicate_status=$(curl -sS -o /tmp/poke-card-duplicate.json -w '%{http_code}' -X POST http://127.0.0.1:8081/internal/poke/instrument/start -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"BTCUSDT","venue":"binance_spot"}')
           test "$card_duplicate_status" = "409"
