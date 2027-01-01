@@ -545,23 +545,27 @@ pub(crate) async fn restore_active_poke_sessions(s: &AppState) -> Result<usize, 
             .map(|cycle| { let snapshot = cycle.snapshot(); (snapshot.active, snapshot.paused) });
         let cycle_paused = cycle_state.is_some_and(|(_, paused)| paused);
         let cycle_stopped = cycle_state.is_some_and(|(active, paused)| !active && !paused);
-        if cycle_stopped {
-            stop_poke_worker_leases(s, &owner_uid, paper.cycle_id_owned().as_deref()).await?;
-        } else if cycle_paused && !paper.is_paused() && paper.is_running() {
+        let mut effective_paper = paper.clone();
+        if cycle_stopped && effective_paper.is_running() {
+            // A stop may have committed to the supervisor before the paper
+            // archive write. Finish the stop without inventing a close fill.
+            effective_paper.stop();
+            persist_paper_session(s, &owner_uid, &effective_paper).await?;
+            s.active_paper_sessions.lock().await.insert(owner_uid.clone(), effective_paper.clone());
+        } else if cycle_paused && !effective_paper.is_paused() && effective_paper.is_running() {
             // The operating-cycle record may have committed its pause just
             // before the paper-session checkpoint. Reconcile that authority
             // into the paper ledger before accepting any further entry signal.
-            let mut paused = paper.clone();
-            paused.pause();
-            persist_paper_session(s, &owner_uid, &paused).await?;
-            s.active_paper_sessions.lock().await.insert(owner_uid.clone(), paused.clone());
-            ensure_poke_worker_leases(s, &owner_uid, &paused).await?;
-        } else if !paper.is_running() {
-            stop_poke_worker_leases(s, &owner_uid, paper.cycle_id_owned().as_deref()).await?;
+            effective_paper.pause();
+            persist_paper_session(s, &owner_uid, &effective_paper).await?;
+            s.active_paper_sessions.lock().await.insert(owner_uid.clone(), effective_paper.clone());
+        }
+        if !effective_paper.is_running() {
+            stop_poke_worker_leases(s, &owner_uid, effective_paper.cycle_id_owned().as_deref()).await?;
         } else {
             // Paused workers remain leased and heartbeat so reduce-only and
             // protective paper exits can continue on subsequent provider quotes.
-            ensure_poke_worker_leases(s, &owner_uid, &paper).await?;
+            ensure_poke_worker_leases(s, &owner_uid, &effective_paper).await?;
         }
     }
     Ok(restored_count)
@@ -612,6 +616,7 @@ async fn reconcile_poke_session_cache(s: &AppState) -> Result<(), String> {
         .collect::<std::collections::BTreeSet<_>>();
     let mut stop_leases = Vec::new();
     let mut pause_sessions = Vec::new();
+    let mut stop_sessions = Vec::new();
     {
         for (owner_uid, paper) in authoritative_papers {
             if let Some(previous) = local_papers.get(&owner_uid) {
@@ -654,7 +659,7 @@ async fn reconcile_poke_session_cache(s: &AppState) -> Result<(), String> {
             } else {
                 true
             };
-            if changed && after.paused {
+            if after.paused {
                 // Synchronize a cycle-first pause into its paper authority.
                 // Keep the worker leased: paused accounts still need quotes for
                 // protective exits, while PaperSession.pause() blocks entries.
@@ -664,8 +669,12 @@ async fn reconcile_poke_session_cache(s: &AppState) -> Result<(), String> {
                         pause_sessions.push((owner_uid.clone(), paper.clone()));
                     }
                 }
-            } else if changed && !after.active {
-                if let Some(paper) = local_papers.get(&owner_uid) {
+            } else if !after.active {
+                if let Some(paper) = local_papers.get_mut(&owner_uid) {
+                    if paper.is_running() {
+                        paper.stop();
+                        stop_sessions.push((owner_uid.clone(), paper.clone()));
+                    }
                     if let Some(cycle_id) = paper.cycle_id_owned() {
                         stop_leases.push((owner_uid.clone(), cycle_id));
                     }
@@ -685,6 +694,12 @@ async fn reconcile_poke_session_cache(s: &AppState) -> Result<(), String> {
         if let Err(error) = persist_paper_session(s, &owner_uid, &paper).await {
             tracing::warn!(error=%error, owner_uid=%owner_uid,
                 "cycle-first Poke pause checkpoint will retry during reconciliation");
+        }
+    }
+    for (owner_uid, paper) in stop_sessions {
+        if let Err(error) = persist_paper_session(s, &owner_uid, &paper).await {
+            tracing::warn!(error=%error, owner_uid=%owner_uid,
+                "cycle-first Poke stop archive will retry during reconciliation");
         }
     }
     for (owner_uid, cycle_id) in stop_leases {
