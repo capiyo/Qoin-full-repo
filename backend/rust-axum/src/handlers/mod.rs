@@ -652,13 +652,6 @@ async fn reconcile_poke_session_cache(s: &AppState) -> Result<(), String> {
     {
         for (owner_uid, cycle) in authoritative_cycles {
             let after = cycle.snapshot();
-            let changed = if let Some(previous) = local_cycles.get(&owner_uid) {
-                let before = previous.snapshot();
-                before.started_at_ms != after.started_at_ms
-                    || before.active != after.active || before.paused != after.paused
-            } else {
-                true
-            };
             if after.paused {
                 // Synchronize a cycle-first pause into its paper authority.
                 // Keep the worker leased: paused accounts still need quotes for
