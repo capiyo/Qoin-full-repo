@@ -2916,6 +2916,16 @@ mod tests {
         ) {
             account.pending_exit_reason = Some("adaptive_edge_invalidated".into());
         }
+        // The exit intent and entry-edge identity are part of the durable
+        // paper-account checkpoint, not transient process-local state.
+        let mut account: PaperAccount = serde_json::from_slice(
+            &serde_json::to_vec(&account).unwrap(),
+        ).unwrap();
+        assert_eq!(account.pending_exit_reason.as_deref(), Some("adaptive_edge_invalidated"));
+        assert_eq!(
+            account.position.as_ref().and_then(|position| position.adaptive_edge_id.as_deref()),
+            Some("edge-a"),
+        );
 
         let illiquid_event = event(1_200, Some(99.9), Some(100.1));
         let (signal, version) = build_poke_signal(&illiquid_event, None);
