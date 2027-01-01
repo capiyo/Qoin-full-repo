@@ -11269,11 +11269,29 @@ pub(crate) async fn ingest(
             let Some((decision, trade)) = paper.process_event_with_scanner_decision(
                 &owner_uid, &event, scanner_decision.as_ref(),
             ) else { continue; };
-            persist_poke_decision_once(&s, &owner_uid, &decision).await?;
-            if let Some(trade) = trade.as_ref() {
-                persist_poke_trade_once(&s, &owner_uid, trade).await?;
+            if let Err(error) = persist_poke_decision_once(&s, &owner_uid, &decision).await {
+                tracing::error!(error=%error,owner_uid=%owner_uid,event_id=%decision.event_id,
+                    "Poke decision history persistence failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"Poke decision history persistence failed","retryable":true
+                })));
             }
-            persist_paper_account_checkpoint(&s, &owner_uid, &paper, &event).await?;
+            if let Some(trade) = trade.as_ref() {
+                if let Err(error) = persist_poke_trade_once(&s, &owner_uid, trade).await {
+                    tracing::error!(error=%error,owner_uid=%owner_uid,exit_event_id=%trade.exit_event_id,
+                        "Poke trade history persistence failed");
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"Poke trade history persistence failed","retryable":true
+                    })));
+                }
+            }
+            if let Err(error) = persist_paper_account_checkpoint(&s, &owner_uid, &paper, &event).await {
+                tracing::error!(error=%error,owner_uid=%owner_uid,
+                    "Poke simulated account state upsert failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"Poke simulated account state persistence failed","retryable":true
+                })));
+            }
             sessions.insert(owner_uid.clone(), paper.clone());
             poke_staged_sessions.insert(owner_uid.clone(), paper);
             if let Some(draft) = poke_timing_draft {
