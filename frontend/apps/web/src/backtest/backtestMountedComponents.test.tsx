@@ -1,4 +1,3 @@
-import React from "react";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { create } from "react-test-renderer";

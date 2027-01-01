@@ -170,14 +170,6 @@ function featureValue(decision: QoinVectorDecision | null, key: string, expected
     : undefined;
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
-function featureAttention(decision: QoinVectorDecision | null, fromKey: string, toKey: string, expectedProfile: string): number | undefined {
-  const from = featureIndex(decision, fromKey, expectedProfile), to = featureIndex(decision, toKey, expectedProfile);
-  const value = from >= 0 && to >= 0
-    ? isAdaptiveReplayDecision(decision) ? decision.attention?.[from]?.[to] : decision?.market_mechanics?.attention?.[from]?.[to]
-    : undefined;
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
-
 
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const normalize = (v: Vec3): Vec3 => { const n = Math.hypot(...v) || 1; return [v[0] / n, v[1] / n, v[2] / n]; };
