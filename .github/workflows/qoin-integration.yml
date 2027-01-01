@@ -250,6 +250,11 @@ jobs:
           test "$POKE_CYCLE_A" != "$POKE_CYCLE_B"
           jq -e '.active == true and .paused == false and .live_execution_enabled == false and (.accounts | length) == 1' /tmp/poke-owner-a.json
           jq -e '.active == true and .paused == false and .live_execution_enabled == false and (.accounts | length) == 1' /tmp/poke-owner-b.json
+          # Scanner discovery must never mint a synthetic owner or an unconfigured
+          # scanner-born paper ledger. Both authenticated owners have their own
+          # explicitly configured active Poke account above.
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "print(EJSON.stringify({activeScannerSessions:db.paper_sessions.countDocuments({session_key:/^scanner:/,active:true}),syntheticScannerOwners:db.paper_sessions.countDocuments({owner_uid:/^qoin-scanner-/,active:true})}));" >/tmp/poke-no-synthetic-scanner-sessions.json
+          jq -e '.activeScannerSessions == 0 and .syntheticScannerOwners == 0' /tmp/poke-no-synthetic-scanner-sessions.json
           docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const a=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_CYCLE_A',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); const b=db.instrument_worker_leases.findOne({owner_uid:'$OTHER_OWNER_UID',account_id:'poke:$POKE_CYCLE_B',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); print(EJSON.stringify({a:!!a && a.session_active===true && a.fencing_generation>0,b:!!b && b.session_active===true && b.fencing_generation>0,distinct:!!a && !!b && a.lease_owner!==b.lease_owner}));" >/tmp/poke-worker-owners.json
           jq -e '.a == true and .b == true and .distinct == true' /tmp/poke-worker-owners.json
           POKE_EVENT_TS=$(date +%s%3N)

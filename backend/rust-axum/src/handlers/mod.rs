@@ -11014,13 +11014,10 @@ pub(crate) async fn ingest(
             tracing::error!(error=%error, venue=%event.venue, symbol=%event.symbol, "instrument-card Poke event checkpoint failed");
             card_poke_event_error = Some(error);
         }
-        if let Err(error) = crate::scanner_paper::process_market_event(&s, &event, signal, &owned_worker_keys, &completed_worker_keys, &scanner_poke_adaptive_decisions).await {
-            tracing::error!(error=%error, venue=%event.venue, symbol=%event.symbol,
-                "scanner-owned paper instance event checkpoint failed");
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                "error":"scanner-owned paper event checkpoint failed","checkpoint_persisted":checkpoint_persisted
-            })));
-        }
+        // Global Scanner discovery is not an execution authorization. Poke decisions
+        // are processed only by the authenticated owner's explicitly configured
+        // active_paper_sessions below; unconfigured discovered instruments remain
+        // research-only and cannot acquire synthetic paper accounts.
         for (owner_uid, cycle) in cycle_updates {
             if let Err(error) = persist_operating_cycle_observation(&s, &owner_uid, &cycle).await {
                 tracing::error!(error=%error,owner_uid=%owner_uid,

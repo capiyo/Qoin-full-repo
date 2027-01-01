@@ -43,7 +43,7 @@ The live event-ingestion path evaluates a separate adaptive learner inside each 
 
 The complete Poke acceptance path still requires:
 - complete provider catalogue/coverage integration and interruption/reconnect recovery across scanner replicas; accepted canonical provider events are routed to the exact owner/session/instrument worker, but end-to-end recovery still needs verification;
-- Scanner-born Poke instances now also create timing predictions from their own adaptive decision and the exact completed provider activity bar; the scanner paper ledger is checkpointed before the prediction is attached to that instance's virtual worker. The worker scores it only after a later completed bar. This closes the scanner-owned prediction-to-outcome path at source level; replica recovery and end-to-end MongoDB acceptance remain unverified.
+- Scanner discovery does not create paper accounts or authorize simulated execution. Legacy scanner-born sessions that used synthetic `qoin-scanner-<scanner_id>` owners and hard-coded account assumptions are retired and their virtual workers are fenced. Market-wide Poke decisions are processed only through the authenticated owner's active `paper_sessions` configuration; an instrument absent from that owner's explicit account configuration remains research-only. The global Scanner can continue discovering and evaluating instruments, but it must not invent owner, account, capital, fee, slippage, quote-currency or activity-unit values.
 - Instrument-card Poke now follows the same causal timing bridge as AppHeader Poke: it creates a prediction only from that card session's own eligible adaptive decision and exact completed activity bar, then attaches it to the card's virtual worker after the card ledger checkpoint. The worker scores it only after a later provider activity bar. The spread-only cost remains explicitly unverified and cannot authorize Live execution.
 - automatic Poke-owned timing prediction creation is now connected to the exact completed provider activity bar: it uses the session's own validated edge, directional calibration, reference price and causal label horizon, then checkpoints into the virtual worker and scores only after a later bar; the spread-only transaction-cost estimate is deliberately marked unverified, so it cannot authorize an entry or be promoted as Live evidence. Full restart/concurrency acceptance and verified provider transaction-cost integration remain outstanding;
 - the Rust suite now contains a full simulated entry/exit lifecycle scenario that resumes the same partial entry and exit orders across serialized-session recovery, then verifies the closed position, fees, realized P&L and unique order ledger. A separate execution test proves Poke follows only its own adaptive action and fails closed when that decision is absent. These tests have been added but not run; Axum–Drogon–MongoDB provider-event/order accounting and concurrent delivery still require final integration verification;
@@ -159,3 +159,23 @@ simulated order.
 ### Poke-owned activity-bar timing bridge
 
 Each Poke decision can now produce a timing draft only when the same owner's edge is validated, its direction-specific calibration has matured, the matching pending outcome is present, and the worker reports the exact completed activity-bar sequence and timestamp. The Poke account checkpoint is persisted before the draft is written directly to that virtual worker's MongoDB checkpoint, preventing a worker prediction from getting ahead of its owning learner state. The draft does not enter the funded-account Live timing outbox. Later provider activity bars mature the prediction through the worker's causal scoring path. The current Poke cost input is the observed spread estimate and is explicitly marked `transaction_cost_verified=false`; this supports research calibration only and must never satisfy the Live entry gate. Poke-to-Live promotion remains blocked until broker/provider transaction costs are independently verified.
+
+
+## Scanner discovery and paper-account authorization
+
+The market-wide Scanner is a discovery and signal source, not a paper-account factory.
+It may discover provider instruments and maintain scanner coverage, but it cannot create
+an owner identity from a scanner ID or infer a paper account's capital, trade notional,
+fees, slippage, contract metadata, quote currency or activity-bar threshold. A Poke
+simulated order is permitted only when the authenticated owner's active paper session
+contains that exact provider/instrument account and its validated configuration. The
+owner-scoped session creates the corresponding virtual worker namespace
+`poke:<cycle-id>`; that namespace is tied to the authenticated owner and configured
+provider/instrument and cannot be substituted for another owner's session. Discovered
+instruments without explicit owner configuration remain non-executable until configured.
+
+Legacy `scanner:` sessions are stopped, archived with a retirement reason and have
+their exact virtual worker leases fenced. Instrument-card Poke remains independent
+under `card:` session keys. AppHeader Poke remains the owner-scoped global session
+under `active`; its worker leases and paper ledger are the only authority for global
+Poke simulated execution.
