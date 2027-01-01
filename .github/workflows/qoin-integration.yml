@@ -231,10 +231,10 @@ jobs:
           # increments and activity timing are resolved from this provider record.
           docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval '
             db.market_instrument_definitions.updateOne(
-              {provider_id:"ci-poke",instrument_id:"ci-poke:BTCUSDT"},
+              {provider_id:"binance_spot",instrument_id:"binance_spot:BTCUSDT"},
               {$set:{
-                provider_id:"ci-poke",broker_id:"ci-poke",instrument_id:"ci-poke:BTCUSDT",
-                market_class:"crypto_spot",venue_id:"ci-poke",native_symbol:"BTCUSDT",
+                provider_id:"binance_spot",broker_id:"binance_spot",instrument_id:"binance_spot:BTCUSDT",
+                market_class:"crypto_spot",venue_id:"binance_spot",native_symbol:"BTCUSDT",
                 underlying_instrument_id:null,base_currency:"BTC",quote_currency:"USDT",
                 settlement_currency:"USDT",contract_multiplier:Decimal128("1"),
                 tick_size:Decimal128("0.01"),quantity_step:Decimal128("0.000001"),activity_threshold:Decimal128("0.001"),
@@ -246,8 +246,8 @@ jobs:
               {upsert:true}
             );
           '
-          POKE_CONFIG='{"minimum_observations":1,"minimum_signal_evaluations":1,"session_minutes":0,"mode":"paper","paper_accounts":[{"symbol":"BTCUSDT","venue":"ci-poke","quote_currency":"USDT","initial_cash":20000,"notional_per_trade":2000,"contract_multiplier":1,"quantity_step":0.000001,"reinvest_profits":true,"fee_bps":10,"slippage_bps":5,"execution_latency_ms":0,"max_order_age_ms":60000}]}'
-          POKE_CONFIG_WITHOUT_COSTS='{"minimum_observations":1,"minimum_signal_evaluations":1,"session_minutes":0,"mode":"paper","paper_accounts":[{"symbol":"BTCUSDT","venue":"ci-poke","quote_currency":"USDT","initial_cash":20000,"notional_per_trade":2000,"contract_multiplier":1,"quantity_step":0.000001,"reinvest_profits":true,"execution_latency_ms":0,"max_order_age_ms":60000}]}'
+          POKE_CONFIG='{"minimum_observations":1,"minimum_signal_evaluations":1,"session_minutes":0,"mode":"paper","paper_accounts":[{"symbol":"BTCUSDT","venue":"binance_spot","quote_currency":"USDT","initial_cash":20000,"notional_per_trade":2000,"contract_multiplier":1,"quantity_step":0.000001,"reinvest_profits":true,"fee_bps":10,"slippage_bps":5,"execution_latency_ms":0,"max_order_age_ms":60000}]}'
+          POKE_CONFIG_WITHOUT_COSTS='{"minimum_observations":1,"minimum_signal_evaluations":1,"session_minutes":0,"mode":"paper","paper_accounts":[{"symbol":"BTCUSDT","venue":"binance_spot","quote_currency":"USDT","initial_cash":20000,"notional_per_trade":2000,"contract_multiplier":1,"quantity_step":0.000001,"reinvest_profits":true,"execution_latency_ms":0,"max_order_age_ms":60000}]}'
           missing_cost_status=$(curl -sS -o /tmp/poke-missing-costs.json -w '%{http_code}' -X PUT http://127.0.0.1:8080/api/v1/poke/config -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data "$POKE_CONFIG_WITHOUT_COSTS")
           test "$missing_cost_status" = "422"
           poke_unauthenticated_status=$(curl -sS -o /tmp/poke-unauthorized.json -w '%{http_code}' http://127.0.0.1:8080/api/v1/poke)
@@ -256,7 +256,7 @@ jobs:
           curl -fsS http://127.0.0.1:8080/api/v1/poke/config -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-config-roundtrip.json
           jq -e '.config.minimum_observations == 1 and .config.minimum_signal_evaluations == 1 and .config.session_minutes == 0 and .config.mode == "paper"' /tmp/poke-config-roundtrip.json
           jq -e '.config.paper_accounts[0].quote_currency == "USDT" and .config.paper_accounts[0].activity_unit == "volume" and .config.paper_accounts[0].activity_threshold == 0.001 and .config.paper_accounts[0].quantity_step == 0.000001 and .config.paper_accounts[0].contract_multiplier == 1' /tmp/poke-config-roundtrip.json
-          MISSING_METADATA_POKE_CONFIG='{"minimum_observations":1,"minimum_signal_evaluations":1,"session_minutes":0,"mode":"paper","paper_accounts":[{"symbol":"UNLISTED","venue":"ci-poke","quote_currency":"USD","initial_cash":20000,"notional_per_trade":2000,"contract_multiplier":1,"quantity_step":0.01,"reinvest_profits":true,"fee_bps":10,"slippage_bps":5,"execution_latency_ms":0,"max_order_age_ms":60000}]}'
+          MISSING_METADATA_POKE_CONFIG='{"minimum_observations":1,"minimum_signal_evaluations":1,"session_minutes":0,"mode":"paper","paper_accounts":[{"symbol":"UNLISTED","venue":"binance_spot","quote_currency":"USD","initial_cash":20000,"notional_per_trade":2000,"contract_multiplier":1,"quantity_step":0.01,"reinvest_profits":true,"fee_bps":10,"slippage_bps":5,"execution_latency_ms":0,"max_order_age_ms":60000}]}'
           missing_metadata_status=$(curl -sS -o /tmp/poke-missing-metadata.json -w '%{http_code}' -X PUT http://127.0.0.1:8080/api/v1/poke/config -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data "$MISSING_METADATA_POKE_CONFIG")
           test "$missing_metadata_status" = "422"
           jq -e '.execution_blocked == true and (.error | contains("validated provider instrument metadata is unavailable"))' /tmp/poke-missing-metadata.json
@@ -281,36 +281,36 @@ jobs:
           jq -e '.active == true and .paused == false and .live_execution_enabled == false and (.accounts | length) == 1' /tmp/poke-owner-a.json
           jq -e '.active == true and .paused == false and .live_execution_enabled == false and (.accounts | length) == 1' /tmp/poke-owner-b.json
           # An unconfigured card instrument cannot inherit the BTCUSDT account.
-          unconfigured_card_status=$(curl -sS -o /tmp/poke-card-unconfigured.json -w '%{http_code}' -X POST http://127.0.0.1:8081/internal/poke/instrument/start -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"ETHUSDT","venue":"ci-poke"}')
+          unconfigured_card_status=$(curl -sS -o /tmp/poke-card-unconfigured.json -w '%{http_code}' -X POST http://127.0.0.1:8081/internal/poke/instrument/start -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"ETHUSDT","venue":"binance_spot"}')
           test "$unconfigured_card_status" = "409"
           jq -e '.execution_blocked == true and (.error | contains("configure and save this exact provider/instrument"))' /tmp/poke-card-unconfigured.json
           # Instrument-card Poke must use this owner's exact saved account
           # configuration, but own a separate session and worker lifecycle.
-          curl -fsS -X POST http://127.0.0.1:8081/internal/poke/instrument/start -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"BTCUSDT","venue":"ci-poke"}' >/tmp/poke-card-start.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/poke/instrument/start -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"BTCUSDT","venue":"binance_spot"}' >/tmp/poke-card-start.json
           jq -e '.active == true and .paused == false and .live_execution_enabled == false and (.accounts | length) == 1' /tmp/poke-card-start.json
           POKE_CARD_CYCLE=$(jq -er '.cycle_id' /tmp/poke-card-start.json)
           curl -fsS http://127.0.0.1:8081/internal/poke/instruments -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-card-list-owner-a.json
-          jq -e --arg cycle "$POKE_CARD_CYCLE" '.items | length == 1 and .[0].cycle_id == $cycle and .[0].symbol == "BTCUSDT" and .[0].venue == "ci-poke" and .[0].active == true' /tmp/poke-card-list-owner-a.json
+          jq -e --arg cycle "$POKE_CARD_CYCLE" '.items | length == 1 and .[0].cycle_id == $cycle and .[0].symbol == "BTCUSDT" and .[0].venue == "binance_spot" and .[0].active == true' /tmp/poke-card-list-owner-a.json
           curl -fsS http://127.0.0.1:8081/internal/poke/instruments -H "authorization: Bearer $OTHER_BACKTEST_AUTH_TOKEN" >/tmp/poke-card-list-owner-b.json
           jq -e '.items | length == 0' /tmp/poke-card-list-owner-b.json
           POKE_CARD_EVENT_TS=$(date +%s%3N)
-          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data "{\"event_id\":\"poke-card-$POKE_CARD_EVENT_TS\",\"venue\":\"ci-poke\",\"symbol\":\"BTCUSDT\",\"event_type\":\"book\",\"ts_ms\":$POKE_CARD_EVENT_TS,\"bid\":100.01,\"ask\":100.02,\"bid_size\":10,\"ask_size\":10}" >/tmp/poke-card-event.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data "{\"event_id\":\"poke-card-$POKE_CARD_EVENT_TS\",\"venue\":\"binance_spot\",\"symbol\":\"BTCUSDT\",\"event_type\":\"book\",\"ts_ms\":$POKE_CARD_EVENT_TS,\"bid\":100.01,\"ask\":100.02,\"bid_size\":10,\"ask_size\":10}" >/tmp/poke-card-event.json
           jq -e '.status == "accepted" and .event_persisted == true' /tmp/poke-card-event.json
           test "$POKE_CARD_CYCLE" != "$POKE_CYCLE_A"
-          card_duplicate_status=$(curl -sS -o /tmp/poke-card-duplicate.json -w '%{http_code}' -X POST http://127.0.0.1:8081/internal/poke/instrument/start -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"BTCUSDT","venue":"ci-poke"}')
+          card_duplicate_status=$(curl -sS -o /tmp/poke-card-duplicate.json -w '%{http_code}' -X POST http://127.0.0.1:8081/internal/poke/instrument/start -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"BTCUSDT","venue":"binance_spot"}')
           test "$card_duplicate_status" = "409"
-          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const card=db.paper_sessions.findOne({owner_uid:'$BACKTEST_OWNER_UID',session_key:'card:ci-poke:BTCUSDT'}); const account=card?.accounts?.['ci-poke::BTCUSDT']; print(EJSON.stringify({owner:card?.owner_uid,cycle:card?.cycle_id,active:card?.active===true,cash:account?.config?.initial_cash,notional:account?.config?.notional_per_trade,fee:account?.config?.fee_bps,slippage:account?.config?.slippage_bps,currency:account?.config?.quote_currency,unit:account?.config?.activity_unit,threshold:account?.config?.activity_threshold,events:account?.events??0}));" >/tmp/poke-card-config.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const card=db.paper_sessions.findOne({owner_uid:'$BACKTEST_OWNER_UID',session_key:'card:binance_spot:BTCUSDT'}); const account=card?.accounts?.['binance_spot::BTCUSDT']; print(EJSON.stringify({owner:card?.owner_uid,cycle:card?.cycle_id,active:card?.active===true,cash:account?.config?.initial_cash,notional:account?.config?.notional_per_trade,fee:account?.config?.fee_bps,slippage:account?.config?.slippage_bps,currency:account?.config?.quote_currency,unit:account?.config?.activity_unit,threshold:account?.config?.activity_threshold,events:account?.events??0}));" >/tmp/poke-card-config.json
           jq -e --arg cycle "$POKE_CARD_CYCLE" '.owner == "'"$BACKTEST_OWNER_UID"'" and .cycle == $cycle and .active == true and .cash == 20000 and .notional == 2000 and .fee == 10 and .slippage == 5 and .currency == "USDT" and .unit == "volume" and .threshold == 0.001 and .events == 1' /tmp/poke-card-config.json
-          curl -fsS -X POST http://127.0.0.1:8081/internal/poke/instrument/pause -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"BTCUSDT","venue":"ci-poke"}' >/tmp/poke-card-pause.json
-          curl -fsS 'http://127.0.0.1:8081/internal/poke/instrument?symbol=BTCUSDT&venue=ci-poke' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-card-paused.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/poke/instrument/pause -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"BTCUSDT","venue":"binance_spot"}' >/tmp/poke-card-pause.json
+          curl -fsS 'http://127.0.0.1:8081/internal/poke/instrument?symbol=BTCUSDT&venue=binance_spot' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-card-paused.json
           jq -e '.active == false and .paused == true' /tmp/poke-card-paused.json
-          curl -fsS -X POST http://127.0.0.1:8081/internal/poke/instrument/resume -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"BTCUSDT","venue":"ci-poke"}' >/tmp/poke-card-resume.json
-          curl -fsS -X POST http://127.0.0.1:8081/internal/poke/instrument/stop -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"BTCUSDT","venue":"ci-poke"}' >/tmp/poke-card-stop.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/poke/instrument/resume -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"BTCUSDT","venue":"binance_spot"}' >/tmp/poke-card-resume.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/poke/instrument/stop -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"BTCUSDT","venue":"binance_spot"}' >/tmp/poke-card-stop.json
           curl -fsS http://127.0.0.1:8081/internal/poke/instruments -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-card-list-after-stop.json
           jq -e '.items | length == 0' /tmp/poke-card-list-after-stop.json
           curl -fsS http://127.0.0.1:8080/api/v1/poke -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-global-after-card-stop.json
           jq -e '.active == true and .paused == false and .live_execution_enabled == false' /tmp/poke-global-after-card-stop.json
-          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "print(EJSON.stringify({liveOrders:db.live_orders.countDocuments({owner_uid:'$BACKTEST_OWNER_UID',broker_id:'ci-poke'})}));" >/tmp/poke-no-live-orders.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "print(EJSON.stringify({liveOrders:db.live_orders.countDocuments({owner_uid:'$BACKTEST_OWNER_UID',broker_id:'binance_spot'})}));" >/tmp/poke-no-live-orders.json
           jq -e '.liveOrders == 0' /tmp/poke-no-live-orders.json
           echo "Instrument-card Poke owner config reuse, event processing, no-live-order boundary and independent lifecycle passed."
           # Scanner discovery must never mint a synthetic owner or an unconfigured
@@ -318,12 +318,12 @@ jobs:
           # explicitly configured active Poke account above.
           docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "print(EJSON.stringify({activeScannerSessions:db.paper_sessions.countDocuments({session_key:/^scanner:/,active:true}),syntheticScannerOwners:db.paper_sessions.countDocuments({owner_uid:/^qoin-scanner-/,active:true})}));" >/tmp/poke-no-synthetic-scanner-sessions.json
           jq -e '.activeScannerSessions == 0 and .syntheticScannerOwners == 0' /tmp/poke-no-synthetic-scanner-sessions.json
-          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const a=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_CYCLE_A',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); const b=db.instrument_worker_leases.findOne({owner_uid:'$OTHER_OWNER_UID',account_id:'poke:$POKE_CYCLE_B',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); print(EJSON.stringify({a:!!a && a.session_active===true && a.fencing_generation>0,b:!!b && b.session_active===true && b.fencing_generation>0,distinct:!!a && !!b && a.lease_owner!==b.lease_owner}));" >/tmp/poke-worker-owners.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const a=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_CYCLE_A',broker_id:'binance_spot',instrument_id:'BTCUSDT'}); const b=db.instrument_worker_leases.findOne({owner_uid:'$OTHER_OWNER_UID',account_id:'poke:$POKE_CYCLE_B',broker_id:'binance_spot',instrument_id:'BTCUSDT'}); print(EJSON.stringify({a:!!a && a.session_active===true && a.fencing_generation>0,b:!!b && b.session_active===true && b.fencing_generation>0,distinct:!!a && !!b && a.lease_owner!==b.lease_owner}));" >/tmp/poke-worker-owners.json
           jq -e '.a == true and .b == true and .distinct == true' /tmp/poke-worker-owners.json
           POKE_EVENT_TS=$(date +%s%3N)
-          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data "{\"event_id\":\"poke-ci-$POKE_EVENT_TS\",\"venue\":\"ci-poke\",\"symbol\":\"BTCUSDT\",\"event_type\":\"book\",\"ts_ms\":$POKE_EVENT_TS,\"bid\":100,\"ask\":100.01,\"bid_size\":10,\"ask_size\":10}" >/tmp/poke-provider-event.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data "{\"event_id\":\"poke-ci-$POKE_EVENT_TS\",\"venue\":\"binance_spot\",\"symbol\":\"BTCUSDT\",\"event_type\":\"book\",\"ts_ms\":$POKE_EVENT_TS,\"bid\":100,\"ask\":100.01,\"bid_size\":10,\"ask_size\":10}" >/tmp/poke-provider-event.json
           jq -e '.status == "accepted" and .event_persisted == true' /tmp/poke-provider-event.json
-          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const a=db.paper_sessions.findOne({owner_uid:'$BACKTEST_OWNER_UID',session_key:'active'}); const b=db.paper_sessions.findOne({owner_uid:'$OTHER_OWNER_UID',session_key:'active'}); print(EJSON.stringify({a:a?.accounts?.['ci-poke::BTCUSDT']?.events??0,b:b?.accounts?.['ci-poke::BTCUSDT']?.events??0}));" >/tmp/poke-event-isolation.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const a=db.paper_sessions.findOne({owner_uid:'$BACKTEST_OWNER_UID',session_key:'active'}); const b=db.paper_sessions.findOne({owner_uid:'$OTHER_OWNER_UID',session_key:'active'}); print(EJSON.stringify({a:a?.accounts?.['binance_spot::BTCUSDT']?.events??0,b:b?.accounts?.['binance_spot::BTCUSDT']?.events??0}));" >/tmp/poke-event-isolation.json
           jq -e '.a == 1 and .b == 1' /tmp/poke-event-isolation.json
           # Pausing fences the owner A workers, but owner B remains active.
           curl -fsS -X POST http://127.0.0.1:8080/api/v1/poke/pause -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-pause-owner-a.json
@@ -331,21 +331,21 @@ jobs:
           jq -e '.active == false and .paused == true and .live_execution_enabled == false' /tmp/poke-paused-owner-a.json
           # Changing any canonical contract field invalidates the saved Poke
           # account fingerprint. Resume must fail closed and remain paused.
-          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_instrument_definitions.updateOne({provider_id:"ci-poke",native_symbol:"BTCUSDT"},{$set:{activity_threshold:Decimal128("0.002")}})'
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_instrument_definitions.updateOne({provider_id:"binance_spot",native_symbol:"BTCUSDT"},{$set:{activity_threshold:Decimal128("0.002")}})'
           metadata_drift_resume_status=$(curl -sS -o /tmp/poke-metadata-drift-resume.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/poke/resume -H "authorization: Bearer $BACKTEST_AUTH_TOKEN")
           test "$metadata_drift_resume_status" = "503"
           jq -e '.execution_blocked == true and .lifecycle_rolled_back == true and (.error | contains("provider metadata changed"))' /tmp/poke-metadata-drift-resume.json
           curl -fsS http://127.0.0.1:8080/api/v1/poke -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-metadata-drift-still-paused.json
           jq -e '.active == false and .paused == true and .live_execution_enabled == false' /tmp/poke-metadata-drift-still-paused.json
-          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_instrument_definitions.updateOne({provider_id:"ci-poke",native_symbol:"BTCUSDT"},{$set:{activity_threshold:Decimal128("0.001")}})'
-          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const a=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_CYCLE_A',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); const b=db.instrument_worker_leases.findOne({owner_uid:'$OTHER_OWNER_UID',account_id:'poke:$POKE_CYCLE_B',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); print(EJSON.stringify({a_paused:!!a && a.session_active===false,b_running:!!b && b.session_active===true}));" >/tmp/poke-pause-fencing.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_instrument_definitions.updateOne({provider_id:"binance_spot",native_symbol:"BTCUSDT"},{$set:{activity_threshold:Decimal128("0.001")}})'
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const a=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_CYCLE_A',broker_id:'binance_spot',instrument_id:'BTCUSDT'}); const b=db.instrument_worker_leases.findOne({owner_uid:'$OTHER_OWNER_UID',account_id:'poke:$POKE_CYCLE_B',broker_id:'binance_spot',instrument_id:'BTCUSDT'}); print(EJSON.stringify({a_paused:!!a && a.session_active===false,b_running:!!b && b.session_active===true}));" >/tmp/poke-pause-fencing.json
           jq -e '.a_paused == true and .b_running == true' /tmp/poke-pause-fencing.json
           curl -fsS -X POST http://127.0.0.1:8080/api/v1/poke/resume -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-resume-owner-a.json
-          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const a=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_CYCLE_A',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); print(EJSON.stringify({active:!!a && a.session_active===true,generation:a?.fencing_generation??0}));" >/tmp/poke-resume-fencing.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const a=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_CYCLE_A',broker_id:'binance_spot',instrument_id:'BTCUSDT'}); print(EJSON.stringify({active:!!a && a.session_active===true,generation:a?.fencing_generation??0}));" >/tmp/poke-resume-fencing.json
           jq -e '.active == true and .generation >= 2' /tmp/poke-resume-fencing.json
           curl -fsS -X POST http://127.0.0.1:8080/api/v1/poke/stop -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-stop-owner-a.json
           curl -fsS -X POST http://127.0.0.1:8080/api/v1/poke/stop -H "authorization: Bearer $OTHER_BACKTEST_AUTH_TOKEN" >/tmp/poke-stop-owner-b.json
-          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const a=db.paper_sessions.findOne({owner_uid:'$BACKTEST_OWNER_UID',session_key:'active'}); const b=db.paper_sessions.findOne({owner_uid:'$OTHER_OWNER_UID',session_key:'active'}); const la=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_CYCLE_A',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); const lb=db.instrument_worker_leases.findOne({owner_uid:'$OTHER_OWNER_UID',account_id:'poke:$POKE_CYCLE_B',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); print(EJSON.stringify({a_stopped:a?.active===false,b_stopped:b?.active===false,a_lease_stopped:la?.session_active===false,b_lease_stopped:lb?.session_active===false}));" >/tmp/poke-stop-isolation.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const a=db.paper_sessions.findOne({owner_uid:'$BACKTEST_OWNER_UID',session_key:'active'}); const b=db.paper_sessions.findOne({owner_uid:'$OTHER_OWNER_UID',session_key:'active'}); const la=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_CYCLE_A',broker_id:'binance_spot',instrument_id:'BTCUSDT'}); const lb=db.instrument_worker_leases.findOne({owner_uid:'$OTHER_OWNER_UID',account_id:'poke:$POKE_CYCLE_B',broker_id:'binance_spot',instrument_id:'BTCUSDT'}); print(EJSON.stringify({a_stopped:a?.active===false,b_stopped:b?.active===false,a_lease_stopped:la?.session_active===false,b_lease_stopped:lb?.session_active===false}));" >/tmp/poke-stop-isolation.json
           jq -e '.a_stopped == true and .b_stopped == true and .a_lease_stopped == true and .b_lease_stopped == true' /tmp/poke-stop-isolation.json
           echo "Poke Mongo worker lease, owner isolation, provider event, pause/resume fencing and stop lifecycle passed."
 
@@ -371,7 +371,7 @@ jobs:
           POKE_TEN_OWNER_UIDS_JS="["
           POKE_TEN_CYCLES_JS="["
           for index in $(seq 1 10); do
-            email="qoin-ci-poke-owner-${index}@example.invalid"
+            email="qoin-binance_spot-owner-${index}@example.invalid"
             token="$(make_poke_token "$email")"
             echo "::add-mask::$token"
             owner_uid="qoin_$(printf '%s' "$email" | sha256sum | cut -d' ' -f1)"
@@ -389,23 +389,23 @@ jobs:
           done
           POKE_TEN_OWNER_UIDS_JS="${POKE_TEN_OWNER_UIDS_JS%,}]"
           POKE_TEN_CYCLES_JS="${POKE_TEN_CYCLES_JS%,}]"
-          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const owners=$POKE_TEN_OWNER_UIDS_JS; const cycles=$POKE_TEN_CYCLES_JS; const sessions=db.paper_sessions.find({owner_uid:{\$in:owners},session_key:'active',active:true}).toArray(); const leases=db.instrument_worker_leases.find({owner_uid:{\$in:owners},account_id:{\$in:cycles.map(id=>'poke:'+id)},broker_id:'ci-poke',instrument_id:'BTCUSDT',session_active:true,fencing_generation:{\$gt:0}}).toArray(); print(EJSON.stringify({owners:owners.length,activeSessions:sessions.length,activeLeases:leases.length,uniqueSessionOwners:new Set(sessions.map(item=>item.owner_uid)).size,uniqueLeaseOwners:new Set(leases.map(item=>item.owner_uid)).size}));" >/tmp/poke-ten-owner-isolation.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const owners=$POKE_TEN_OWNER_UIDS_JS; const cycles=$POKE_TEN_CYCLES_JS; const sessions=db.paper_sessions.find({owner_uid:{\$in:owners},session_key:'active',active:true}).toArray(); const leases=db.instrument_worker_leases.find({owner_uid:{\$in:owners},account_id:{\$in:cycles.map(id=>'poke:'+id)},broker_id:'binance_spot',instrument_id:'BTCUSDT',session_active:true,fencing_generation:{\$gt:0}}).toArray(); print(EJSON.stringify({owners:owners.length,activeSessions:sessions.length,activeLeases:leases.length,uniqueSessionOwners:new Set(sessions.map(item=>item.owner_uid)).size,uniqueLeaseOwners:new Set(leases.map(item=>item.owner_uid)).size}));" >/tmp/poke-ten-owner-isolation.json
           jq -e '.owners == 10 and .activeSessions == 10 and .activeLeases == 10 and .uniqueSessionOwners == 10 and .uniqueLeaseOwners == 10' /tmp/poke-ten-owner-isolation.json
           POKE_TEN_EVENT_TS=$(date +%s%3N)
           curl -fsS -X POST http://127.0.0.1:8081/internal/events \
             -H 'content-type: application/json' \
             -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' \
-            --data "{\"event_id\":\"poke-ten-owner-$POKE_TEN_EVENT_TS\",\"venue\":\"ci-poke\",\"symbol\":\"BTCUSDT\",\"event_type\":\"book\",\"ts_ms\":$POKE_TEN_EVENT_TS,\"bid\":100,\"ask\":100.01,\"bid_size\":10,\"ask_size\":10}" >/tmp/poke-ten-owner-event.json
+            --data "{\"event_id\":\"poke-ten-owner-$POKE_TEN_EVENT_TS\",\"venue\":\"binance_spot\",\"symbol\":\"BTCUSDT\",\"event_type\":\"book\",\"ts_ms\":$POKE_TEN_EVENT_TS,\"bid\":100,\"ask\":100.01,\"bid_size\":10,\"ask_size\":10}" >/tmp/poke-ten-owner-event.json
           jq -e '.status == "accepted" and .event_persisted == true' /tmp/poke-ten-owner-event.json
-          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const owners=$POKE_TEN_OWNER_UIDS_JS; const rows=db.paper_sessions.find({owner_uid:{\$in:owners},session_key:'active'}).toArray(); print(EJSON.stringify({owners:rows.length,processed:rows.filter(item=>(item.accounts?.['ci-poke::BTCUSDT']?.events??0)===1).length}));" >/tmp/poke-ten-owner-events.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const owners=$POKE_TEN_OWNER_UIDS_JS; const rows=db.paper_sessions.find({owner_uid:{\$in:owners},session_key:'active'}).toArray(); print(EJSON.stringify({owners:rows.length,processed:rows.filter(item=>(item.accounts?.['binance_spot::BTCUSDT']?.events??0)===1).length}));" >/tmp/poke-ten-owner-events.json
           jq -e '.owners == 10 and .processed == 10' /tmp/poke-ten-owner-events.json
           for index in $(seq 1 10); do
-            email="qoin-ci-poke-owner-${index}@example.invalid"
+            email="qoin-binance_spot-owner-${index}@example.invalid"
             token="$(make_poke_token "$email")"
             curl -fsS -X POST http://127.0.0.1:8080/api/v1/poke/stop \
               -H "authorization: Bearer $token" >/tmp/poke-ten-stop-${index}.json
           done
-          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const owners=$POKE_TEN_OWNER_UIDS_JS; const sessions=db.paper_sessions.find({owner_uid:{\$in:owners},session_key:'active',active:false}).toArray(); const leases=db.instrument_worker_leases.find({owner_uid:{\$in:owners},account_id:{\$in:$POKE_TEN_CYCLES_JS.map(id=>'poke:'+id)},broker_id:'ci-poke',instrument_id:'BTCUSDT',session_active:false}).toArray(); print(EJSON.stringify({stoppedSessions:sessions.length,stoppedLeases:leases.length}));" >/tmp/poke-ten-owner-stopped.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const owners=$POKE_TEN_OWNER_UIDS_JS; const sessions=db.paper_sessions.find({owner_uid:{\$in:owners},session_key:'active',active:false}).toArray(); const leases=db.instrument_worker_leases.find({owner_uid:{\$in:owners},account_id:{\$in:$POKE_TEN_CYCLES_JS.map(id=>'poke:'+id)},broker_id:'binance_spot',instrument_id:'BTCUSDT',session_active:false}).toArray(); print(EJSON.stringify({stoppedSessions:sessions.length,stoppedLeases:leases.length}));" >/tmp/poke-ten-owner-stopped.json
           jq -e '.stoppedSessions == 10 and .stoppedLeases == 10' /tmp/poke-ten-owner-stopped.json
           echo "Poke ten-user authenticated session, worker-lease, event-isolation and stop lifecycle passed."
 
@@ -414,7 +414,7 @@ jobs:
           curl -fsS -X POST http://127.0.0.1:8080/api/v1/poke/start -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-failover-start.json
           curl -fsS http://127.0.0.1:8080/api/v1/poke -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-failover-session.json
           POKE_FAILOVER_CYCLE=$(jq -er '.cycle_id' /tmp/poke-failover-session.json)
-          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const lease=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_FAILOVER_CYCLE',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); print(EJSON.stringify({owner:lease?.lease_owner??null,generation:lease?.fencing_generation??0,active:lease?.session_active===true}));" >/tmp/poke-failover-initial-lease.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const lease=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_FAILOVER_CYCLE',broker_id:'binance_spot',instrument_id:'BTCUSDT'}); print(EJSON.stringify({owner:lease?.lease_owner??null,generation:lease?.fencing_generation??0,active:lease?.session_active===true}));" >/tmp/poke-failover-initial-lease.json
           jq -e '.owner != null and .generation >= 1 and .active == true' /tmp/poke-failover-initial-lease.json
           POKE_FAILOVER_INITIAL_OWNER=$(jq -er '.owner' /tmp/poke-failover-initial-lease.json)
           POKE_FAILOVER_INITIAL_GENERATION=$(jq -er '.generation' /tmp/poke-failover-initial-lease.json)
@@ -422,9 +422,9 @@ jobs:
           curl -fsS -X POST http://127.0.0.1:8081/internal/events \
             -H 'content-type: application/json' \
             -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' \
-            --data "{\"event_id\":\"poke-failover-before-restart-$POKE_FAILOVER_EVENT_TS\",\"venue\":\"ci-poke\",\"symbol\":\"BTCUSDT\",\"event_type\":\"book\",\"ts_ms\":$POKE_FAILOVER_EVENT_TS,\"bid\":100,\"ask\":100.01,\"bid_size\":10,\"ask_size\":10}" >/tmp/poke-failover-before-restart.json
+            --data "{\"event_id\":\"poke-failover-before-restart-$POKE_FAILOVER_EVENT_TS\",\"venue\":\"binance_spot\",\"symbol\":\"BTCUSDT\",\"event_type\":\"book\",\"ts_ms\":$POKE_FAILOVER_EVENT_TS,\"bid\":100,\"ask\":100.01,\"bid_size\":10,\"ask_size\":10}" >/tmp/poke-failover-before-restart.json
           jq -e '.status == "accepted" and .event_persisted == true' /tmp/poke-failover-before-restart.json
-          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const s=db.paper_sessions.findOne({owner_uid:'$BACKTEST_OWNER_UID',session_key:'active'}); print(EJSON.stringify({active:s?.active===true,events:s?.accounts?.['ci-poke::BTCUSDT']?.events??0}));" >/tmp/poke-failover-before-restart-state.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const s=db.paper_sessions.findOne({owner_uid:'$BACKTEST_OWNER_UID',session_key:'active'}); print(EJSON.stringify({active:s?.active===true,events:s?.accounts?.['binance_spot::BTCUSDT']?.events??0}));" >/tmp/poke-failover-before-restart-state.json
           jq -e '.active == true and .events == 1' /tmp/poke-failover-before-restart-state.json
 
           curl -fsS -X POST http://127.0.0.1:8080/v1/signal -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"observation":{"ofi":2.0,"liquidity":1.0,"volatility":0.2,"funding":-0.5,"open_interest_change":1.0,"liquidation_pressure":0.5,"basis":0.0,"spread_bps":2.0,"spread_age_ms":100},"has_open_position":false}' >/tmp/signal.json
@@ -484,7 +484,7 @@ jobs:
           # after Axum restarts; frontend connectivity is not part of execution.
           for attempt in $(seq 1 90); do
             if curl -fsS http://127.0.0.1:8080/api/v1/poke -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-failover-restored-session.json; then
-              docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const lease=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_FAILOVER_CYCLE',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); print(EJSON.stringify({owner:lease?.lease_owner??null,generation:lease?.fencing_generation??0,active:lease?.session_active===true}));" >/tmp/poke-failover-restored-lease.json
+              docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const lease=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_FAILOVER_CYCLE',broker_id:'binance_spot',instrument_id:'BTCUSDT'}); print(EJSON.stringify({owner:lease?.lease_owner??null,generation:lease?.fencing_generation??0,active:lease?.session_active===true}));" >/tmp/poke-failover-restored-lease.json
               if jq -e --arg old_owner "$POKE_FAILOVER_INITIAL_OWNER" --argjson old_generation "$POKE_FAILOVER_INITIAL_GENERATION" '.owner != null and .owner != $old_owner and .generation > $old_generation and .active == true' /tmp/poke-failover-restored-lease.json >/dev/null; then
                 break
               fi
@@ -497,9 +497,9 @@ jobs:
           curl -fsS -X POST http://127.0.0.1:8081/internal/events \
             -H 'content-type: application/json' \
             -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' \
-            --data "{\"event_id\":\"poke-failover-after-restart-$POKE_FAILOVER_RESTART_EVENT_TS\",\"venue\":\"ci-poke\",\"symbol\":\"BTCUSDT\",\"event_type\":\"book\",\"ts_ms\":$POKE_FAILOVER_RESTART_EVENT_TS,\"bid\":100.02,\"ask\":100.03,\"bid_size\":10,\"ask_size\":10}" >/tmp/poke-failover-after-restart.json
+            --data "{\"event_id\":\"poke-failover-after-restart-$POKE_FAILOVER_RESTART_EVENT_TS\",\"venue\":\"binance_spot\",\"symbol\":\"BTCUSDT\",\"event_type\":\"book\",\"ts_ms\":$POKE_FAILOVER_RESTART_EVENT_TS,\"bid\":100.02,\"ask\":100.03,\"bid_size\":10,\"ask_size\":10}" >/tmp/poke-failover-after-restart.json
           jq -e '.status == "accepted" and .event_persisted == true' /tmp/poke-failover-after-restart.json
-          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const s=db.paper_sessions.findOne({owner_uid:'$BACKTEST_OWNER_UID',session_key:'active'}); print(EJSON.stringify({active:s?.active===true,cycle:s?.cycle_id??null,events:s?.accounts?.['ci-poke::BTCUSDT']?.events??0}));" >/tmp/poke-failover-after-restart-state.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const s=db.paper_sessions.findOne({owner_uid:'$BACKTEST_OWNER_UID',session_key:'active'}); print(EJSON.stringify({active:s?.active===true,cycle:s?.cycle_id??null,events:s?.accounts?.['binance_spot::BTCUSDT']?.events??0}));" >/tmp/poke-failover-after-restart-state.json
           jq -e --arg cycle "$POKE_FAILOVER_CYCLE" '.active == true and .cycle == $cycle and .events == 2' /tmp/poke-failover-after-restart-state.json
           echo "Poke session, fenced worker lease and provider-event processing recovered after Axum restart."
 
@@ -819,15 +819,15 @@ jobs:
           curl -fsS http://127.0.0.1:8082/internal/poke -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-failover-recovered.json
           jq -e '.active == true and .paused == false and .live_execution_enabled == false' /tmp/poke-failover-recovered.json
           INITIAL_POKE_LEASE_OWNER=$(jq -er '.owner' /tmp/poke-failover-initial-lease.json)
-          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const lease=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_FAILOVER_CYCLE',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); print(EJSON.stringify({owner:lease?.lease_owner??null,generation:lease?.fencing_generation??0,active:lease?.session_active===true}));" >/tmp/poke-failover-recovered-lease.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const lease=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_FAILOVER_CYCLE',broker_id:'binance_spot',instrument_id:'BTCUSDT'}); print(EJSON.stringify({owner:lease?.lease_owner??null,generation:lease?.fencing_generation??0,active:lease?.session_active===true}));" >/tmp/poke-failover-recovered-lease.json
           jq -e --arg initial "$INITIAL_POKE_LEASE_OWNER" '.owner != null and .owner != $initial and .generation >= 2 and .active == true' /tmp/poke-failover-recovered-lease.json
           POKE_FAILOVER_EVENT_TS=$(date +%s%3N)
-          curl -fsS -X POST http://127.0.0.1:8082/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data "{\"event_id\":\"poke-failover-$POKE_FAILOVER_EVENT_TS\",\"venue\":\"ci-poke\",\"symbol\":\"BTCUSDT\",\"event_type\":\"book\",\"ts_ms\":$POKE_FAILOVER_EVENT_TS,\"bid\":100,\"ask\":100.01,\"bid_size\":10,\"ask_size\":10}" >/tmp/poke-failover-event.json
+          curl -fsS -X POST http://127.0.0.1:8082/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data "{\"event_id\":\"poke-failover-$POKE_FAILOVER_EVENT_TS\",\"venue\":\"binance_spot\",\"symbol\":\"BTCUSDT\",\"event_type\":\"book\",\"ts_ms\":$POKE_FAILOVER_EVENT_TS,\"bid\":100,\"ask\":100.01,\"bid_size\":10,\"ask_size\":10}" >/tmp/poke-failover-event.json
           jq -e '.status == "accepted" and .event_persisted == true' /tmp/poke-failover-event.json
-          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const paper=db.paper_sessions.findOne({owner_uid:'$BACKTEST_OWNER_UID',session_key:'active'}); print(EJSON.stringify({events:paper?.accounts?.['ci-poke::BTCUSDT']?.events??0}));" >/tmp/poke-failover-events.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const paper=db.paper_sessions.findOne({owner_uid:'$BACKTEST_OWNER_UID',session_key:'active'}); print(EJSON.stringify({events:paper?.accounts?.['binance_spot::BTCUSDT']?.events??0}));" >/tmp/poke-failover-events.json
           jq -e '.events == 1' /tmp/poke-failover-events.json
           curl -fsS -X POST http://127.0.0.1:8082/internal/poke/stop -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-failover-stop.json
-          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const paper=db.paper_sessions.findOne({owner_uid:'$BACKTEST_OWNER_UID',session_key:'active'}); const lease=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_FAILOVER_CYCLE',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); print(EJSON.stringify({stopped:paper?.active===false,lease_stopped:lease?.session_active===false}));" >/tmp/poke-failover-stop.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const paper=db.paper_sessions.findOne({owner_uid:'$BACKTEST_OWNER_UID',session_key:'active'}); const lease=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_FAILOVER_CYCLE',broker_id:'binance_spot',instrument_id:'BTCUSDT'}); print(EJSON.stringify({stopped:paper?.active===false,lease_stopped:lease?.session_active===false}));" >/tmp/poke-failover-stop.json
           jq -e '.stopped == true and .lease_stopped == true' /tmp/poke-failover-stop.json
           echo "Poke cross-replica resume, fencing generation, event continuity and terminal stop passed."
           echo "All Qoin Axum-Drogon integration assertions passed."
