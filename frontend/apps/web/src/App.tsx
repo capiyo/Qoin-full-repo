@@ -845,7 +845,28 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
       else if (action === "resume") await resumeQoinPoke();
       else await stopQoinPoke();
       await refresh();
-      setStatus(action === "stop" ? "Poke stopped." : action === "start" ? "Poke started." : action === "pause" ? "Poke paused." : action === "resume" ? "Poke resumed." : "Configuration saved.");
+      // Verify the durable backend state; a successful POST/PUT response alone
+      // must never be presented as proof that Poke started or stopped.
+      const [confirmedCycle, confirmedPaper] = await Promise.all([
+        getQoinPokeConfig(), getQoinPokeSession(),
+      ]);
+      const lifecycleConfirmed =
+        action === "start" || action === "resume"
+          ? confirmedPaper.active && !confirmedPaper.paused
+          : action === "pause"
+            ? confirmedPaper.paused
+            : action === "stop"
+              ? !confirmedPaper.active && !confirmedPaper.paused
+              : true;
+      if (!lifecycleConfirmed) {
+        throw new Error("Poke request was accepted, but the authoritative backend snapshot does not confirm the requested state.");
+      }
+      if (action === "configure" && JSON.stringify(confirmedCycle.config.paper_accounts) !== JSON.stringify(config.paper_accounts)) {
+        throw new Error("Poke configuration was accepted, but the saved owner configuration could not be confirmed.");
+      }
+      setCycle(confirmedCycle);
+      setPaper(confirmedPaper);
+      setStatus(action === "stop" ? "Poke stopped and confirmed by the backend." : action === "start" ? "Poke started and confirmed by the backend." : action === "pause" ? "Poke paused and confirmed by the backend." : action === "resume" ? "Poke resumed and confirmed by the backend." : "Configuration saved and confirmed by the backend.");
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Poke action failed.");
     } finally {
