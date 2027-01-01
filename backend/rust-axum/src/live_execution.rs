@@ -2382,6 +2382,10 @@ pub(crate) async fn get_position_operation(
 
 const LIVE_ORDER_QUEUE_LEASE_MS: i64 = 120_000;
 
+fn live_order_queue_should_retry(reduce_only: bool, dispatch_succeeded: bool) -> bool {
+    reduce_only && !dispatch_succeeded
+}
+
 pub(crate) async fn enqueue_state_paced_order(
     state: &AppState,
     owner_uid: &str,
@@ -2516,7 +2520,7 @@ pub(crate) fn spawn_live_order_queue_worker(state: AppState) {
             let reduce_only = record.get_bool("reduce_only").unwrap_or(false);
             // A failed close remains durable and retries with backoff. Entries
             // are never auto-retried after a failed/ambiguous dispatch.
-            let retry_exit = reduce_only && !status_code.is_success();
+            let retry_exit = live_order_queue_should_retry(reduce_only, status_code.is_success());
             let status = if status_code.is_success() { "dispatch_accepted" }
                 else if retry_exit { "queued" } else { "dispatch_blocked" };
             let mut update = doc! {
@@ -3779,6 +3783,14 @@ mod tests {
         assert!(i64::try_from(PORTFOLIO_RISK_LOCK_HEARTBEAT_SECONDS)
             .unwrap()
             .saturating_mul(2_000) < PORTFOLIO_RISK_LOCK_LEASE_MS);
+    }
+
+    #[test]
+    fn durable_live_queue_retries_failed_exits_but_never_auto_retries_entries() {
+        assert!(live_order_queue_should_retry(true, false));
+        assert!(!live_order_queue_should_retry(true, true));
+        assert!(!live_order_queue_should_retry(false, false));
+        assert!(!live_order_queue_should_retry(false, true));
     }
 
     #[test]
