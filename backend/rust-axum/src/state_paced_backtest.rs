@@ -1053,9 +1053,15 @@ pub(crate) fn adaptive_schema_for_profile(
     // exposes at least one real source. Unsupported placeholder feeders never
     // become registered coordinates or silently enter the decision vector.
     let feeder_schema = crate::provider_feeder_adapter::schema_for_adaptive_variables(&discovered);
-    let supported_keys = feeder_schema.mainstreams.iter()
-        .filter(|mainstream| mainstream.feeders.iter()
-            .any(|feeder| !feeder.source.starts_with("unavailable:")))
+    let supported_keys = feeder_schema
+        .mainstreams
+        .iter()
+        .filter(|mainstream| {
+            mainstream
+                .feeders
+                .iter()
+                .any(|feeder| !feeder.source.starts_with("unavailable:"))
+        })
         .map(|mainstream| mainstream.key.clone())
         .collect::<Vec<_>>();
     if supported_keys.is_empty() {
@@ -1072,7 +1078,8 @@ pub(crate) fn adaptive_schema_for_profile(
         market_type: metadata.market_type,
         supported_variable_keys: supported_keys.clone(),
     };
-    let filtered_capabilities = capabilities.into_iter()
+    let filtered_capabilities = capabilities
+        .into_iter()
         .filter(|capability| supported_keys.iter().any(|key| key == &capability.key))
         .collect::<Vec<_>>();
     discover_adaptive_schema(&filtered_metadata, &filtered_capabilities)
@@ -1198,7 +1205,9 @@ fn decision_from_boundary(
     instrument_id: Option<&str>,
     adaptive_schema: Option<&crate::adaptive_mechanics::AdaptiveVariableSchema>,
     adaptive_hierarchy_schema: Option<&crate::adaptive_vector_hierarchy::HierarchicalVectorSchema>,
-    mut adaptive_hierarchy_learner: Option<&mut crate::adaptive_vector_hierarchy::HierarchicalVectorLearner>,
+    mut adaptive_hierarchy_learner: Option<
+        &mut crate::adaptive_vector_hierarchy::HierarchicalVectorLearner,
+    >,
     mut adaptive_relationships: Option<&mut AdaptiveRelationshipState>,
     adaptive_config: &AdaptiveMechanicsConfig,
     edge_lifecycle: Option<&mut crate::edge_lifecycle::EdgeLifecycleState>,
@@ -1233,37 +1242,62 @@ fn decision_from_boundary(
             .map_err(|error| format!("adaptive backtest feature extraction failed: {error}"))?;
             let mut snapshot = adaptive_snapshot_from_market_snapshot(market_snapshot)?;
             snapshot.variables.retain(|observation| {
-                schema.variables.iter().any(|definition| definition.key == observation.key)
+                schema
+                    .variables
+                    .iter()
+                    .any(|definition| definition.key == observation.key)
             });
             let hierarchy_snapshot = match (
                 adaptive_hierarchy_schema,
                 adaptive_hierarchy_learner.as_deref_mut(),
             ) {
                 (Some(hierarchy_schema), Some(hierarchy_learner)) => {
-                    let measurements = crate::provider_feeder_adapter::measurements_from_provider_state(
-                        hierarchy_schema, event, rolling_state,
+                    let measurements =
+                        crate::provider_feeder_adapter::measurements_from_provider_state(
+                            hierarchy_schema,
+                            event,
+                            rolling_state,
+                        )?;
+                    let hierarchy =
+                        hierarchy_learner.observe(hierarchy_schema, event.ts_ms, &measurements)?;
+                    relationships.observe_provider_feeder_snapshot(
+                        schema,
+                        hierarchy_schema,
+                        &hierarchy,
                     )?;
-                    let hierarchy = hierarchy_learner.observe(
-                        hierarchy_schema, event.ts_ms, &measurements,
-                    )?;
-                    relationships.observe_provider_feeder_snapshot(schema, hierarchy_schema, &hierarchy)?;
-                    snapshot.variables = hierarchy.mainstreams.iter().map(|mainstream| {
-                        let source_time = hierarchy.feeders.iter()
-                            .filter(|feeder| feeder.mainstream_key == mainstream.key
-                                && feeder.normalized_value.is_some())
-                            .map(|feeder| feeder.event_time_ms)
-                            .max().unwrap_or(hierarchy.event_time_ms);
-                        AdaptiveVariableObservation {
-                            key: mainstream.key.clone(),
-                            value: mainstream.directional_value,
-                            quality: if mainstream.directional_value.is_some() {
-                                mainstream.coverage.clamp(0.0, 1.0)
-                            } else { 0.0 },
-                            source: schema.variables.iter().find(|definition| definition.key == mainstream.key).map(|definition| definition.source.clone()).unwrap_or_default(),
-                            event_time_ms: source_time,
-                            available_at_ms: hierarchy.event_time_ms,
-                        }
-                    }).collect();
+                    snapshot.variables = hierarchy
+                        .mainstreams
+                        .iter()
+                        .map(|mainstream| {
+                            let source_time = hierarchy
+                                .feeders
+                                .iter()
+                                .filter(|feeder| {
+                                    feeder.mainstream_key == mainstream.key
+                                        && feeder.normalized_value.is_some()
+                                })
+                                .map(|feeder| feeder.event_time_ms)
+                                .max()
+                                .unwrap_or(hierarchy.event_time_ms);
+                            AdaptiveVariableObservation {
+                                key: mainstream.key.clone(),
+                                value: mainstream.directional_value,
+                                quality: if mainstream.directional_value.is_some() {
+                                    mainstream.coverage.clamp(0.0, 1.0)
+                                } else {
+                                    0.0
+                                },
+                                source: schema
+                                    .variables
+                                    .iter()
+                                    .find(|definition| definition.key == mainstream.key)
+                                    .map(|definition| definition.source.clone())
+                                    .unwrap_or_default(),
+                                event_time_ms: source_time,
+                                available_at_ms: hierarchy.event_time_ms,
+                            }
+                        })
+                        .collect();
                     Some(hierarchy)
                 }
                 (None, None) => None,
@@ -1288,13 +1322,19 @@ fn decision_from_boundary(
                     adaptive_hierarchy_schema,
                     adaptive_hierarchy_learner.as_deref_mut(),
                 ) {
-                    for evidence in relationships.directional_outcome_evidence.iter()
-                        .filter(|evidence| evidence.available_at_ms == label_available_at_ms) {
-                        let net_directional_bps = evidence.gross_directional_move_bps
-                            - evidence.transaction_cost_bps;
+                    for evidence in relationships
+                        .directional_outcome_evidence
+                        .iter()
+                        .filter(|evidence| evidence.available_at_ms == label_available_at_ms)
+                    {
+                        let net_directional_bps =
+                            evidence.gross_directional_move_bps - evidence.transaction_cost_bps;
                         hierarchy_learner.mature_edge_outcome(
-                            hierarchy_schema, &evidence.edge_id, evidence.decision_ts_ms,
-                            evidence.available_at_ms, (net_directional_bps / 20.0).tanh(),
+                            hierarchy_schema,
+                            &evidence.edge_id,
+                            evidence.decision_ts_ms,
+                            evidence.available_at_ms,
+                            (net_directional_bps / 20.0).tanh(),
                         )?;
                     }
                 }
@@ -1304,7 +1344,9 @@ fn decision_from_boundary(
                 adaptive_hierarchy_learner.as_deref_mut(),
             ) {
                 relationships.sync_provider_feeder_learning_state(
-                    schema, hierarchy_schema, hierarchy_learner,
+                    schema,
+                    hierarchy_schema,
+                    hierarchy_learner,
                 )?;
             }
             if relationships.first_window_start_ms.is_none() {
@@ -1413,8 +1455,12 @@ fn decision_from_boundary(
                     );
                     relationships
                         .record_directional_decision(
-                            schema, &snapshot, &decision, &next_edge.edge_id,
-                            reference_price, label_horizon_ms,
+                            schema,
+                            &snapshot,
+                            &decision,
+                            &next_edge.edge_id,
+                            reference_price,
+                            label_horizon_ms,
                         )
                         .map_err(|error| {
                             format!("adaptive backtest decision sample failed: {error}")
@@ -1424,24 +1470,44 @@ fn decision_from_boundary(
                         adaptive_hierarchy_learner.as_deref_mut(),
                         hierarchy_snapshot.as_ref(),
                     ) {
-                        let feeder_values = hierarchy.feeders.iter()
-                            .filter(|feeder| feeder.quality > 0.0
-                                && feeder.status == crate::adaptive_vector_hierarchy::FeederStatus::Available)
-                            .filter_map(|feeder| feeder.normalized_value
-                                .map(|value| (feeder.key.clone(), value)))
+                        let feeder_values = hierarchy
+                            .feeders
+                            .iter()
+                            .filter(|feeder| {
+                                feeder.quality > 0.0
+                                    && feeder.status
+                                        == crate::adaptive_vector_hierarchy::FeederStatus::Available
+                            })
+                            .filter_map(|feeder| {
+                                feeder
+                                    .normalized_value
+                                    .map(|value| (feeder.key.clone(), value))
+                            })
                             .collect::<std::collections::BTreeMap<_, _>>();
-                        let mainstream_values = hierarchy.mainstreams.iter()
-                            .filter_map(|mainstream| mainstream.base_directional_value
-                                .or(mainstream.directional_value)
-                                .map(|value| (mainstream.key.clone(), value)))
+                        let mainstream_values = hierarchy
+                            .mainstreams
+                            .iter()
+                            .filter_map(|mainstream| {
+                                mainstream
+                                    .base_directional_value
+                                    .or(mainstream.directional_value)
+                                    .map(|value| (mainstream.key.clone(), value))
+                            })
                             .collect::<std::collections::BTreeMap<_, _>>();
                         let market_value = hierarchy.market_directional_value;
-                        if feeder_values.is_empty() && mainstream_values.is_empty() && market_value.is_none() {
+                        if feeder_values.is_empty()
+                            && mainstream_values.is_empty()
+                            && market_value.is_none()
+                        {
                             return Err("eligible adaptive backtest edge has no available hierarchy coordinates".to_owned());
                         }
                         hierarchy_learner.queue_edge_outcome_with_source_snapshot(
-                            &next_edge.edge_id, event.ts_ms, feeder_values, mainstream_values,
-                            market_value, hierarchy.source_layer_values.clone(),
+                            &next_edge.edge_id,
+                            event.ts_ms,
+                            feeder_values,
+                            mainstream_values,
+                            market_value,
+                            hierarchy.source_layer_values.clone(),
                             hierarchy.source_event_time_ms,
                         )?;
                     }
@@ -1451,9 +1517,7 @@ fn decision_from_boundary(
             // chronology. Missing coordinates remain None and do not train pairs.
             relationships
                 .observe_window(schema, &snapshot)
-                .map_err(|error| {
-                    format!("adaptive backtest learning update failed: {error}")
-                })?;
+                .map_err(|error| format!("adaptive backtest learning update failed: {error}"))?;
             let mut decision_value = serde_json::to_value(decision)
                 .map_err(|error| format!("adaptive decision serialization failed: {error}"))?;
             decision_value["edge_lifecycle"] = serde_json::to_value(&next_edge)
@@ -1921,9 +1985,11 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         }
         _ => None,
     };
-    let adaptive_hierarchy_schema = adaptive_schema.as_ref()
+    let adaptive_hierarchy_schema = adaptive_schema
+        .as_ref()
         .map(crate::provider_feeder_adapter::schema_for_adaptive_variables);
-    let mut adaptive_hierarchy_learner = adaptive_hierarchy_schema.as_ref()
+    let mut adaptive_hierarchy_learner = adaptive_hierarchy_schema
+        .as_ref()
         .map(crate::adaptive_vector_hierarchy::HierarchicalVectorLearner::new)
         .transpose()
         .map_err(|error| format!("adaptive hierarchy learner initialization failed: {error}"))?;
@@ -2537,7 +2603,9 @@ mod fold_event_slice_tests {
     }
     #[test]
     fn fold_slice_rejects_invalid_ranges_and_unordered_input() {
-        assert!(slice_events_for_fold(&[make_event("a", 200), make_event("b", 100)], 100, 300).is_err());
+        assert!(
+            slice_events_for_fold(&[make_event("a", 200), make_event("b", 100)], 100, 300).is_err()
+        );
         assert!(slice_events_for_fold(&[], 300, 300).is_err());
     }
 }
@@ -3287,11 +3355,22 @@ mod tests {
 
         assert_eq!(result.decisions.len(), 30);
         assert_eq!(result.valid_windows, 30);
-        let learning = result.adaptive_learning_snapshot.as_ref()
+        let learning = result
+            .adaptive_learning_snapshot
+            .as_ref()
             .expect("provider-backed replay persists both adaptive learners");
-        assert_eq!(learning.get("hierarchy_checkpoint_version").and_then(serde_json::Value::as_i64), Some(1));
-        assert!(learning.get("hierarchy_schema").is_some_and(|value| value.is_object()));
-        assert!(learning.get("hierarchy_learner").is_some_and(|value| value.is_object()));
+        assert_eq!(
+            learning
+                .get("hierarchy_checkpoint_version")
+                .and_then(serde_json::Value::as_i64),
+            Some(1)
+        );
+        assert!(learning
+            .get("hierarchy_schema")
+            .is_some_and(|value| value.is_object()));
+        assert!(learning
+            .get("hierarchy_learner")
+            .is_some_and(|value| value.is_object()));
         assert!(result.decisions.iter().all(|decision| {
             decision.adaptive_mechanics.is_some()
                 && decision.vector_trace == decision.adaptive_mechanics
@@ -3940,7 +4019,8 @@ mod provider_adaptive_schema_tests {
             vec!["order_flow_imbalance", "realized_volatility"]
         );
         for schema in [&forex, &stocks, &derivatives, &crypto, &options] {
-            let feeder_schema = crate::provider_feeder_adapter::schema_for_adaptive_variables(schema);
+            let feeder_schema =
+                crate::provider_feeder_adapter::schema_for_adaptive_variables(schema);
             assert_eq!(feeder_schema.mainstreams.len(), schema.variables.len());
             assert!(feeder_schema.mainstreams.iter().all(|mainstream| !mainstream.feeders.is_empty()
                 && mainstream.feeders.iter().all(|feeder| !feeder.source.starts_with("unavailable:"))),
