@@ -2816,6 +2816,29 @@ mod tests {
     }
 
     #[test]
+    fn pending_edge_exit_and_entry_edge_are_exposed_in_owner_snapshot() {
+        let mut session = PaperSession::start("cycle-exit-snapshot".into(), &[config()]).unwrap();
+        let account = session.accounts.get_mut("venue-a::BTCUSDT").unwrap();
+        account.pending_exit_reason = Some("adaptive_edge_invalidated".into());
+        account.position = Some(OpenPosition {
+            entry_ts_ms: 1_000,
+            entry_event_id: "entry-event".into(),
+            quantity: 1.0,
+            entry_price: 100.0,
+            adaptive_edge_id: Some("edge-entry-1".into()),
+            ..OpenPosition::default()
+        });
+
+        let snapshot = session.snapshot();
+        let account = &snapshot.accounts[0];
+        assert_eq!(account.pending_exit_reason.as_deref(), Some("adaptive_edge_invalidated"));
+        assert_eq!(
+            account.open_position.as_ref().and_then(|position| position.adaptive_edge_id.as_deref()),
+            Some("edge-entry-1"),
+        );
+    }
+
+    #[test]
     fn quote_less_provider_event_advances_poke_without_authorizing_entry() {
         let mut session = PaperSession::start("cycle-no-quote".into(), &[config()]).unwrap();
         let provider_event = event(900, None, None);
