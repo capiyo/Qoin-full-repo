@@ -210,21 +210,26 @@ impl PaperAccountConfig {
         if self.funding_interval_ms.is_some_and(|interval| interval <= 0) {
             return Err(format!("{} funding interval must be positive", self.symbol));
         }
-        if let Some(schedule) = self.cost_schedule.as_ref() {
-            schedule.validate()?;
-            if schedule.commission.availability != crate::providers::cost_schedule::CostAvailability::Available
-                || schedule.slippage.availability != crate::providers::cost_schedule::CostAvailability::Available
-            {
-                return Err(format!("{} commission and slippage costs must be available before Poke execution", self.symbol));
-            }
-            if schedule.funding.availability == crate::providers::cost_schedule::CostAvailability::Unavailable {
-                return Err(format!("{} funding/financing costs are unavailable; Poke execution is blocked", self.symbol));
-            }
-            if schedule.funding.availability == crate::providers::cost_schedule::CostAvailability::Available
-                && !self.funding_interval_ms.is_some_and(|interval| interval > 0)
-            {
-                return Err(format!("{} provider funding schedule has no validated positive interval", self.symbol));
-            }
+        let schedule = self.cost_schedule.as_ref()
+            .ok_or_else(|| format!("{} has no persisted provider cost schedule; Poke execution is blocked", self.symbol))?;
+        schedule.validate()?;
+        if schedule.commission.availability != crate::providers::cost_schedule::CostAvailability::Available
+            || schedule.slippage.availability != crate::providers::cost_schedule::CostAvailability::Available
+        {
+            return Err(format!("{} commission and slippage costs must be available before Poke execution", self.symbol));
+        }
+        if schedule.commission.value != Some(self.fee_bps)
+            || schedule.slippage.value != Some(self.slippage_bps)
+        {
+            return Err(format!("{} fee/slippage inputs do not match the persisted provider cost schedule", self.symbol));
+        }
+        if schedule.funding.availability == crate::providers::cost_schedule::CostAvailability::Unavailable {
+            return Err(format!("{} funding/financing costs are unavailable; Poke execution is blocked", self.symbol));
+        }
+        if schedule.funding.availability == crate::providers::cost_schedule::CostAvailability::Available
+            && !self.funding_interval_ms.is_some_and(|interval| interval > 0)
+        {
+            return Err(format!("{} provider funding schedule has no validated positive interval", self.symbol));
         }
         for (name, value) in [("stop_loss_bps", self.stop_loss_bps), ("take_profit_bps", self.take_profit_bps), ("trailing_stop_bps", self.trailing_stop_bps)] {
             if value.is_some_and(|bps| !bps.is_finite() || bps <= 0.0 || bps > 10_000.0) {
@@ -1651,7 +1656,10 @@ mod tests {
             execution_latency_ms: 0, max_order_age_ms: 60_000,
             activity_unit: crate::adaptive_timing::ActivityUnit::Ticks, activity_threshold: None,
             provider_metadata_fingerprint: None, funding_interval_ms: None,
-            cost_overrides: Default::default(), cost_schedule: None }
+            cost_overrides: Default::default(),
+            cost_schedule: Some(crate::providers::cost_schedule::ProviderCostSchedule::conservative_assumed(
+                "venue-a", "BTCUSDT", None, false,
+            )) }
     }
     #[test]
     fn paper_funding_costs_use_assumed_schedule_then_published_provider_rate_and_survive_restore() {
@@ -2690,5 +2698,8 @@ mod tests {
         assert!(PaperSession::start("cycle".into(), &[config(), config()]).is_err());
         let mut invalid = config(); invalid.notional_per_trade = 20_001.0;
         assert!(PaperSession::start("cycle".into(), &[invalid]).is_err());
+        let mut missing_cost_schedule = config();
+        missing_cost_schedule.cost_schedule = None;
+        assert!(PaperSession::start("cycle".into(), &[missing_cost_schedule]).is_err());
     }
 }
