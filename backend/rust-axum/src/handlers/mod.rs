@@ -1655,7 +1655,15 @@ pub(crate) async fn pause_operating_cycle(State(s): State<AppState>, headers: He
         tracing::error!(error=%error, "Poke simulated ledger pause persistence failed");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke ledger pause persistence failed"})));
     }
+    let paused_session = paper.clone();
     drop(sessions);
+    if let Err(error) = ensure_poke_worker_leases(&s, &owner_uid, &paused_session).await {
+        tracing::error!(error=%error, owner_uid=%owner_uid,
+            "paused Poke worker could not be retained for protective exits");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"Poke protective-exit worker could not be retained"
+        })));
+    }
     // Keep the exact worker lease alive while paused: the learner and new
     // entries are suspended, but provider quotes must still reach protective exits.
     // A true stop, unlike pause, releases the lease after archiving the ledger.
@@ -16579,6 +16587,10 @@ async fn control_instrument_poke(
     if action == "pause" {
         // Preserve the worker lease so the paused card can still receive quotes
         // and execute protective/reduce-only exits; its learner remains frozen.
+        if let Err(error)=ensure_poke_worker_leases(s,&owner,&paper).await {
+            tracing::error!(%error,"instrument Poke paused worker could not be retained for protective exits");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"instrument Poke protective-exit worker could not be retained"})));
+        }
     } else if action == "resume" {
         if let Err(error)=ensure_poke_worker_leases(s,&owner,&paper).await {
             tracing::error!(%error,"instrument Poke resume worker lease failed; restoring paused state");
