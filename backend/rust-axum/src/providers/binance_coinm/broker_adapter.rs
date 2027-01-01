@@ -187,7 +187,7 @@ impl BrokerAdapter for BinanceCoinMAccountAdapter {
             native_symbol:symbol.clone(),underlying_instrument_id:Some(format!("spot:{}{}",native.base_asset,native.quote_asset)),
             base_currency:Some(native.base_asset.clone()),quote_currency:native.quote_asset.clone(),settlement_currency:native.margin_asset.clone(),
             contract_multiplier:native.contract_size_quote,tick_size:native.tick_size,quantity_step:native.quantity_step,
-            expiry_ts_ms:None,strike_price:None,option_right:None,settlement_type:Some(SettlementType::Cash),exercise_style:None,
+            activity_threshold:None,expiry_ts_ms:None,strike_price:None,option_right:None,settlement_type:Some(SettlementType::Cash),exercise_style:None,
             margin_currency:Some(native.margin_asset.clone()),inverse:true,contract_value:Some(native.contract_size_quote),
             funding_interval_ms:Some(native.funding_interval_ms),last_trade_ts_ms:None,delivery_ts_ms:None,
         };
