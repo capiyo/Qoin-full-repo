@@ -1321,7 +1321,7 @@ pub(crate) async fn persist_poke_adaptive_checkpoint(
     let mut checkpoint_older = Document::new();
     checkpoint_older.insert(checkpoint_path.clone(), doc! {"$lt": event.ts_ms});
     let mut checkpoint_missing = Document::new();
-    checkpoint_missing.insert(checkpoint_path, doc! {"$exists": false});
+    checkpoint_missing.insert(checkpoint_path.clone(), doc! {"$exists": false});
     let mut same_timestamp_sibling = Document::new();
     same_timestamp_sibling.insert(checkpoint_path.clone(), event.ts_ms);
     same_timestamp_sibling.insert(
@@ -16413,7 +16413,7 @@ async fn persist_card_poke_adaptive_checkpoint(
     let mut checkpoint_older = Document::new();
     checkpoint_older.insert(checkpoint_path.clone(), doc! {"$lt": event.ts_ms});
     let mut checkpoint_missing = Document::new();
-    checkpoint_missing.insert(checkpoint_path, doc! {"$exists": false});
+    checkpoint_missing.insert(checkpoint_path.clone(), doc! {"$exists": false});
     let mut same_timestamp_sibling = Document::new();
     same_timestamp_sibling.insert(checkpoint_path.clone(), event.ts_ms);
     same_timestamp_sibling.insert(
