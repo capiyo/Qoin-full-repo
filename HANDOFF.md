@@ -2348,3 +2348,12 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 - The configured drawdown limit is optional and owner supplied. It creates a durable exit intent at the limit, blocks new entries once flat, and is exposed in web/mobile snapshots together with `risk_halt_active`.
 - Current code HEAD before this documentation update: `aacaf98364a49e707a68211a36bbcc694c3fbc75`.
 - Exact-HEAD GitHub Actions were queued at the preceding code commits; no Rust, MongoDB, frontend, desktop, or Android check has yet been observed passing. Run IDs for the immediately preceding full workflow set include `53178844533` (Axum-Drogon-MongoDB), `53178844541` (Rust workspace), `53178844544` (provider/broker/frontend integration), `53178844551` (React Native/Android), `53178844528` (Desktop), and `53178844611` (React web). All were queued at the time checked.
+
+
+## Exact verification record for the current Poke implementation
+
+- Code HEAD: `aacaf98364a49e707a68211a36bbcc694c3fbc75`.
+- Documentation HEAD before this verification note: `380f57fdd7e0540ff575d642c968bbc3d2a8fa67`.
+- New regression tests cover: event processing without Live decisions; same-timestamp sibling decision isolation; quote-less events and pending-order preservation; edge invalidation/supersession exits with insufficient-depth retry; edge-exit intent restart persistence; configured drawdown exit, post-drawdown entry blocking and invalid-limit validation; authoritative snapshot exposure; and stop-time cancellation/archival without fabricated fills.
+- GitHub Actions triggered for the code HEAD are not complete: `53178987991` Axum-Drogon-MongoDB (queued), `53178988011` Rust workspace (queued), `53178988012` React Native (queued), `53178988027` broker integration (queued), `53178988083` engine checks (queued), `53178987990` container build (queued), `53178988017` vector quality (queued), `53178988015` production smoke (pending), and `53178988147` live workspace checks (cancelled).
+- No local Rust build, Rust tests, Clippy, frontend build, Android build or emulator run was executed in this environment. No CI success is claimed. Do not mark the implementation DONE until these checks complete on the final code SHA and all failures are fixed.
