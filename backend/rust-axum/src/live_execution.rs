@@ -3371,6 +3371,7 @@ pub(crate) async fn dispatch_state_paced_order(
     }
     response
 }
+}
 
 #[cfg(test)]
 mod tests {
