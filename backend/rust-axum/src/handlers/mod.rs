@@ -16435,7 +16435,7 @@ async fn persist_card_poke_event_session(
     let mut sibling = Document::new();
     sibling.insert(timestamp_path, event.ts_ms);
     let mut filter = doc! {
-        "owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id,
+        "owner_uid":owner_uid,"session_key":session_key,"cycle_id":&cycle_id,
         "active":true,"paused":paused,
     };
     filter.insert(processed_ids_path, doc! {"$ne":&event.event_id});
@@ -16449,7 +16449,7 @@ async fn persist_card_poke_event_session(
         .await.map_err(|e| format!("instrument Poke event checkpoint failed: {e}"))?;
     if result.matched_count == 1 { return Ok(()); }
     let stored = s.paper_sessions.find_one(
-        doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id}, None,
+        doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":&cycle_id}, None,
     ).await.map_err(|e| format!("instrument Poke event checkpoint reconciliation failed: {e}"))?;
     let already_applied = stored.as_ref()
         .and_then(|document| document.get_document("accounts").ok())
