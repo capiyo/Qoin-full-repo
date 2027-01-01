@@ -2380,6 +2380,149 @@ pub(crate) async fn get_position_operation(
     }
 }
 
+const LIVE_ORDER_QUEUE_LEASE_MS: i64 = 120_000;
+
+pub(crate) async fn enqueue_state_paced_order(
+    state: &AppState,
+    owner_uid: &str,
+    submission: BrokerOrderSubmission,
+) -> Result<String, String> {
+    let account_id = submission.order.account_id.trim().to_owned();
+    let intent_id = deterministic_client_order_id(&submission.decision_id, &account_id)
+        .map_err(str::to_owned)?;
+    let payload = mongodb::bson::to_document(&submission)
+        .map_err(|error| format!("Live order intent serialization failed: {error}"))?;
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let queue = state.database.collection::<Document>("live_order_intent_queue");
+    queue.update_one(
+        doc! { "_id": &intent_id },
+        doc! { "$setOnInsert": {
+            "_id": &intent_id,
+            "owner_uid": owner_uid,
+            "account_id": &account_id,
+            "broker_id": &submission.broker_id,
+            "instrument_id": &submission.order.instrument_id,
+            "reduce_only": submission.order.reduce_only,
+            "decision_id": &submission.decision_id,
+            "submission": payload,
+            "scanner_lease_owner": submission.scanner_lease_owner.clone()
+                .map(mongodb::bson::Bson::String).unwrap_or(mongodb::bson::Bson::Null),
+            "scanner_lease_generation": submission.scanner_lease_generation
+                .map(mongodb::bson::Bson::Int64).unwrap_or(mongodb::bson::Bson::Null),
+            "status": "queued",
+            "created_at_ms": now_ms,
+            "updated_at_ms": now_ms,
+            "attempt_count": 0_i64
+        }},
+        Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+    ).await.map_err(|error| format!("Live order intent enqueue failed: {error}"))?;
+    Ok(intent_id)
+}
+
+/// One durable Live-owned queue is the only broker dispatch consumer. Mongo's
+/// conditional claim fences replicas; reduce-only exits sort ahead of entries.
+pub(crate) fn spawn_live_order_queue_worker(state: AppState) {
+    let worker_id = format!("live-queue:{}:{}", std::process::id(),
+        chrono::Utc::now().timestamp_millis());
+    tokio::spawn(async move {
+        let queue = state.database.collection::<Document>("live_order_intent_queue");
+        loop {
+            let now_ms = chrono::Utc::now().timestamp_millis();
+            let candidate = match queue.find_one(
+                doc! {
+                    "$or": [
+                        { "status": "queued" },
+                        { "status": "processing", "lease_expires_at_ms": { "$lte": now_ms } }
+                    ]
+                },
+                Some(mongodb::options::FindOneOptions::builder()
+                    .sort(doc! { "reduce_only": -1_i32, "created_at_ms": 1_i32 })
+                    .build()),
+            ).await {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::error!(error=%error, "Live order queue read failed");
+                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                    continue;
+                }
+            };
+            let Some(candidate) = candidate else {
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                continue;
+            };
+            let Some(intent_id) = candidate.get_str("_id").ok().map(str::to_owned) else {
+                tracing::error!("Live order queue record has no deterministic identity");
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                continue;
+            };
+            let claimed = match queue.find_one_and_update(
+                doc! {
+                    "_id": &intent_id,
+                    "$or": [
+                        { "status": "queued" },
+                        { "status": "processing", "lease_expires_at_ms": { "$lte": now_ms } }
+                    ]
+                },
+                doc! { "$set": {
+                    "status": "processing",
+                    "lease_owner": &worker_id,
+                    "lease_expires_at_ms": now_ms.saturating_add(LIVE_ORDER_QUEUE_LEASE_MS),
+                    "updated_at_ms": now_ms
+                }, "$inc": { "attempt_count": 1_i64 } },
+                Some(FindOneAndUpdateOptions::builder()
+                    .return_document(ReturnDocument::After).build()),
+            ).await {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::warn!(error=%error, intent_id, "Live order queue claim failed");
+                    None
+                }
+            };
+            let Some(record) = claimed else { continue; };
+            let owner_uid = match record.get_str("owner_uid") {
+                Ok(value) => value.to_owned(),
+                Err(_) => {
+                    let _ = queue.update_one(doc! { "_id": &intent_id, "lease_owner": &worker_id },
+                        doc! { "$set": { "status": "blocked_invalid_owner", "updated_at_ms": now_ms } }, None).await;
+                    continue;
+                }
+            };
+            let mut submission = match record.get_document("submission")
+                .ok().cloned().and_then(|document|
+                    mongodb::bson::from_document::<BrokerOrderSubmission>(document).ok()) {
+                Some(value) => value,
+                None => {
+                    let _ = queue.update_one(doc! { "_id": &intent_id, "lease_owner": &worker_id },
+                        doc! { "$set": { "status": "blocked_invalid_submission", "updated_at_ms": now_ms } }, None).await;
+                    continue;
+                }
+            };
+            submission.scanner_lease_owner = record.get_str("scanner_lease_owner").ok().map(str::to_owned);
+            submission.scanner_lease_generation = record.get_i64("scanner_lease_generation").ok();
+            let response = dispatch_state_paced_order(state.clone(), owner_uid.clone(), submission).await;
+            let status_code = response.status();
+            let body = match axum::body::to_bytes(response.into_body(), 1_048_576).await {
+                Ok(bytes) => serde_json::from_slice::<serde_json::Value>(&bytes)
+                    .unwrap_or(serde_json::Value::Null),
+                Err(_) => serde_json::Value::Null,
+            };
+            let status = if status_code.is_success() { "dispatch_accepted" } else { "dispatch_blocked" };
+            let _ = queue.update_one(
+                doc! { "_id": &intent_id, "lease_owner": &worker_id, "status": "processing" },
+                doc! { "$set": {
+                    "status": status,
+                    "http_status": i64::from(status_code.as_u16()),
+                    "dispatch_response": mongodb::bson::to_bson(&body).unwrap_or(mongodb::bson::Bson::Null),
+                    "completed_at_ms": chrono::Utc::now().timestamp_millis(),
+                    "updated_at_ms": chrono::Utc::now().timestamp_millis(),
+                    "lease_expires_at_ms": 0_i64
+                }},
+                None,
+            ).await;
+        }
+    });
+}
+
 pub(crate) async fn submit_state_paced_live_order(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -2403,7 +2546,17 @@ pub(crate) async fn submit_state_paced_live_order(
         submission.scanner_lease_owner = Some(lease_owner);
         submission.scanner_lease_generation = Some(lease_generation);
     }
-    dispatch_state_paced_order(state, owner_uid, submission).await
+    match enqueue_state_paced_order(&state, &owner_uid, submission).await {
+        Ok(intent_id) => (StatusCode::ACCEPTED, Json(serde_json::json!({
+            "status": "queued",
+            "intent_id": intent_id,
+            "dispatch_started": false
+        }))).into_response(),
+        Err(error) => (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error": error,
+            "dispatch_started": false
+        }))).into_response(),
+    }
 }
 
 
