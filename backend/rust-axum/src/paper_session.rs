@@ -183,6 +183,10 @@ pub struct PaperAccountConfig {
     pub take_profit_bps: Option<f64>,
     #[serde(default)]
     pub trailing_stop_bps: Option<f64>,
+    /// Optional owner-configured account drawdown threshold. No limit is
+    /// assumed when this field is absent.
+    #[serde(default)]
+    pub max_drawdown_pct_limit: Option<f64>,
     #[serde(default)]
     pub execution_latency_ms: i64,
     #[serde(default = "default_order_ttl_ms")]
@@ -247,6 +251,9 @@ impl PaperAccountConfig {
         if !self.fee_bps.is_finite() || !(0.0..=100.0).contains(&self.fee_bps)
             || !self.slippage_bps.is_finite() || !(0.0..=100.0).contains(&self.slippage_bps) {
             return Err(format!("{} fee and slippage must be between 0 and 100 bps", self.symbol));
+        }
+        if self.max_drawdown_pct_limit.is_some_and(|limit| !limit.is_finite() || !(0.0..=100.0).contains(&limit) || limit == 0.0) {
+            return Err(format!("{} max drawdown limit must be greater than 0 and no greater than 100 percent", self.symbol));
         }
         if self.funding_interval_ms.is_some_and(|interval| interval <= 0) {
             return Err(format!("{} funding interval must be positive", self.symbol));
@@ -856,12 +863,16 @@ impl PaperAccount {
     }
 
     fn process(&mut self, event: &MarketEvent, decision: &Signal, cycle_id: &str, strategy_version: &str, adaptive_decision: Option<&crate::adaptive_mechanics::AdaptiveMechanicsDecision>, scanner_decision: Option<&ScannerPokeDecision>) -> (PaperMirrorRecord, Option<PaperTradeRecord>) {
+        let pending_exit_reason = self.pending_exit_reason.clone();
         let mut forced_exit_decision;
-        let decision = if self.position.is_some() && self.pending_exit_reason.is_some() {
+        let decision = if self.position.is_some() && pending_exit_reason.is_some() {
             forced_exit_decision = decision.clone();
             forced_exit_decision.decision = Decision::Sell;
             forced_exit_decision.action = "sell".to_owned();
-            forced_exit_decision.rationale = "Poke exit required because the position's entry edge was invalidated or superseded".to_owned();
+            forced_exit_decision.rationale = format!(
+                "Poke exit required: {}",
+                pending_exit_reason.as_deref().unwrap_or("risk_limit"),
+            );
             &forced_exit_decision
         } else {
             decision
@@ -910,11 +921,10 @@ impl PaperAccount {
                     let next_trailing = highest_bid * (1.0 - trailing_bps / 10_000.0);
                     position.trailing_stop_price = Some(position.trailing_stop_price.unwrap_or(next_trailing).max(next_trailing));
                 }
-                exit_reason = if self.pending_exit_reason.is_some() { Some("adaptive_edge_invalidated") }
-                    else if position.stop_loss_price.is_some_and(|price| bid <= price) { Some("stop_loss") }
-                    else if position.take_profit_price.is_some_and(|price| bid >= price) { Some("take_profit") }
-                    else if position.trailing_stop_price.is_some_and(|price| bid <= price) { Some("trailing_stop") }
-                    else { None };
+                exit_reason = pending_exit_reason.as_deref()
+                    .or_else(|| position.stop_loss_price.is_some_and(|price| bid <= price).then_some("stop_loss"))
+                    .or_else(|| position.take_profit_price.is_some_and(|price| bid >= price).then_some("take_profit"))
+                    .or_else(|| position.trailing_stop_price.is_some_and(|price| bid <= price).then_some("trailing_stop"));
                 if let Some(reason) = exit_reason {
                     let pending_action = self.pending.take();
                     if let Some(pending_buy) = pending_action.as_ref().filter(|pending| pending.action == "buy") {
@@ -1203,6 +1213,11 @@ impl PaperAccount {
         self.peak_equity = self.peak_equity.max(equity);
         if self.peak_equity > 0.0 {
             self.max_drawdown_pct = self.max_drawdown_pct.max((self.peak_equity - equity) / self.peak_equity * 100.0);
+        }
+        if self.position.is_some()
+            && self.config.max_drawdown_pct_limit.is_some_and(|limit| self.max_drawdown_pct >= limit)
+        {
+            self.pending_exit_reason.get_or_insert_with(|| "max_drawdown_limit".to_owned());
         }
         let spread_bps = match (event.bid, event.ask) {
             (Some(bid), Some(ask)) if bid + ask > 0.0 => Some((ask - bid) / ((ask + bid) / 2.0) * 10_000.0),
@@ -1853,6 +1868,7 @@ mod tests {
         PaperAccountConfig { symbol: "BTCUSDT".into(), venue: "venue-a".into(), quote_currency: "USDT".into(),
             initial_cash: 20_000.0, notional_per_trade: 2_000.0, contract_multiplier: 1.0, quantity_step: 0.000001, reinvest_profits: true, fee_bps: 10.0, slippage_bps: 5.0,
             stop_loss_bps: None, take_profit_bps: None, trailing_stop_bps: None,
+            max_drawdown_pct_limit: None,
             execution_latency_ms: 0, max_order_age_ms: 60_000,
             activity_unit: crate::adaptive_timing::ActivityUnit::Ticks, activity_threshold: None,
             provider_metadata_fingerprint: None, funding_interval_ms: None,
@@ -2948,6 +2964,41 @@ mod tests {
         assert_eq!(exit.action, "sell");
         assert_eq!(exit.execution, "adaptive_edge_invalidated");
         assert_eq!(trade.as_ref().map(|trade| trade.exit_reason.as_str()), Some("adaptive_edge_invalidated"));
+        assert!(account.position.is_none());
+        assert!(account.pending_exit_reason.is_none());
+    }
+
+    #[test]
+    fn configured_max_drawdown_limit_forces_an_exit_on_the_next_observed_quote() {
+        let mut account_config = config();
+        account_config.max_drawdown_pct_limit = Some(5.0);
+        let mut account = PaperAccount::new(account_config);
+        account.max_drawdown_pct = 5.0;
+        account.position = Some(OpenPosition {
+            entry_ts_ms: 1_000,
+            entry_event_id: "risk-entry".into(),
+            quantity: 1.0,
+            entry_price: 100.0,
+            ..OpenPosition::default()
+        });
+
+        let first_event = event(1_100, Some(99.9), Some(100.1));
+        let (signal, version) = build_poke_signal(&first_event, None);
+        let (first, trade) = account.process(
+            &first_event, &signal, "cycle-risk-exit", &version, None, None,
+        );
+        assert_eq!(first.action, "neutral");
+        assert!(trade.is_none());
+        assert_eq!(account.pending_exit_reason.as_deref(), Some("max_drawdown_limit"));
+
+        let exit_event = event(1_200, Some(99.8), Some(100.0));
+        let (signal, version) = build_poke_signal(&exit_event, None);
+        let (exit, trade) = account.process(
+            &exit_event, &signal, "cycle-risk-exit", &version, None, None,
+        );
+        assert_eq!(exit.action, "sell");
+        assert_eq!(exit.execution, "max_drawdown_limit");
+        assert_eq!(trade.as_ref().map(|trade| trade.exit_reason.as_str()), Some("max_drawdown_limit"));
         assert!(account.position.is_none());
         assert!(account.pending_exit_reason.is_none());
     }

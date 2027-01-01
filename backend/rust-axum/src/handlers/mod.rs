@@ -16691,6 +16691,7 @@ mod poke_cost_schedule_fingerprint_tests {
             stop_loss_bps: None,
             take_profit_bps: None,
             trailing_stop_bps: None,
+            max_drawdown_pct_limit: None,
             execution_latency_ms: 0,
             max_order_age_ms: 60_000,
             activity_unit: ActivityUnit::Volume,
