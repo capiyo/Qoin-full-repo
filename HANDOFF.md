@@ -2281,3 +2281,12 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 - Poke blocks provider schedules with unavailable financing/funding and requires a validated positive funding interval when applicable. Exness rollover remains blocked while no verifiable instrument/account/direction/date-specific schedule exists; this is not represented as zero.
 - Added unit tests for assumed accrual, published rate events, mark-price usage, invalid event fail-closed behavior and persistence/recovery. These tests are added but not yet verified as passing.
 - Web and React Native Poke ledgers display funding paid/received and funding-cost source/availability. Exact-HEAD Rust, Clippy, MongoDB integration, frontend, desktop and Android workflows remain pending.
+
+
+## Instrument-card status discovery and event-delivery acceptance additions — implementation committed, verification pending
+
+- Added an authenticated owner-scoped list endpoint for active/paused card sessions: `GET /api/v1/poke/instruments`. Axum reads MongoDB's authoritative `paper_sessions`; Drogon proxies the endpoint. React Native polls the list to restore card status after reload/restart and re-reads the exact card snapshot after start/pause/resume/stop before showing success.
+- Added MongoDB integration assertions for the internal and public card-session list routes, cross-owner isolation, stop cleanup and global/card lifecycle independence.
+- Added card-session event-path checks for accepted events, duplicate delivery, stale/out-of-order delivery and concurrent duplicate delivery. The test asserts only one concurrent event is accepted and the Poke ledger advances once.
+- Added a Rust regression test that an Adaptive Mechanics decision with stale provider evidence cannot authorize a Poke entry.
+- These are source/test additions only. The exact current master workflows are still queued; no test pass, Android build or production deployment is claimed.

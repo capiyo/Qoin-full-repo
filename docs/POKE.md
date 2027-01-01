@@ -268,3 +268,11 @@ Unit tests cover assumed interval accrual, actual published funding-rate events,
 settlement mark usage, signed funding accounting, invalid funding-event rejection and
 serialized account recovery. These tests have been added but are **not yet reported as
 passing**; exact-HEAD Rust and MongoDB CI verification remains pending.
+
+
+## Authoritative instrument-card session discovery
+
+- `GET /api/v1/poke/instruments` returns only the authenticated owner's active or paused instrument-card Poke sessions. It never returns another owner's sessions.
+- Drogon proxies this endpoint to the Axum owner-authenticated `/internal/poke/instruments` handler. The handler reads MongoDB's authoritative `paper_sessions` records; it does not trust a process-local cache as the source of truth.
+- React Native refreshes this list periodically so card status is restored after navigation, app restart or backend recovery. Individual card mutations are followed by a fresh owner-scoped card snapshot before success is displayed.
+- AppHeader/global Poke and card Poke retain separate cycle IDs, session keys, worker leases and lifecycle controls. Stopping a card leaves the global session active.
