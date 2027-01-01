@@ -108,6 +108,16 @@ test("instrument Poke card state is keyed by exact venue and instrument identity
   assert.match(source, /stopQoinInstrumentPoke\(item\.engineSymbol, item\.engineVenue\)/);
 });
 
+test("global and card Poke show success only after authoritative backend confirmation", () => {
+  const globalPoke = read("src/components/PokeScreen.tsx");
+  const cards = read("src/screens/ArchiveExploreScreen.tsx");
+  assert.match(globalPoke, /getQoinPokeConfig\(\), getQoinPokeSession\(\)/);
+  assert.match(globalPoke, /authoritative backend snapshot does not confirm the requested state/);
+  assert.match(cards, /getQoinInstrumentPokeSessions\(\)/);
+  assert.match(cards, /const confirmed = await getQoinInstrumentPoke\(item\.engineSymbol, item\.engineVenue\)/);
+  assert.match(cards, /authoritative backend snapshot does not confirm the requested state/);
+});
+
 test("mobile exposes authenticated server-owned live session start and resume", () => {
   const source = read("src/screens/SettingsScreen.tsx");
   assert.match(source, /startQoinTradingSession/);
