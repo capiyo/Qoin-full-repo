@@ -545,10 +545,11 @@ pub(crate) async fn restore_active_poke_sessions(s: &AppState) -> Result<usize, 
             .map(|cycle| { let snapshot = cycle.snapshot(); (snapshot.active, snapshot.paused) });
         let cycle_paused = cycle_state.is_some_and(|(_, paused)| paused);
         let cycle_stopped = cycle_state.is_some_and(|(active, paused)| !active && !paused);
+        let cycle_running = cycle_state.is_some_and(|(active, paused)| active && !paused);
         let mut effective_paper = paper.clone();
-        if cycle_stopped && effective_paper.is_running() {
-            // A stop may have committed to the supervisor before the paper
-            // archive write. Finish the stop without inventing a close fill.
+        if (cycle_state.is_none() || cycle_stopped) && effective_paper.is_running() {
+            // A missing/stopped supervisor is not permission to resurrect an
+            // owner session. Archive without inventing a close fill.
             effective_paper.stop();
             persist_paper_session(s, &owner_uid, &effective_paper).await?;
             s.active_paper_sessions.lock().await.insert(owner_uid.clone(), effective_paper.clone());
@@ -557,6 +558,12 @@ pub(crate) async fn restore_active_poke_sessions(s: &AppState) -> Result<usize, 
             // before the paper-session checkpoint. Reconcile that authority
             // into the paper ledger before accepting any further entry signal.
             effective_paper.pause();
+            persist_paper_session(s, &owner_uid, &effective_paper).await?;
+            s.active_paper_sessions.lock().await.insert(owner_uid.clone(), effective_paper.clone());
+        } else if cycle_running && effective_paper.is_paused() {
+            // Complete a crash-interrupted resume only when the supervisor's
+            // durable authority is already active.
+            effective_paper.resume();
             persist_paper_session(s, &owner_uid, &effective_paper).await?;
             s.active_paper_sessions.lock().await.insert(owner_uid.clone(), effective_paper.clone());
         }
@@ -617,6 +624,7 @@ async fn reconcile_poke_session_cache(s: &AppState) -> Result<(), String> {
     let mut stop_leases = Vec::new();
     let mut pause_sessions = Vec::new();
     let mut stop_sessions = Vec::new();
+    let mut resume_sessions = Vec::new();
     {
         for (owner_uid, paper) in authoritative_papers {
             if let Some(previous) = local_papers.get(&owner_uid) {
@@ -672,6 +680,13 @@ async fn reconcile_poke_session_cache(s: &AppState) -> Result<(), String> {
                         stop_leases.push((owner_uid.clone(), cycle_id));
                     }
                 }
+            } else if let Some(paper) = local_papers.get_mut(&owner_uid) {
+                if paper.is_running() && paper.is_paused() {
+                    // Supervisor resume is durable; complete a paper-session
+                    // resume interrupted by a process crash.
+                    paper.resume();
+                    resume_sessions.push((owner_uid.clone(), paper.clone()));
+                }
             }
             local_cycles.insert(owner_uid, cycle);
         }
@@ -680,9 +695,31 @@ async fn reconcile_poke_session_cache(s: &AppState) -> Result<(), String> {
             .cloned().collect::<Vec<_>>();
         for owner_uid in stale_owners { local_cycles.remove(&owner_uid); }
     }
+    // A global paper session without its authoritative operating-cycle
+    // document is orphaned; stop it rather than resurrecting a supervisor.
+    let orphaned_owners = local_papers.keys()
+        .filter(|owner_uid| !authoritative_cycle_owners.contains(*owner_uid))
+        .cloned().collect::<Vec<_>>();
+    for owner_uid in orphaned_owners {
+        if let Some(paper) = local_papers.get_mut(&owner_uid) {
+            if paper.is_running() {
+                paper.stop();
+                stop_sessions.push((owner_uid.clone(), paper.clone()));
+            }
+            if let Some(cycle_id) = paper.cycle_id_owned() {
+                stop_leases.push((owner_uid, cycle_id));
+            }
+        }
+    }
     drop(local_papers);
     drop(local_cycles);
 
+    for (owner_uid, paper) in resume_sessions {
+        if let Err(error) = persist_paper_session(s, &owner_uid, &paper).await {
+            tracing::warn!(error=%error, owner_uid=%owner_uid,
+                "cycle-first Poke resume checkpoint will retry during reconciliation");
+        }
+    }
     for (owner_uid, paper) in pause_sessions {
         if let Err(error) = persist_paper_session(s, &owner_uid, &paper).await {
             tracing::warn!(error=%error, owner_uid=%owner_uid,
