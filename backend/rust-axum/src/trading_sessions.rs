@@ -273,6 +273,66 @@ pub(crate) async fn start(
         return Err(StatusCode::CONFLICT);
     }
 
+    // A long-press starts discovery first. It must not activate Live merely
+    // because the user pressed the control: only a fresh, validated Archive
+    // opportunity carrying an explicit engine START can advance to Live.
+    let archive_now_ms = chrono::Utc::now().timestamp_millis();
+    let archive_fresh_cutoff_ms = archive_now_ms.saturating_sub(120_000_i64);
+    let opportunities: mongodb::Collection<Document> = state.database.collection("instrument_opportunities");
+    let start_candidate = opportunities.find_one(doc! {
+        "owner_uid": &uid,
+        "status": "active",
+        "validation_state": "validated",
+        "edge_validated": true,
+        "cost_model_verified": true,
+        "risk_approved": true,
+        "net_edge_bps": { "$gt": 0.0 },
+        "decision": { "$in": ["BUY", "SELL"] },
+        "engine_action": "START",
+        "live_timing_eligible": true,
+        "signal_ts_ms": { "$gte": archive_fresh_cutoff_ms, "$lte": archive_now_ms + 5_000_i64 },
+        "validation_evidence_observed_at_ms": { "$gte": archive_fresh_cutoff_ms, "$lte": archive_now_ms },
+        "validation_evidence_expires_at_ms": { "$gt": archive_now_ms },
+        "expires_at_ms": { "$gt": archive_now_ms },
+        "execution_authorized": false
+    }, Some(mongodb::options::FindOneOptions::builder()
+        .sort(doc! { "signal_ts_ms": -1_i32 })
+        .projection(doc! { "_id": 1, "instrument_id": 1, "signal_ts_ms": 1, "engine_action": 1 })
+        .build())).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+
+    // Ensure Scanner discovery is running independently of Live. Preserve the
+    // configured scope and all owner/account settings; this update grants no
+    // broker-order authority.
+    if existing.as_ref().and_then(|d| d.get_str("desired_state").ok()) != Some("running") {
+        controls.update_one(
+            doc! { "owner_uid": &uid },
+            doc! { "$set": {
+                "desired_state": "running",
+                "status": "requested",
+                "scanner_worker": "requested",
+                "live_scanner_enabled": true,
+                "live_trading_enabled": false,
+                "live_session_state": "inactive",
+                "live_session_status": "waiting",
+                "execution_enabled": false,
+                "execution_mode": "disabled",
+                "updated_at_ms": archive_now_ms
+            }},
+            Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+        ).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    }
+    let Some(start_candidate) = start_candidate else {
+        return Ok(Json(serde_json::json!({
+            "accepted": true,
+            "status": "waiting",
+            "live_session_state": "inactive",
+            "scanner_desired_state": "running",
+            "execution_enabled": false,
+            "execution_mode": "disabled",
+            "message": "Scanner is running. Waiting for a fresh, validated Archive opportunity with an explicit engine START; no broker entry is authorized."
+        })));
+    };
+
     let phase_durations = saved.get_array("phase_durations_minutes").map_err(|_| StatusCode::CONFLICT)?.clone();
     let phase_count = phase_durations.len() as i64;
     let total_duration_minutes = phase_durations.iter().filter_map(|value| value.as_i64()).sum::<i64>();
