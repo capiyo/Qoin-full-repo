@@ -2620,6 +2620,16 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                             && owner_evidence.get_bool("cost_inputs_verified").unwrap_or(false),
                         promotion_now_ms,
                     ).await;
+                    let candidate_direction = candidate.get_str("decision").unwrap_or_default().to_ascii_uppercase();
+                    let engine_action = if adaptive_edge_eligible
+                        && matches!(candidate_direction.as_str(), "BUY" | "SELL")
+                        && timing_contract.get_bool("live_timing_eligible").unwrap_or(false) {
+                        "START"
+                    } else if candidate.get_str("engine_action").ok() == Some("STOP") {
+                        "STOP"
+                    } else {
+                        "WAIT"
+                    };
                     let mut opportunity = doc! {
                         "owner_uid": &owner_uid,
                         "decision_id": candidate.get_str("decision_id").unwrap_or_default(),
@@ -2635,7 +2645,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         "native_symbol": candidate.get_str("native_symbol").unwrap_or_default(),
                         "market_class": candidate.get("market_class").cloned().unwrap_or(mongodb::bson::Bson::Null),
                         "decision": candidate.get_str("decision").unwrap_or_default(),
-                        "engine_action": candidate.get_str("engine_action").unwrap_or("WAIT"),
+                        "engine_action": engine_action,
                         "strategy_version": &strategy_version,
                         "signal_ts_ms": signal_ts_ms,
                         "gross_edge_bps": economics.gross_edge_bps,
