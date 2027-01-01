@@ -2874,6 +2874,7 @@ mod tests {
             contract_multiplier: rust_decimal::Decimal::new(1, 0),
             tick_size: rust_decimal::Decimal::new(1, 0),
             quantity_step: rust_decimal::Decimal::new(1, 0),
+            activity_threshold: None,
             expiry_ts_ms: if matches!(
                 market_class,
                 crate::market_instrument::MarketClass::Future
