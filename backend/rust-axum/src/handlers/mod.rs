@@ -1224,6 +1224,7 @@ pub(crate) async fn persist_paper_account_checkpoint(
     // overwrite a newer ledger after it has lost a race to another replica.
     let account_path = format!("accounts.{account_key}");
     let timestamp_path = format!("{account_path}.last_event_ts_ms");
+    let last_event_id_path = format!("{account_path}.last_event_id");
     let processed_ids_path = format!("{account_path}.processed_event_ids");
     let session_paused = session.is_paused();
     let mut missing_watermark = Document::new();
@@ -1238,6 +1239,8 @@ pub(crate) async fn persist_paper_account_checkpoint(
     // events at one timestamp must both persist, while any redelivery remains
     // blocked even when later same-time siblings have already advanced the row.
     filter.insert(processed_ids_path, doc! {"$ne": &event.event_id});
+    // Preserve duplicate protection for pre-cursor checkpoints during rollout.
+    filter.insert(last_event_id_path, doc! {"$ne": &event.event_id});
     filter.insert("$or", mongodb::bson::Bson::Array(vec![
         mongodb::bson::Bson::Document(missing_watermark),
         mongodb::bson::Bson::Document(older_watermark),
