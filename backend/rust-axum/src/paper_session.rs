@@ -8,6 +8,41 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use crate::instrument_workers::InstrumentWorkerKey;
 
+/// A causal, owner/session-scoped instruction emitted by the Scanner's
+/// Adaptive Mechanics stage and consumed by Poke's paper risk/execution stage.
+/// It is bound to one accepted provider event and cannot be replayed for a
+/// different instrument, owner, session, or later event.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScannerPokeDecision {
+    pub decision_id: String,
+    pub owner_uid: String,
+    pub cycle_id: String,
+    pub venue_id: String,
+    pub instrument_id: String,
+    pub source_event_id: String,
+    pub decision_at_ms: i64,
+    pub expires_at_ms: i64,
+    pub source: String,
+    pub adaptive_decision: crate::adaptive_mechanics::AdaptiveMechanicsDecision,
+}
+
+impl ScannerPokeDecision {
+    fn valid_for(&self, owner_uid: &str, cycle_id: &str, event: &MarketEvent) -> bool {
+        !owner_uid.trim().is_empty()
+            && self.owner_uid == owner_uid
+            && self.cycle_id == cycle_id
+            && self.venue_id.eq_ignore_ascii_case(&event.venue)
+            && self.instrument_id.eq_ignore_ascii_case(&event.symbol)
+            && self.source_event_id == event.event_id
+            && self.decision_at_ms == event.ts_ms
+            && self.expires_at_ms >= event.ts_ms
+            && self.expires_at_ms.saturating_sub(self.decision_at_ms) <= 120_000
+            && self.source == "scanner_adaptive_mechanics"
+            && self.adaptive_decision.venue_id.eq_ignore_ascii_case(&event.venue)
+            && self.adaptive_decision.instrument_id.eq_ignore_ascii_case(&event.symbol)
+    }
+}
+
 fn poke_execution_rejection(signal: &Signal) -> Option<RejectReason> {
     match signal.reject_reason {
         Some(RejectReason::SpreadMissingOrWide) => Some(RejectReason::SpreadMissingOrWide),
@@ -788,7 +823,7 @@ impl PaperAccount {
         Ok(Some(decision))
     }
 
-    fn process(&mut self, event: &MarketEvent, decision: &Signal, cycle_id: &str, strategy_version: &str, adaptive_decision: Option<&crate::adaptive_mechanics::AdaptiveMechanicsDecision>) -> (PaperMirrorRecord, Option<PaperTradeRecord>) {
+    fn process(&mut self, event: &MarketEvent, decision: &Signal, cycle_id: &str, strategy_version: &str, adaptive_decision: Option<&crate::adaptive_mechanics::AdaptiveMechanicsDecision>, scanner_decision: Option<&ScannerPokeDecision>) -> (PaperMirrorRecord, Option<PaperTradeRecord>) {
         self.events = self.events.saturating_add(1);
         self.decisions = self.decisions.saturating_add(1);
         match decision.action.as_str() { "buy" => self.buy_signals += 1, "sell" => self.sell_signals += 1, _ => self.wait_signals += 1 }
@@ -1137,6 +1172,10 @@ impl PaperAccount {
                 edge_validity_horizon_windows: value.temporal.edge_validity_horizon_windows,
                 temporal_confidence: value.temporal.temporal_confidence,
             }),
+            decision_authority: if scanner_decision.is_some() { "scanner_adaptive_mechanics".to_owned() } else { "none".to_owned() },
+            scanner_decision_id: scanner_decision.map(|value| value.decision_id.clone()),
+            scanner_decision_event_id: scanner_decision.map(|value| value.source_event_id.clone()),
+            scanner_decision_at_ms: scanner_decision.map(|value| value.decision_at_ms),
             features: decision.features.clone(), attention: Vec::new(),
             attended_features: Vec::new(), decision_vector: decision.decision_vector,
             magnitude: decision.magnitude, angle_radians: decision.angle_radians, spread_bps, execution,
@@ -1264,6 +1303,11 @@ pub struct PaperMirrorRecord {
     #[serde(default)] pub config_fingerprint: String,
     #[serde(default)] pub reject_reason: Option<RejectReason>,
     #[serde(default)] pub adaptive_decision: Option<PokeAdaptiveDecisionSummary>,
+    /// Explicit decision provenance: only a validated Scanner envelope may authorize entries.
+    #[serde(default)] pub decision_authority: String,
+    #[serde(default)] pub scanner_decision_id: Option<String>,
+    #[serde(default)] pub scanner_decision_event_id: Option<String>,
+    #[serde(default)] pub scanner_decision_at_ms: Option<i64>,
     pub bullish_weights: BTreeMap<String, f64>, pub bearish_weights: BTreeMap<String, f64>, pub action: String,
     pub reason: String, pub features: BTreeMap<String, f64>, pub attention: Vec<Vec<f64>>,
     pub attended_features: Vec<f64>, pub decision_vector: [f64; 2], pub magnitude: f64,
@@ -1567,6 +1611,63 @@ impl PaperSession {
     }
 
 
+    /// Build a Scanner instruction only from this exact session's learner output
+    /// for the accepted provider event. The owner and cycle are embedded so a
+    /// global session decision cannot be reused by a card session (or vice versa).
+    pub fn scanner_decision_for_event(
+        &self,
+        owner_uid: &str,
+        event: &MarketEvent,
+        adaptive_override: Option<&crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
+    ) -> Option<ScannerPokeDecision> {
+        if !self.is_active() || owner_uid.trim().is_empty()
+            || event.event_id.trim().is_empty() || event.ts_ms <= 0 {
+            return None;
+        }
+        let cycle_id = self.cycle_id.as_deref()?;
+        let account = self.accounts.get(&format!("{}::{}", event.venue, event.symbol))?;
+        if account.last_adaptive_tick_event_time_ms != Some(event.ts_ms)
+            || account.latest_adaptive_decision_ts_ms != Some(event.ts_ms)
+            || account.latest_adaptive_decision_event_id.as_deref() != Some(event.event_id.as_str()) {
+            return None;
+        }
+        let adaptive_decision = adaptive_override.cloned()
+            .or_else(|| self.adaptive_decision_for_event(event))?;
+        if !adaptive_decision.instrument_id.eq_ignore_ascii_case(&event.symbol)
+            || !adaptive_decision.venue_id.eq_ignore_ascii_case(&event.venue) {
+            return None;
+        }
+        let expires_at_ms = event.ts_ms.saturating_add(120_000);
+        Some(ScannerPokeDecision {
+            decision_id: format!("poke-scanner:{}:{}:{}:{}:{}", cycle_id, event.venue,
+                event.symbol, event.ts_ms, event.event_id),
+            owner_uid: owner_uid.to_owned(), cycle_id: cycle_id.to_owned(),
+            venue_id: event.venue.clone(), instrument_id: event.symbol.clone(),
+            source_event_id: event.event_id.clone(), decision_at_ms: event.ts_ms,
+            expires_at_ms, source: "scanner_adaptive_mechanics".to_owned(), adaptive_decision,
+        })
+    }
+
+    /// Poke's production entry/exit instruction path. An absent, stale, or
+    /// cross-owner/cross-session Scanner decision becomes neutral; account-level
+    /// protective exits still run inside the paper execution engine.
+    pub fn process_event_with_scanner_decision(
+        &mut self,
+        owner_uid: &str,
+        event: &MarketEvent,
+        live_signal: &Signal,
+        strategy_version: &str,
+        scanner_decision: Option<&ScannerPokeDecision>,
+    ) -> Option<(PaperMirrorRecord, Option<PaperTradeRecord>)> {
+        let cycle_id = self.cycle_id.as_deref()?;
+        let accepted = scanner_decision.filter(|value| value.valid_for(owner_uid, cycle_id, event));
+        let adaptive = accepted.map(|value| &value.adaptive_decision);
+        self.process_event_internal(event, live_signal, strategy_version, adaptive, accepted, true)
+    }
+
+    /// Legacy direct injection is test-only. Production handlers must use the
+    /// explicit Scanner decision envelope above.
+    #[cfg(test)]
     pub fn process_event_with_adaptive_decision(
         &mut self,
         event: &MarketEvent,
@@ -1574,7 +1675,7 @@ impl PaperSession {
         strategy_version: &str,
         adaptive_decision: Option<&crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
     ) -> Option<(PaperMirrorRecord, Option<PaperTradeRecord>)> {
-        self.process_event_internal(event, decision, strategy_version, adaptive_decision, true)
+        self.process_event_internal(event, decision, strategy_version, adaptive_decision, None, true)
     }
 
     fn process_event_internal(
@@ -1583,6 +1684,7 @@ impl PaperSession {
         decision: &Signal,
         strategy_version: &str,
         adaptive_decision: Option<&crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
+        scanner_decision: Option<&ScannerPokeDecision>,
         require_poke_decision: bool,
     ) -> Option<(PaperMirrorRecord, Option<PaperTradeRecord>)> {
         if !self.is_active() { return None; }
@@ -1619,7 +1721,7 @@ impl PaperSession {
         } else {
             (decision.clone(), strategy_version.to_owned())
         };
-        Some(account.process(event, &poke_signal, cycle_id, &poke_strategy_version, adaptive_decision))
+        Some(account.process(event, &poke_signal, cycle_id, &poke_strategy_version, exact_adaptive_decision, scanner_decision))
     }
     pub fn snapshot(&self) -> PaperSessionSnapshot {
         let accounts = self.accounts.values().map(|account| {
@@ -2480,6 +2582,97 @@ mod tests {
         assert!(!session.snapshot().live_execution_enabled);
         assert!(trade.is_none());
         assert!(!session.snapshot().accounts[0].has_open_position);
+    }
+
+    #[test]
+    fn scanner_decision_is_bound_to_owner_session_and_exact_provider_event() {
+        let source_event = event(1, Some(99.9), Some(100.1));
+        let envelope = ScannerPokeDecision {
+            decision_id: "poke-scanner:cycle-a:venue-a:BTCUSDT:1:e1".into(),
+            owner_uid: "owner-a".into(), cycle_id: "cycle-a".into(),
+            venue_id: "venue-a".into(), instrument_id: "BTCUSDT".into(),
+            source_event_id: source_event.event_id.clone(), decision_at_ms: source_event.ts_ms,
+            expires_at_ms: source_event.ts_ms + 120_000,
+            source: "scanner_adaptive_mechanics".into(),
+            adaptive_decision: adaptive_decision("BTCUSDT", "venue-a", "buy"),
+        };
+        let mut valid = PaperSession::start("cycle-a".into(), &[config()]).unwrap();
+        for session in [&mut valid] {
+            let account = session.accounts.get_mut("venue-a::BTCUSDT").unwrap();
+            account.last_adaptive_tick_event_time_ms = Some(1);
+            account.latest_adaptive_decision_ts_ms = Some(1);
+            account.latest_adaptive_decision_event_id = Some("e1".into());
+        }
+        let (record, _) = valid.process_event_with_scanner_decision(
+            "owner-a", &source_event, &decision("wait"), "test-v1", Some(&envelope),
+        ).unwrap();
+        assert_eq!(record.action, "buy");
+        assert_eq!(record.decision_authority, "scanner_adaptive_mechanics");
+        assert_eq!(record.scanner_decision_id.as_deref(), Some(envelope.decision_id.as_str()));
+        assert_eq!(record.scanner_decision_event_id.as_deref(), Some("e1"));
+        assert_eq!(record.scanner_decision_at_ms, Some(1));
+
+        let mut wrong_owner = PaperSession::start("cycle-a".into(), &[config()]).unwrap();
+        let account = wrong_owner.accounts.get_mut("venue-a::BTCUSDT").unwrap();
+        account.last_adaptive_tick_event_time_ms = Some(1);
+        account.latest_adaptive_decision_ts_ms = Some(1);
+        account.latest_adaptive_decision_event_id = Some("e1".into());
+        let (record, _) = wrong_owner.process_event_with_scanner_decision(
+            "owner-b", &source_event, &decision("wait"), "test-v1", Some(&envelope),
+        ).unwrap();
+        assert_eq!(record.action, "neutral");
+        assert_eq!(record.decision_authority, "none");
+        assert!(record.scanner_decision_id.is_none());
+
+        let mut wrong_session = PaperSession::start("cycle-b".into(), &[config()]).unwrap();
+        let account = wrong_session.accounts.get_mut("venue-a::BTCUSDT").unwrap();
+        account.last_adaptive_tick_event_time_ms = Some(1);
+        account.latest_adaptive_decision_ts_ms = Some(1);
+        account.latest_adaptive_decision_event_id = Some("e1".into());
+        let (record, _) = wrong_session.process_event_with_scanner_decision(
+            "owner-a", &source_event, &decision("wait"), "test-v1", Some(&envelope),
+        ).unwrap();
+        assert_eq!(record.action, "neutral");
+        assert!(record.scanner_decision_id.is_none());
+
+        let mut wrong_event = PaperSession::start("cycle-a".into(), &[config()]).unwrap();
+        let account = wrong_event.accounts.get_mut("venue-a::BTCUSDT").unwrap();
+        account.last_adaptive_tick_event_time_ms = Some(1);
+        account.latest_adaptive_decision_ts_ms = Some(1);
+        account.latest_adaptive_decision_event_id = Some("e1".into());
+        let later_event = event(2, Some(99.9), Some(100.1));
+        let (record, _) = wrong_event.process_event_with_scanner_decision(
+            "owner-a", &later_event, &decision("wait"), "test-v1", Some(&envelope),
+        ).unwrap();
+        assert_eq!(record.action, "neutral");
+        assert!(record.scanner_decision_id.is_none());
+    }
+
+    #[test]
+    fn scanner_decision_expiry_and_source_are_fail_closed() {
+        let source_event = event(10, Some(99.9), Some(100.1));
+        let adaptive = adaptive_decision("BTCUSDT", "venue-a", "buy");
+        for (source, expires_at_ms) in [("other", 120_010), ("scanner_adaptive_mechanics", 9)] {
+            let envelope = ScannerPokeDecision {
+                decision_id: "invalid-scanner-decision".into(),
+                owner_uid: "owner-a".into(), cycle_id: "cycle-expiry".into(),
+                venue_id: "venue-a".into(), instrument_id: "BTCUSDT".into(),
+                source_event_id: source_event.event_id.clone(), decision_at_ms: source_event.ts_ms,
+                expires_at_ms, source: source.into(), adaptive_decision: adaptive.clone(),
+            };
+            let mut session = PaperSession::start("cycle-expiry".into(), &[config()]).unwrap();
+            let account = session.accounts.get_mut("venue-a::BTCUSDT").unwrap();
+            account.last_adaptive_tick_event_time_ms = Some(10);
+            account.latest_adaptive_decision_ts_ms = Some(10);
+            account.latest_adaptive_decision_event_id = Some("e10".into());
+            let (record, trade) = session.process_event_with_scanner_decision(
+                "owner-a", &source_event, &decision("wait"), "test-v1", Some(&envelope),
+            ).unwrap();
+            assert_eq!(record.action, "neutral");
+            assert!(record.scanner_decision_id.is_none());
+            assert!(trade.is_none());
+            assert_eq!(session.snapshot().accounts[0].entries, 0);
+        }
     }
 
     #[test]

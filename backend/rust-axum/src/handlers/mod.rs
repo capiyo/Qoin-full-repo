@@ -11128,6 +11128,9 @@ pub(crate) async fn ingest(
                 // funded-account Mechanics timing outbox or its learner.
                 let adaptive_decision = poke_adaptive_decisions.get(owner_uid).cloned()
                     .or_else(|| paper.adaptive_decision_for_event(&event));
+                let scanner_decision = paper.scanner_decision_for_event(
+                    owner_uid, &event, adaptive_decision.as_ref(),
+                );
                 let poke_timing_draft = adaptive_decision.as_ref()
                     .and_then(|adaptive| worker_keys.into_iter().find_map(|worker_key| {
                         let completed_bar = completed_worker_keys.iter()
@@ -11139,11 +11142,8 @@ pub(crate) async fn ingest(
                         ).map(|draft| (worker_key, draft))
                     }));
 
-                paper.process_event_with_adaptive_decision(
-                    &event,
-                    signal,
-                    &s.signal_strategy_version,
-                    adaptive_decision.as_ref(),
+                paper.process_event_with_scanner_decision(
+                    owner_uid, &event, signal, &s.signal_strategy_version, scanner_decision.as_ref(),
                 ).map(|(decision, trade)| (
                     owner_uid.clone(), paper, decision, trade, poke_timing_draft,
                 ))
@@ -16167,6 +16167,9 @@ async fn process_card_poke_market_event(
         let worker_keys = paper.instrument_worker_keys(&owner);
         let adaptive_decision = adaptive_decisions.get(&key).cloned()
             .or_else(|| paper.adaptive_decision_for_event(event));
+        let scanner_decision = paper.scanner_decision_for_event(
+            &owner, event, adaptive_decision.as_ref(),
+        );
         let timing_draft = adaptive_decision.as_ref().and_then(|adaptive| {
             worker_keys.iter().find_map(|worker_key| {
                 let completed = completed_worker_keys.iter().find(|(completed_key, result)|
@@ -16176,8 +16179,8 @@ async fn process_card_poke_market_event(
                     .map(|draft| ((*worker_key).clone(), draft))
             })
         });
-        let Some((decision, trade)) = paper.process_event_with_adaptive_decision(
-            event, signal, &s.signal_strategy_version, adaptive_decision.as_ref(),
+        let Some((decision, trade)) = paper.process_event_with_scanner_decision(
+            &owner, event, signal, &s.signal_strategy_version, scanner_decision.as_ref(),
         ) else { continue; };
         persist_poke_decision_once(s, &owner, &decision).await?;
         if let Some(trade) = trade.as_ref() {

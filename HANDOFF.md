@@ -2290,3 +2290,12 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 - Added card-session event-path checks for accepted events, duplicate delivery, stale/out-of-order delivery and concurrent duplicate delivery. The test asserts only one concurrent event is accepted and the Poke ledger advances once.
 - Added a Rust regression test that an Adaptive Mechanics decision with stale provider evidence cannot authorize a Poke entry.
 - These are source/test additions only. The exact current master workflows are still queued; no test pass, Android build or production deployment is claimed.
+
+
+## Scanner-to-Poke causal decision boundary — implementation committed, verification pending
+
+- Added a typed `ScannerPokeDecision` envelope bound to the authenticated owner, exact global/card cycle, provider venue/instrument, source event ID/time, expiry and Adaptive Mechanics result.
+- Global and card Poke production paths now materialize and consume that envelope instead of passing a bare Adaptive Mechanics decision directly into paper execution. Direct adaptive-decision injection is restricted to unit tests.
+- Invalid, absent, cross-owner, cross-session, wrong-instrument, wrong-event, expired or wrong-source decisions are neutralized before paper entry. Protective exits remain active because the paper account still processes the event with a neutral directional instruction.
+- Paper decision history persists Scanner authority and the exact Scanner decision/event identifiers and timestamp.
+- Added unit tests for the accepted path and owner/session/event/source/expiry rejection. Rust formatting, compilation, unit tests, MongoDB integration, frontend builds and exact-HEAD CI are pending; do not mark this work verified until they pass.

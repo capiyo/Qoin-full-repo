@@ -276,3 +276,12 @@ passing**; exact-HEAD Rust and MongoDB CI verification remains pending.
 - Drogon proxies this endpoint to the Axum owner-authenticated `/internal/poke/instruments` handler. The handler reads MongoDB's authoritative `paper_sessions` records; it does not trust a process-local cache as the source of truth.
 - React Native refreshes this list periodically so card status is restored after navigation, app restart or backend recovery. Individual card mutations are followed by a fresh owner-scoped card snapshot before success is displayed.
 - AppHeader/global Poke and card Poke retain separate cycle IDs, session keys, worker leases and lifecycle controls. Stopping a card leaves the global session active.
+
+
+## Scanner-owned Poke decision contract
+
+- The accepted provider-event path now materializes an explicit `ScannerPokeDecision` from the exact owner/session Adaptive Mechanics result. The envelope carries a deterministic decision ID, authenticated owner, Poke cycle ID, venue, instrument, source event ID/time, bounded expiry, source label and the complete causal Adaptive Mechanics decision.
+- Both AppHeader/global Poke and instrument-card Poke pass this envelope to the paper execution boundary. Production Poke entry/exit processing no longer accepts a bare Adaptive Mechanics decision; the former direct-injection entrypoint is test-only.
+- Poke validates owner, cycle, venue, instrument, exact provider event ID/time, source and expiry before accepting the directional instruction. Missing or mismatched instructions become neutral and cannot open exposure. Existing account protective exits continue to run through the paper execution engine.
+- The durable paper decision record now includes decision authority, Scanner decision ID, source event ID and decision timestamp so the entry/exit instruction can be traced to its causal Scanner output.
+- Added Rust regression coverage for valid decision provenance, cross-owner and cross-session rejection, event mismatch, expiry and invalid source. These changes are committed for CI verification; no test pass is claimed until exact-HEAD workflows complete.
