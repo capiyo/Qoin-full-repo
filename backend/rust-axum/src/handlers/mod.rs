@@ -1224,20 +1224,24 @@ pub(crate) async fn persist_paper_account_checkpoint(
     // overwrite a newer ledger after it has lost a race to another replica.
     let account_path = format!("accounts.{account_key}");
     let timestamp_path = format!("{account_path}.last_event_ts_ms");
-    let event_id_path = format!("{account_path}.last_event_id");
+    let processed_ids_path = format!("{account_path}.processed_event_ids");
+    let session_paused = session.is_paused();
     let mut missing_watermark = Document::new();
     missing_watermark.insert(timestamp_path.clone(), doc! {"$exists": false});
     let mut older_watermark = Document::new();
     older_watermark.insert(timestamp_path.clone(), doc! {"$lt": event.ts_ms});
-    let mut same_time_older_id = Document::new();
-    same_time_older_id.insert(timestamp_path, event.ts_ms);
-    same_time_older_id.insert(event_id_path, doc! {"$lt": &event.event_id});
+    let mut same_timestamp_sibling = Document::new();
+    same_timestamp_sibling.insert(timestamp_path, event.ts_ms);
     let mut filter = doc! {"owner_uid": owner_uid, "session_key": "active",
-        "cycle_id": &cycle_id, "active": true, "paused": {"$ne": true}};
+        "cycle_id": &cycle_id, "active": true, "paused": session_paused};
+    // Event IDs, not lexical ordering, define idempotency. Distinct provider
+    // events at one timestamp must both persist, while any redelivery remains
+    // blocked even when later same-time siblings have already advanced the row.
+    filter.insert(processed_ids_path, doc! {"$ne": &event.event_id});
     filter.insert("$or", mongodb::bson::Bson::Array(vec![
         mongodb::bson::Bson::Document(missing_watermark),
         mongodb::bson::Bson::Document(older_watermark),
-        mongodb::bson::Bson::Document(same_time_older_id),
+        mongodb::bson::Bson::Document(same_timestamp_sibling),
     ]));
     let result = s.paper_sessions.update_one(
         filter,
@@ -1259,8 +1263,10 @@ pub(crate) async fn persist_paper_account_checkpoint(
         .and_then(|document| document.get_document("accounts").ok())
         .and_then(|accounts| accounts.get_document(&account_key).ok())
         .is_some_and(|account| {
-            account.get_i64("last_event_ts_ms").ok() == Some(event.ts_ms)
-                && account.get_str("last_event_id").ok() == Some(event.event_id.as_str())
+            account.get_array("processed_event_ids").ok().is_some_and(|ids|
+                ids.iter().any(|value| value.as_str() == Some(event.event_id.as_str())))
+                || (account.get_i64("last_event_ts_ms").ok() == Some(event.ts_ms)
+                    && account.get_str("last_event_id").ok() == Some(event.event_id.as_str()))
         });
     if already_applied { return Ok(()); }
     match result {
@@ -16350,11 +16356,12 @@ async fn persist_card_poke_event_session(
     document.insert("owner_uid", owner_uid);
     document.insert("session_key", session_key);
     let cycle_id = document.get("cycle_id").cloned().unwrap_or(mongodb::bson::Bson::Null);
+    let paused = session.is_paused();
     let result = s.paper_sessions.replace_one(
-        doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id,"active":true,"paused":false},
+        doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id,"active":true,"paused":paused},
         document, None,
     ).await.map_err(|e| format!("instrument Poke event checkpoint failed: {e}"))?;
-    if result.matched_count != 1 { return Err("instrument Poke event was fenced by pause, stop, or generation change".to_owned()); }
+    if result.matched_count != 1 { return Err("instrument Poke event was fenced by stop or generation change".to_owned()); }
     Ok(())
 }
 
