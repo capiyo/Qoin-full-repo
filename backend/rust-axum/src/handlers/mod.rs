@@ -16265,6 +16265,9 @@ async fn process_card_poke_market_event(
     completed_worker_keys: &[(crate::instrument_workers::InstrumentWorkerKey, crate::instrument_workers::ProviderActivityResult)],
     adaptive_decisions: &BTreeMap<String, crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
 ) -> Result<(), String> {
+    // Capture identities only. The per-event session snapshot is taken while
+    // holding the cache lock below, so concurrent provider callbacks cannot
+    // clone the same prior ledger and overwrite one another's sibling events.
     let matching = {
         let sessions = s.card_poke_sessions.lock().await;
         sessions.iter().filter_map(|(key, paper)| {
@@ -16274,10 +16277,16 @@ async fn process_card_poke_market_event(
             workers.iter().any(|worker| worker.broker.eq_ignore_ascii_case(&event.venue)
                 && worker.instrument.eq_ignore_ascii_case(&event.symbol)
                 && owned_worker_keys.contains(worker))
-                .then(|| (key.clone(), owner, paper.clone()))
+                .then(|| (key.clone(), owner))
         }).collect::<Vec<_>>()
     };
-    for (key, owner, mut paper) in matching {
+    for (key, owner) in matching {
+        // Serialize card-session mutation, decision persistence and account
+        // checkpointing. This is intentionally owner/card scoped at the cache
+        // boundary; no second callback can process from the same old snapshot.
+        let mut sessions = s.card_poke_sessions.lock().await;
+        let Some(mut paper) = sessions.get(&key).cloned() else { continue; };
+        if !paper.is_running() { continue; }
         let worker_keys = paper.instrument_worker_keys(&owner);
         let adaptive_decision = adaptive_decisions.get(&key).cloned()
             .or_else(|| paper.adaptive_decision_for_event(event));
@@ -16305,9 +16314,11 @@ async fn process_card_poke_market_event(
         let venue = parts.next().unwrap_or_default();
         let symbol = parts.next().unwrap_or_default();
         let session_key = format!("card:{venue}:{symbol}");
-        // Persist the owning card ledger before attaching its prediction to the
-        // exact virtual worker. The draft is never routed through Live timing.
+        // Persist the owning card ledger before publishing the new cache state
+        // or attaching its prediction to the exact virtual worker.
         persist_card_poke_event_session(s, &owner, &session_key, &paper).await?;
+        sessions.insert(key.clone(), paper);
+        drop(sessions);
         if let Some((worker_key, draft)) = timing_draft {
             match s.instrument_workers.record_mechanics_timing_draft(&worker_key, draft).await {
                 Ok(true) => {}
@@ -16323,17 +16334,9 @@ async fn process_card_poke_market_event(
                 ),
             }
         }
-        let mut sessions = s.card_poke_sessions.lock().await;
-        if let Some(current) = sessions.get(&key) {
-            if current.cycle_id_owned() != paper.cycle_id_owned()
-                || current.is_paused() || !current.is_active()
-                || current.persisted_state_is_newer_than(&paper) { continue; }
-        }
-        sessions.insert(key, paper);
     }
     Ok(())
 }
-
 async fn persist_card_poke_session(
     s: &AppState, owner_uid: &str, session_key: &str, session: &PaperSession, expected_paused: bool,
 ) -> Result<(), String> {
