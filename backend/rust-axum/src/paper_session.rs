@@ -403,6 +403,12 @@ struct PaperAccount {
     // events with the same millisecond timestamp. Keep the exact source ID
     // beside the compact replay so retries cannot borrow a sibling decision.
     #[serde(default)] latest_adaptive_decision_event_id: Option<String>,
+    #[serde(default)] latest_decision_authority: Option<String>,
+    #[serde(default)] latest_scanner_decision_id: Option<String>,
+    #[serde(default)] latest_scanner_decision_event_id: Option<String>,
+    #[serde(default)] latest_scanner_decision_at_ms: Option<i64>,
+    #[serde(default)] latest_decision_action: Option<String>,
+    #[serde(default)] latest_decision_reason: Option<String>,
     #[serde(default)] last_adaptive_checkpoint_ts_ms: Option<i64>,
     #[serde(default)]
     last_adaptive_tick_event_time_ms: Option<i64>,
@@ -426,6 +432,9 @@ impl PaperAccount {
             adaptive_edge_history: Vec::new(), latest_adaptive_summary: None,
             latest_adaptive_decision: None, latest_adaptive_decision_ts_ms: None,
             latest_adaptive_decision_event_id: None,
+            latest_decision_authority: None, latest_scanner_decision_id: None,
+            latest_scanner_decision_event_id: None, latest_scanner_decision_at_ms: None,
+            latest_decision_action: None, latest_decision_reason: None,
             last_adaptive_checkpoint_ts_ms: None, last_adaptive_tick_event_time_ms: None,
             last_adaptive_price: None,
         }
@@ -818,6 +827,15 @@ impl PaperAccount {
     fn process(&mut self, event: &MarketEvent, decision: &Signal, cycle_id: &str, strategy_version: &str, adaptive_decision: Option<&crate::adaptive_mechanics::AdaptiveMechanicsDecision>, scanner_decision: Option<&ScannerPokeDecision>) -> (PaperMirrorRecord, Option<PaperTradeRecord>) {
         self.events = self.events.saturating_add(1);
         self.decisions = self.decisions.saturating_add(1);
+        self.latest_decision_authority = Some(if scanner_decision.is_some() {
+            "scanner_adaptive_mechanics".to_owned()
+        } else { "none".to_owned() });
+        self.latest_scanner_decision_id = scanner_decision.map(|value| value.decision_id.clone());
+        self.latest_scanner_decision_event_id = scanner_decision.map(|value| value.source_event_id.clone());
+        self.latest_scanner_decision_at_ms = scanner_decision.map(|value| value.decision_at_ms);
+        self.latest_decision_action = Some(decision.action.clone());
+        self.latest_decision_reason = Some(adaptive_decision.map(|value| value.reason.clone())
+            .unwrap_or_else(|| decision.rationale.clone()));
         match decision.action.as_str() { "buy" => self.buy_signals += 1, "sell" => self.sell_signals += 1, _ => self.wait_signals += 1 }
         let quote = match (event.bid, event.ask) {
             (Some(bid), Some(ask)) if bid.is_finite() && ask.is_finite() && bid > 0.0 && ask >= bid => {
@@ -1145,6 +1163,10 @@ impl PaperAccount {
             (Some(bid), Some(ask)) if bid + ask > 0.0 => Some((ask - bid) / ((ask + bid) / 2.0) * 10_000.0),
             _ => None,
         };
+        let decision_reason = exit_reason.map(str::to_owned)
+            .unwrap_or_else(|| adaptive_decision.map(|value| value.reason.clone())
+                .unwrap_or_else(|| decision.rationale.clone()));
+        self.latest_decision_reason = Some(decision_reason.clone());
         let record = PaperMirrorRecord {
             cycle_id: cycle_id.to_owned(), event_id: event.event_id.clone(), venue: event.venue.clone(),
             symbol: event.symbol.clone(), quote_currency: self.config.quote_currency.to_uppercase(),
@@ -1154,7 +1176,7 @@ impl PaperAccount {
             ts_ms: event.ts_ms, strategy_version: strategy_version.to_owned(),
             config_fingerprint: decision.config_fingerprint.clone(), reject_reason: decision.reject_reason,
             bullish_weights: BTreeMap::new(), bearish_weights: BTreeMap::new(), action: decision.action.clone(),
-            reason: adaptive_decision.map(|value| value.reason.clone()).unwrap_or_else(|| decision.rationale.clone()),
+            reason: decision_reason,
             adaptive_decision: adaptive_decision.map(|value| PokeAdaptiveDecisionSummary {
                 instrument_id: value.instrument_id.clone(),
                 venue_id: value.venue_id.clone(),
@@ -1353,6 +1375,14 @@ pub struct PaperAccountSnapshot {
     pub has_open_position: bool, pub open_position: Option<PaperOpenPositionSnapshot>, pub pending_action: Option<String>,
     pub adaptive_edge_status: Option<String>,
     pub latest_adaptive_decision: Option<PokeAdaptiveDecisionSummary>,
+    #[serde(default)] pub latest_decision_authority: Option<String>,
+    #[serde(default)] pub latest_scanner_decision_id: Option<String>,
+    #[serde(default)] pub latest_scanner_decision_event_id: Option<String>,
+    #[serde(default)] pub latest_scanner_decision_at_ms: Option<i64>,
+    #[serde(default)] pub latest_decision_action: Option<String>,
+    #[serde(default)] pub latest_decision_reason: Option<String>,
+    #[serde(default)] pub last_event_ts_ms: Option<i64>,
+    #[serde(default)] pub last_event_id: Option<String>,
     pub latest_order: Option<PaperOrderLifecycle>,
     pub order_history: Vec<PaperOrderLifecycle>,
 }
@@ -1745,6 +1775,14 @@ impl PaperSession {
                 pending_action: account.pending.as_ref().map(|pending| pending.action.clone()),
                 adaptive_edge_status: account.adaptive_edge.as_ref().map(|edge| edge.lifecycle_status.clone()),
                 latest_adaptive_decision: account.latest_adaptive_summary.clone(),
+                latest_decision_authority: account.latest_decision_authority.clone(),
+                latest_scanner_decision_id: account.latest_scanner_decision_id.clone(),
+                latest_scanner_decision_event_id: account.latest_scanner_decision_event_id.clone(),
+                latest_scanner_decision_at_ms: account.latest_scanner_decision_at_ms,
+                latest_decision_action: account.latest_decision_action.clone(),
+                latest_decision_reason: account.latest_decision_reason.clone(),
+                last_event_ts_ms: account.last_event_ts_ms,
+                last_event_id: account.last_event_id.clone(),
                 latest_order: account.latest_order.clone(),
                 order_history: account.order_history.clone(),
             }

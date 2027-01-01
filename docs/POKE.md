@@ -303,3 +303,9 @@ passing**; exact-HEAD Rust and MongoDB CI verification remains pending.
 
 - The global and card Poke event handlers now run for accepted provider events regardless of whether the separate Live decision path produced a signal, closed a position, or held Live at WAIT. Operating-cycle observations remain gated by Live signals; Poke is not.
 - The production paper-session API no longer accepts a Live signal or Live strategy version. Poke builds its own neutral/directional execution signal solely from the provider quote and the validated owner/session/event-bound Scanner decision. A missing decision remains neutral while existing protective paper exits continue to process.
+
+
+### Scanner decision and execution provenance in account snapshots
+
+- Owner-scoped paper account snapshots now expose the latest decision authority, Scanner decision ID/source event/time, directional action, decision or protective-exit reason, and last provider event ID/time. Older stored accounts deserialize with these fields absent.
+- React web/Tauri and React Native Poke surfaces render the decision source, reason and event freshness alongside the account, order and cost ledgers. Persisted decision history also displays the causal reason and authority.

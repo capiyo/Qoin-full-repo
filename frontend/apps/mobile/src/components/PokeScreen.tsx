@@ -496,10 +496,16 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
               <Metric label="Wins / losses" value={`${selectedAccount.wins} / ${selectedAccount.losses}`} />
               <Metric label="Win rate" value={`${selectedAccount.win_rate_pct.toFixed(1)}%`} />
               <Metric label="Adaptive edge" value={selectedAccount.adaptive_edge_status ?? "warming up"} />
-              <Metric label="Poke action" value={recordValue(selectedAccount.latest_adaptive_decision ?? {}, "action").toUpperCase()} />
+              <Metric label="Poke action" value={(selectedAccount.latest_decision_action ?? recordValue(selectedAccount.latest_adaptive_decision ?? {}, "action")).toUpperCase()} />
+              <Metric label="Decision authority" value={selectedAccount.latest_decision_authority ?? "none"} />
+              <Metric label="Scanner decision" value={selectedAccount.latest_scanner_decision_id?.slice(0, 16) ?? "—"} />
+              <Metric label="Scanner decision time" value={selectedAccount.latest_scanner_decision_at_ms ? new Date(selectedAccount.latest_scanner_decision_at_ms).toLocaleTimeString() : "—"} />
+              <Metric label="Last provider event" value={selectedAccount.last_event_ts_ms ? new Date(selectedAccount.last_event_ts_ms).toLocaleString() : "—"} />
               <Metric label="Matured outcomes" value={recordValue(selectedAccount.latest_adaptive_decision ?? {}, "directional_outcomes_matured") === "—" ? "0" : recordValue(selectedAccount.latest_adaptive_decision ?? {}, "directional_outcomes_matured")} />
             </View>
             <Text style={styles.accountIdentity}>{selectedAccount.venue} · {selectedAccount.symbol} · {selectedAccount.quote_currency}</Text>
+            {selectedAccount.latest_decision_reason ? <Text style={styles.rowSub}>Latest decision: {selectedAccount.latest_decision_reason}</Text> : null}
+            {selectedAccount.latest_scanner_decision_event_id ? <Text style={styles.rowSub}>Scanner source event: {selectedAccount.latest_scanner_decision_event_id}</Text> : null}
             <View style={styles.rowCard}>
               <Text style={styles.rowTitle}>Transaction-cost provenance</Text>
               {selectedAccount.cost_schedule ? getQoinCostScheduleRows(selectedAccount.cost_schedule).map(row => (
@@ -574,6 +580,8 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
             <View style={styles.rowCopy}>
               <Text style={styles.rowTitle}>{recordValue(decision, "symbol", "instrument_id")} · {recordValue(decision, "action", "decision", "direction")}</Text>
               <Text style={styles.rowSub}>Score {recordValue(decision, "score", "directional_score")} · {recordValue(decision, "created_at_ms", "timestamp_ms")}</Text>
+              {recordValue(decision, "reason", "rationale") !== "—" ? <Text style={styles.rowSub}>{recordValue(decision, "reason", "rationale")}</Text> : null}
+              {recordValue(decision, "decision_authority") !== "—" ? <Text style={styles.rowSub}>Source: {recordValue(decision, "decision_authority")}</Text> : null}
             </View>
             <Text style={styles.orderStatus}>{recordValue(decision, "edge_status", "adaptive_edge_status")}</Text>
           </View>

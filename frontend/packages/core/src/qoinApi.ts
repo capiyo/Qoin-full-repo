@@ -2027,6 +2027,14 @@ export type QoinPaperAccountSnapshot = {
   open_position: Record<string, unknown> | null; pending_action: string | null;
   adaptive_edge_status?: string | null;
   latest_adaptive_decision?: Record<string, unknown> | null;
+  latest_decision_authority?: string | null;
+  latest_scanner_decision_id?: string | null;
+  latest_scanner_decision_event_id?: string | null;
+  latest_scanner_decision_at_ms?: number | null;
+  latest_decision_action?: string | null;
+  latest_decision_reason?: string | null;
+  last_event_ts_ms?: number | null;
+  last_event_id?: string | null;
   latest_order?: QoinPaperOrderLifecycle | null;
   order_history?: QoinPaperOrderLifecycle[];
 };

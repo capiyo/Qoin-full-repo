@@ -2319,3 +2319,9 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 - Decoupled global and instrument-card Poke processing from `actual_signal` and the Live risk path. Accepted provider events now reach configured Poke workers even when Live emits no signal, holds WAIT, or closes a Live position.
 - Removed Live signal and Live strategy-version inputs from the production paper-session decision API. Poke builds its own execution signal from the provider quote and exact Scanner envelope; no Scanner envelope means neutral entry direction while paper protective exits remain active.
 - Operating-cycle signal observations remain Live-owned and continue to run only when a Live signal exists. Exact-HEAD Rust and integration verification remains pending.
+
+
+## Poke decision observability — implementation committed, verification pending
+
+- Added backward-compatible owner/account snapshot fields for latest Scanner authority, decision ID, source event and timestamp, action, reason (including protective-exit reasons), and last provider event identity/time.
+- Connected the shared Poke API type and both React web/Tauri and React Native Poke surfaces to display those fields and decision-history provenance. Frontend typecheck/build remains pending on exact HEAD.
