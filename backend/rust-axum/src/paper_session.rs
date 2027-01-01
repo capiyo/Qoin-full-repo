@@ -2578,6 +2578,19 @@ mod tests {
     #[test]
     fn scanner_decision_is_bound_to_owner_session_and_exact_provider_event() {
         let source_event = event(1, Some(99.9), Some(100.1));
+        let mut materialized = PaperSession::start("cycle-materialized".into(), &[config()]).unwrap();
+        let adaptive = adaptive_decision("BTCUSDT", "venue-a", "buy");
+        let account = materialized.accounts.get_mut("venue-a::BTCUSDT").unwrap();
+        account.last_adaptive_tick_event_time_ms = Some(source_event.ts_ms);
+        account.latest_adaptive_decision_ts_ms = Some(source_event.ts_ms);
+        account.latest_adaptive_decision_event_id = Some(source_event.event_id.clone());
+        account.latest_adaptive_decision = Some(PokeAdaptiveDecisionReplay::from(&adaptive));
+        let emitted = materialized.scanner_decision_for_event("owner-a", &source_event, None).unwrap();
+        assert_eq!(emitted.owner_uid, "owner-a");
+        assert_eq!(emitted.cycle_id, "cycle-materialized");
+        assert_eq!(emitted.source_event_id, source_event.event_id);
+        assert_eq!(emitted.source, "scanner_adaptive_mechanics");
+        assert!(materialized.scanner_decision_for_event("", &source_event, None).is_none());
         let envelope = ScannerPokeDecision {
             decision_id: "poke-scanner:cycle-a:venue-a:BTCUSDT:1:e1".into(),
             owner_uid: "owner-a".into(), cycle_id: "cycle-a".into(),
@@ -2707,7 +2720,11 @@ mod tests {
     fn scanner_decision_expiry_and_source_are_fail_closed() {
         let source_event = event(10, Some(99.9), Some(100.1));
         let adaptive = adaptive_decision("BTCUSDT", "venue-a", "buy");
-        for (source, expires_at_ms) in [("other", 120_010), ("scanner_adaptive_mechanics", 9)] {
+        for (source, expires_at_ms) in [
+            ("other", 120_010),
+            ("scanner_adaptive_mechanics", 120_011),
+            ("scanner_adaptive_mechanics", 9),
+        ] {
             let envelope = ScannerPokeDecision {
                 decision_id: "invalid-scanner-decision".into(),
                 owner_uid: "owner-a".into(), cycle_id: "cycle-expiry".into(),
