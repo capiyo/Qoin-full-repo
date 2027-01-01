@@ -1467,6 +1467,10 @@ async fn acquire_cpu(cpu: Arc<Semaphore>) -> Option<OwnedSemaphorePermit> {
     cpu.acquire_owned().await.ok()
 }
 
+fn poke_session_key_is_authorized(session_key: &str) -> bool {
+    session_key == "active" || session_key.starts_with("card:")
+}
+
 async fn poke_session_authority_is_active(
     database: &Database,
     key: &InstrumentWorkerKey,
@@ -1487,7 +1491,7 @@ async fn poke_session_authority_is_active(
     // authority. Instrument-card sessions have their own paper_sessions
     // lifecycle. Legacy scanner-born sessions are retired and never authorize workers.
     if session_key != "active" {
-        return Ok(session_key.starts_with("card:"));
+        return Ok(poke_session_key_is_authorized(session_key));
     }
     // Check the independently persisted operating cycle at the actor boundary,
     // not only at the HTTP/provider-event boundary. This closes the pause race
@@ -2106,6 +2110,14 @@ async fn run_worker(
 #[cfg(test)]
 mod poke_worker_lease_tests {
     use super::{ActivityUnit, InstrumentWorkerKey, InstrumentWorkerSupervisor};
+
+    #[test]
+    fn only_owner_global_and_card_poke_sessions_authorize_workers() {
+        assert!(super::poke_session_key_is_authorized("active"));
+        assert!(super::poke_session_key_is_authorized("card:binance_spot:BTCUSDT"));
+        assert!(!super::poke_session_key_is_authorized("scanner:binance_spot:BTCUSDT"));
+        assert!(!super::poke_session_key_is_authorized("qoin-scanner-synthetic-owner"));
+    }
 
     #[tokio::test]
     async fn poke_worker_start_is_idempotent_and_stop_releases_the_actor() {
