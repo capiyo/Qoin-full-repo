@@ -436,7 +436,18 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
         : action === "pause" ? await pauseQoinInstrumentPoke(pokeSymbol, pokeVenue)
         : action === "resume" ? await resumeQoinInstrumentPoke(pokeSymbol, pokeVenue)
         : await stopQoinInstrumentPoke(pokeSymbol, pokeVenue);
-      setInstrumentPoke(snapshot);
+      // Confirm the lifecycle from a fresh owner-scoped GET after the action
+      // endpoint returns; an accepted POST is not itself a running-state proof.
+      const confirmed = await getQoinInstrumentPoke(pokeSymbol, pokeVenue);
+      const lifecycleConfirmed = action === "start" || action === "resume"
+        ? confirmed.active && !confirmed.paused
+        : action === "pause" ? confirmed.paused
+        : !confirmed.active && !confirmed.paused;
+      if (!lifecycleConfirmed) {
+        throw new Error("Instrument Poke request was accepted, but the authoritative backend snapshot does not confirm the requested state.");
+      }
+      setInstrumentPoke(confirmed ?? snapshot);
+      setInstrumentPokeError("");
     } catch (error) {
       setInstrumentPokeError(error instanceof Error ? error.message : "Instrument Poke action failed.");
       void getQoinInstrumentPoke(pokeSymbol, pokeVenue).then(setInstrumentPoke).catch(() => undefined);
@@ -1854,7 +1865,7 @@ export default function App() {
             <button type="button" className="header-quick-action" onClick={() => openAccountPage("scanner")}>scanner</button>
           </nav>
           {qoinUser ? <section className="qoin-poke-status" aria-live="polite" style={{position:"absolute",zIndex:1300,top:"calc(100% + 8px)",right:12,width:"min(340px,94vw)",padding:14,background:"#181A20",border:"1px solid #2B3139",borderRadius:12,boxShadow:"0 12px 36px rgba(0,0,0,.45)"}}>
-            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}><strong>Poke</strong><span>{pokeSession?.active?"active":"inactive"}</span></div>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}><strong>Poke</strong><span>{pokeSession?.active?(pokeSession.paused?"paused":"running"):"stopped"}</span></div>
             <p style={{fontSize:12,opacity:.75,margin:"8px 0"}}>{pokeSession?.accounts?.length ?? 0} configured simulated instrument accounts · live execution disabled</p><p style={{fontSize:12,opacity:.75,margin:"0 0 8px"}}>Scanner {scannerSnapshot?.status?.replaceAll("_"," ") || "status unavailable"} · {scannerSnapshot?.instruments_observed ?? 0} instruments observed · {scannerSnapshot?.active_opportunities ?? 0} active opportunities{scannerSnapshot?.lease_expired ? " · worker lease expired" : ""}</p>
             {pokeError?<p role="alert" style={{fontSize:12}}>{pokeError}</p>:null}
             {pokeSession?.paused ? <><button type="button" className="broker-select" onClick={()=>void resumePokeFromHeader()} disabled={pokeBusy}>resume Poke</button><button type="button" className="broker-select" onClick={()=>void stopPokeFromHeader()} disabled={pokeBusy}>stop Poke</button></> : pokeSession?.active ? <><button type="button" className="broker-select" onClick={()=>void pausePokeFromHeader()} disabled={pokeBusy}>pause Poke</button><button type="button" className="broker-select" onClick={()=>void stopPokeFromHeader()} disabled={pokeBusy}>stop Poke</button></> : <button type="button" className="broker-select" onClick={()=>void startPokeFromHeader()} disabled={pokeBusy}>start Poke</button>}
