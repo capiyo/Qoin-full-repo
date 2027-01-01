@@ -9165,6 +9165,38 @@ pub(crate) async fn ingest(
                                 ),
                             }
                         }
+                        for (session_key, owner_uid, checkpoint) in card_poke_adaptive_checkpoints.drain(..) {
+                            let suffix = session_key.splitn(2, '|').nth(1).unwrap_or_default();
+                            let mut parts = suffix.splitn(2, '|');
+                            let venue = parts.next().unwrap_or_default();
+                            let symbol = parts.next().unwrap_or_default();
+                            if venue.is_empty() || symbol.is_empty() {
+                                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                    "error":"instrument-card Poke checkpoint identity is invalid",
+                                    "event_persisted":false
+                                })));
+                            }
+                            let persisted_key = format!("card:{venue}:{symbol}");
+                            if let Err(error) = persist_card_poke_adaptive_checkpoint(
+                                &s, &owner_uid, &persisted_key, &checkpoint, &event,
+                            ).await {
+                                tracing::error!(error=%error, owner_uid=%owner_uid, session_key=%session_key,
+                                    "instrument-card Poke adaptive checkpoint persistence failed");
+                                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                    "error":"instrument-card Poke adaptive checkpoint persistence failed",
+                                    "retryable":true
+                                })));
+                            }
+                            sessions.insert(session_key.clone(), checkpoint.clone());
+                            card_poke_staged_sessions.insert(session_key, checkpoint);
+                        }
+                        for (session_key, staged) in &card_poke_staged_sessions {
+                            if let Some(current) = sessions.get(session_key) {
+                                if current.cycle_id_owned() != staged.cycle_id_owned()
+                                    || current.persisted_state_is_newer_than(staged) { continue; }
+                            }
+                            sessions.insert(session_key.clone(), staged.clone());
+                        }
                     }
                     if let Ok(decision) = crate::adaptive_mechanics::evaluate_adaptive_tick_snapshot(
                         &entry.schema, &entry.learner, &tick,
