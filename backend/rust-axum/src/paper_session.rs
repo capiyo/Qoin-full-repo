@@ -2975,6 +2975,22 @@ mod tests {
     }
 
     #[test]
+    fn optional_max_drawdown_limit_rejects_invalid_percentages_without_assuming_a_default() {
+        let mut account_config = config();
+        assert!(account_config.validate().is_ok());
+
+        account_config.max_drawdown_pct_limit = Some(0.0);
+        assert!(account_config.validate().is_err());
+        account_config.max_drawdown_pct_limit = Some(100.01);
+        assert!(account_config.validate().is_err());
+        account_config.max_drawdown_pct_limit = Some(f64::NAN);
+        assert!(account_config.validate().is_err());
+
+        account_config.max_drawdown_pct_limit = None;
+        assert!(account_config.validate().is_ok());
+    }
+
+    #[test]
     fn configured_max_drawdown_limit_blocks_new_entries_after_position_closes() {
         let mut account_config = config();
         account_config.max_drawdown_pct_limit = Some(5.0);
