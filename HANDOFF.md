@@ -2332,3 +2332,11 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 - Code commit: `c9cb1974ed61ef5e301176a31a41d041017d3bbb`. Paper positions now retain their entry edge ID. A superseded, non-VALIDATED or no-longer-eligible edge records a durable `adaptive_edge_invalidated` exit intent. The paper account converts that intent into an exit-only SELL instruction, preserves it through missing quotes/insufficient liquidity and clears it only after full simulated closure.
 - Snapshot/UI commit: `80cff1b2ca51483c935a13ba034e96eace0cf113` exposes pending exit reason and entry edge identity; React web/Tauri and React Native render them.
 - Regression source covers edge identity/status/eligibility, insufficient depth and later fill. Tests and frontend builds have not yet been observed passing. Current implementation snapshot before this handoff update: `17fc85a9acf14794f44cb7d979519c5ca9140d39`.
+
+
+## Configured Poke account drawdown limit — implementation committed, verification pending
+
+- Code commits: `65c0be343732eb8ca468a6f771f06e0c2e8d9265` adds optional `max_drawdown_pct_limit` validation and durable exit intent; `6d96492c4aa6843b85d9081987caca64a5bb7d61` adds entry blocking after the limit is breached; `04764bc9c23c00ab27bfb7daea1c16f7deaed45c` adds invalid-percentage tests; `50bb8624ecbcd140a183f2ac61b4e1d6ea49b3c0` verifies snapshot exposure.
+- UI/type commit: `786e65d06740defdda887aa714f5c118c67b950f` adds an explicit optional drawdown limit field to React web and React Native, with no default assumption.
+- The exit intent is preserved until the next executable provider quote, including when liquidity is insufficient. It does not synthesize a price or fill.
+- Exact-HEAD CI/build results remain pending. Latest source snapshot before this handoff update: `50bb8624ecbcd140a183f2ac61b4e1d6ea49b3c0`.

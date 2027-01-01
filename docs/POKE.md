@@ -317,3 +317,11 @@ passing**; exact-HEAD Rust and MongoDB CI verification remains pending.
 - The exit intent overrides a neutral/missing directional Scanner instruction only for the existing open position; it cannot create a new entry. It remains pending through quote gaps and insufficient observed bid depth, then retries against later provider liquidity using the normal simulated sell path.
 - Full position closure clears the pending exit intent. The entry edge ID and pending exit reason are included in owner-scoped account snapshots and displayed in React web/Tauri and React Native.
 - Added regression coverage for edge identity/status/eligibility changes, insufficient depth, pending exit persistence and later observed-liquidity completion. Exact-HEAD CI verification remains pending; this is not a claim that the test has passed.
+
+
+### Configured account drawdown exit
+
+- Poke accepts an optional owner-configured `max_drawdown_pct_limit` (strictly greater than 0 and at most 100%). An omitted value means no drawdown limit is assumed; no hidden/default risk threshold is invented.
+- When observed account drawdown reaches the configured limit while a position is open, the account persists a `max_drawdown_limit` exit intent. The next observed provider quote drives the simulated exit; missing quotes and insufficient liquidity keep the intent retryable. Once flat, the same breached limit blocks new entries.
+- Web and React Native expose the optional setting and the authoritative configured threshold. Snapshot tests verify that the threshold and pending exit state are returned.
+- Regression tests cover exit execution, entry blocking and invalid configuration. Exact-HEAD CI is still pending; no test-pass claim is made.
