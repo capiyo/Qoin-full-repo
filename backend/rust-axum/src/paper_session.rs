@@ -213,6 +213,9 @@ impl PaperAccountConfig {
         let schedule = self.cost_schedule.as_ref()
             .ok_or_else(|| format!("{} has no persisted provider cost schedule; Poke execution is blocked", self.symbol))?;
         schedule.validate()?;
+        if !schedule.provider_id.eq_ignore_ascii_case(&self.venue) || schedule.instrument_id.trim().is_empty() {
+            return Err(format!("{} provider cost schedule identity does not match the configured provider", self.symbol));
+        }
         if schedule.commission.availability != crate::providers::cost_schedule::CostAvailability::Available
             || schedule.slippage.availability != crate::providers::cost_schedule::CostAvailability::Available
         {
@@ -2701,5 +2704,8 @@ mod tests {
         let mut missing_cost_schedule = config();
         missing_cost_schedule.cost_schedule = None;
         assert!(PaperSession::start("cycle".into(), &[missing_cost_schedule]).is_err());
+        let mut mismatched_cost_schedule = config();
+        mismatched_cost_schedule.cost_schedule.as_mut().unwrap().provider_id = "another-provider".into();
+        assert!(PaperSession::start("cycle".into(), &[mismatched_cost_schedule]).is_err());
     }
 }
