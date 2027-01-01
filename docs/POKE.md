@@ -142,12 +142,14 @@ before terminal stop. The assertions also verify that Poke snapshots continue to
 starting Axum; no real broker orders are part of this test.
 
 
-Poke worker timing units are selected per instrument with the optional `activity_unit`
-setting (`ticks` or `volume`); legacy configurations default to provider tick events.
-Volume mode requires a finite positive `activity_threshold`, and configuration fails
-closed without it. The selected unit and threshold are passed into the exact worker actor
-at lease acquisition and persisted in its checkpoint. Recovery must match the configured
-timing scope, avoiding a fixed timing assumption across all venues/instruments.
+Poke worker timing units are not user-selected or defaulted by the client. Before
+configuration is saved or a worker lease is acquired, the backend resolves the exact
+provider/native symbol from the canonical validated `market_instrument_definitions`
+registry. Forex uses provider tick events. Other supported classes require the
+provider-published positive `activity_threshold`; no order-quantity increment is used
+as a substitute. The resolved unit and threshold are passed into the exact owner-scoped
+worker actor and persisted in its checkpoint. Missing, stale, malformed or mismatched
+metadata blocks execution with an explicit reason.
 
 
 Each persisted Poke decision is materialized from that account's own adaptive vector,
@@ -215,3 +217,15 @@ Poke decisions can be generated only by an authenticated owner's configured glob
 Poke session; instrument-card sessions remain separately owner-scoped. This removes
 the retired scanner namespace as an event-processing or learning authority, not merely
 as a worker-lease authorization.
+
+
+## Explicit client configuration
+
+The web and React Native Poke forms no longer prefill capital, notional, fees or slippage.
+An owner must enter starting cash, entry notional, fee basis points and slippage basis
+points explicitly; zero transaction cost is an explicit user-entered value, not an
+implicit default. Quote currency, contract multiplier, quantity step and activity clock
+are read from the validated provider instrument definition and are not client-authored.
+The clients poll and re-read the owner-scoped configuration and paper-session snapshot
+after a lifecycle mutation. They show success only when the authoritative backend state
+confirms the requested start, pause, resume or stop transition.

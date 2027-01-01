@@ -2259,3 +2259,12 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 
 - Removed the residual provider-event path that could read legacy scanner-born sessions, produce scanner-owned adaptive decisions, and write `scanner:` learner checkpoints. The scanner namespace now exists only in the legacy retirement/fencing supervisor; it cannot consume provider events or act as a Poke learning/execution authority.
 - Added this final event-path isolation change to `docs/POKE.md`. Verification is pending in CI; do not treat this commit as fully verified until its Rust and MongoDB integration workflows complete.
+
+
+## Poke owner-configuration and UI hardening — implementation committed, CI pending
+
+- The backend resolves every configured instrument from the canonical validated provider instrument registry before persisting configuration, starting a session, or acquiring worker leases. It uses `InstrumentDefinition::activity_config()`: Forex is tick-clocked; other supported classes require their provider-published positive volume threshold. Quantity step is never substituted for an activity threshold.
+- Worker lease acquisition now preflights metadata for every instrument before acquiring any lease, preventing partial worker activation when a later instrument has missing or stale metadata.
+- Web and React Native no longer prefill simulated capital, trade notional, fee or slippage assumptions. All four must be explicitly entered, including an explicit zero when a cost is known to be zero. Quote currency, multiplier, quantity step and activity timing are backend-derived.
+- Web and React Native lifecycle controls, including the AppHeader controls, re-read authoritative owner-scoped snapshots before showing success. The obsolete scanner-born paper-instance panel was removed because scanner discovery cannot create Poke accounts.
+- These changes are committed to `master`; the corresponding React web, React Native, desktop, Rust, engine, broker-integration and Axum/MongoDB CI workflows are queued or pending for the current HEAD. Do not treat a queued/cancelled run as verification. Full 28-case acceptance and production-readiness criteria are not yet declared complete.
