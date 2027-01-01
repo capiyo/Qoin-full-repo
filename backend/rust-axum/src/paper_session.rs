@@ -149,6 +149,10 @@ pub struct PaperAccountConfig {
     pub activity_unit: crate::adaptive_timing::ActivityUnit,
     #[serde(default)]
     pub activity_threshold: Option<f64>,
+    /// SHA-256 of the complete canonical provider instrument definition used
+    /// to resolve this account. A changed contract invalidates saved workers.
+    #[serde(default)]
+    pub provider_metadata_fingerprint: Option<String>,
 }
 fn default_multiplier() -> f64 { 1.0 }
 fn default_quantity_step() -> f64 { 0.000001 }

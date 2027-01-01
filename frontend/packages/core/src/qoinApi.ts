@@ -1952,6 +1952,7 @@ export type QoinPaperAccountConfig = {
   stop_loss_bps?: number | null; take_profit_bps?: number | null; trailing_stop_bps?: number | null;
   execution_latency_ms?: number; max_order_age_ms?: number;
   activity_unit?: "ticks" | "volume"; activity_threshold?: number | null;
+  provider_metadata_fingerprint?: string | null;
 };
 export type QoinOperatingCycleConfig = {
   minimum_observations: number; minimum_signal_evaluations: number; session_minutes: number;

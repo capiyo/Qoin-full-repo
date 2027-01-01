@@ -229,3 +229,15 @@ are read from the validated provider instrument definition and are not client-au
 The clients poll and re-read the owner-scoped configuration and paper-session snapshot
 after a lifecycle mutation. They show success only when the authoritative backend state
 confirms the requested start, pause, resume or stop transition.
+
+
+### Provider contract fingerprint and expiry revalidation
+
+Every saved Poke account now carries a SHA-256 fingerprint of its complete validated
+canonical provider instrument definition. Worker lease acquisition re-resolves that
+definition and requires an exact fingerprint match, so changes to market class,
+currencies, contract multiplier, quantity increment, activity threshold, expiry,
+settlement or other contract terms invalidate the saved worker configuration. The
+resolver also checks that the instrument remains tradable at the current UTC time;
+expired derivatives cannot start or resume a Poke worker. Reconfiguration is required
+after any canonical provider contract change.

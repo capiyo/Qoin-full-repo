@@ -303,8 +303,12 @@ async fn resolve_owner_paper_account_config(
     let definition: crate::market_instrument::InstrumentDefinition =
         mongodb::bson::from_document(document)
             .map_err(|error| format!("provider instrument metadata is malformed for {venue}:{symbol}: {error}"))?;
-    definition.validate()
-        .map_err(|error| format!("provider instrument metadata failed validation for {venue}:{symbol}: {error:?}"))?;
+    definition.validate_tradable_at(chrono::Utc::now().timestamp_millis())
+        .map_err(|error| format!("provider instrument metadata is invalid or no longer tradable for {venue}:{symbol}: {error:?}"))?;
+    use sha2::Digest;
+    let metadata_bytes = serde_json::to_vec(&definition)
+        .map_err(|error| format!("provider instrument metadata fingerprint serialization failed for {venue}:{symbol}: {error}"))?;
+    let metadata_fingerprint = hex::encode(sha2::Sha256::digest(&metadata_bytes));
     if !definition.venue_id.eq_ignore_ascii_case(&venue)
         || !definition.native_symbol.eq_ignore_ascii_case(&symbol)
         || definition.instrument_id.trim().is_empty()
@@ -330,6 +334,7 @@ async fn resolve_owner_paper_account_config(
     resolved.quantity_step = quantity_step;
     resolved.activity_unit = activity_unit;
     resolved.activity_threshold = activity_threshold;
+    resolved.provider_metadata_fingerprint = Some(metadata_fingerprint);
     resolved.validate()?;
     Ok(resolved)
 }
@@ -342,7 +347,9 @@ fn paper_account_metadata_matches(
         left.is_finite() && right.is_finite()
             && (left - right).abs() <= 1e-10 * left.abs().max(right.abs()).max(1.0)
     };
-    configured.quote_currency.eq_ignore_ascii_case(&resolved.quote_currency)
+    configured.provider_metadata_fingerprint.is_some()
+        && configured.provider_metadata_fingerprint == resolved.provider_metadata_fingerprint
+        && configured.quote_currency.eq_ignore_ascii_case(&resolved.quote_currency)
         && close(configured.contract_multiplier, resolved.contract_multiplier)
         && close(configured.quantity_step, resolved.quantity_step)
         && configured.activity_unit == resolved.activity_unit

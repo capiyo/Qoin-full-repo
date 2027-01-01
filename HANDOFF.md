@@ -2268,3 +2268,6 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 - Web and React Native no longer prefill simulated capital, trade notional, fee or slippage assumptions. All four must be explicitly entered, including an explicit zero when a cost is known to be zero. Quote currency, multiplier, quantity step and activity timing are backend-derived.
 - Web and React Native lifecycle controls, including the AppHeader controls, re-read authoritative owner-scoped snapshots before showing success. The obsolete scanner-born paper-instance panel was removed because scanner discovery cannot create Poke accounts.
 - These changes are committed to `master`; the corresponding React web, React Native, desktop, Rust, engine, broker-integration and Axum/MongoDB CI workflows are queued or pending for the current HEAD. Do not treat a queued/cancelled run as verification. Full 28-case acceptance and production-readiness criteria are not yet declared complete.
+
+
+- Poke paper-account configurations now persist a SHA-256 fingerprint of the full canonical provider instrument definition. Worker lease acquisition rejects any changed definition rather than comparing only selected numeric fields. The resolver also calls the time-aware tradability validator, so expired derivatives cannot start or resume workers. Added in commit pending verification.
