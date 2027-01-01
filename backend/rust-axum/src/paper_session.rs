@@ -1816,6 +1816,32 @@ impl PaperSession {
         self.process_event_internal(event, adaptive_decision, None)
     }
 
+    /// Compatibility adapter for legacy unit fixtures. Production ingestion
+    /// must use the exact owner/session/event-bound Scanner envelope above.
+    #[cfg(test)]
+    pub fn process_event(
+        &mut self,
+        event: &MarketEvent,
+        signal: &Signal,
+        strategy_version: &str,
+    ) -> Option<(PaperMirrorRecord, Option<PaperTradeRecord>)> {
+        if !self.is_active() || event.event_id.trim().is_empty() || event.ts_ms <= 0 {
+            return None;
+        }
+        let cycle_id = self.cycle_id.as_deref().unwrap_or("unknown").to_owned();
+        let key = format!("{}::{}", event.venue, event.symbol);
+        let account = self.accounts.get_mut(&key)?;
+        if account.last_event_ts_ms.zip(account.last_event_id.as_deref())
+            .is_some_and(|previous| (event.ts_ms, event.event_id.as_str()) <= previous)
+        {
+            return None;
+        }
+        account.apply_funding_costs(event).ok()?;
+        account.last_event_ts_ms = Some(event.ts_ms);
+        account.last_event_id = Some(event.event_id.clone());
+        Some(account.process(event, signal, &cycle_id, strategy_version, None, None))
+    }
+
     fn process_event_internal(
         &mut self,
         event: &MarketEvent,

@@ -1944,39 +1944,6 @@ export function getQoinDecisionExecutionAttempts(decisionId: string): Promise<Qo
 }
 
 
-/** Provider cost provenance is returned with the authoritative paper-account snapshot. */
-export type QoinCostAvailability = "available" | "unavailable" | "not_applicable";
-export type QoinCostSource = "published" | "assumed";
-export type QoinCostOverrideLevel = "provider_instrument_default" | "account" | "run";
-export type QoinCostField = {
-  value: number | null;
-  unit: string;
-  availability: QoinCostAvailability;
-  source: QoinCostSource | null;
-  source_reference: string | null;
-  override_level: QoinCostOverrideLevel | null;
-};
-export type QoinProviderCostOverrides = {
-  commission_bps?: number | null;
-  spread_bps?: number | null;
-  slippage_bps?: number | null;
-  leverage?: number | null;
-  initial_margin_ratio?: number | null;
-  maintenance_margin_ratio?: number | null;
-  funding_bps_per_interval?: number | null;
-};
-export type QoinProviderCostSchedule = {
-  provider_id: string;
-  instrument_id: string;
-  account_id: string | null;
-  commission: QoinCostField;
-  spread: QoinCostField;
-  slippage: QoinCostField;
-  leverage: QoinCostField;
-  initial_margin: QoinCostField;
-  maintenance_margin: QoinCostField;
-  funding: QoinCostField;
-};
 export type QoinPaperFundingCostRecord = {
   event_id: string;
   ts_ms: number;
