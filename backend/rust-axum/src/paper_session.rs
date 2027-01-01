@@ -477,7 +477,7 @@ impl PaperAccount {
         let is_funding_event = matches!(
             event.event_type.trim().to_ascii_lowercase().as_str(),
             "funding" | "funding_rate" | "funding_payment"
-        );
+        ) || event.event_id.starts_with("funding:");
         let Some(schedule) = self.config.cost_schedule.as_ref() else {
             return if is_funding_event {
                 Err("provider funding event received without a persisted Poke cost schedule".to_owned())
@@ -534,13 +534,26 @@ impl PaperAccount {
         if !rate.is_finite() || rate <= -1.0 || rate >= 1.0 || interval_count == 0 {
             return Err("funding rate or interval count is outside its valid range".to_owned());
         }
-        let mark_price = self.position.as_ref()
-            .map(|position| self.last_bid.unwrap_or(position.entry_price))
-            .unwrap_or(0.0);
-        let position_notional = self.position.as_ref()
-            .map(|position| position.quantity * mark_price * multiplier)
-            .filter(|notional| notional.is_finite() && *notional >= 0.0)
-            .unwrap_or(0.0);
+        let Some(position) = self.position.as_ref() else {
+            // A funding observation with no open Poke position has no cash
+            // effect and must not create a fabricated zero-cost ledger row.
+            return Ok(());
+        };
+        let observed_mark = event.price
+            .filter(|price| price.is_finite() && *price > 0.0)
+            .or_else(|| match (event.bid, event.ask) {
+                (Some(bid), Some(ask)) if bid.is_finite() && ask.is_finite() && bid > 0.0 && ask >= bid =>
+                    Some((bid + ask) / 2.0),
+                _ => None,
+            })
+            .or_else(|| event.bid.filter(|price| price.is_finite() && *price > 0.0))
+            .or_else(|| self.last_bid.filter(|price| price.is_finite() && *price > 0.0))
+            .ok_or_else(|| "funding cost requires an observed positive mark/quote price; no funding amount was fabricated".to_owned())?;
+        let mark_price = observed_mark;
+        let position_notional = position.quantity * mark_price * multiplier;
+        if !position_notional.is_finite() || position_notional <= 0.0 {
+            return Err("funding cost requires a positive finite open-position notional".to_owned());
+        }
         let amount = position_notional * rate * f64::from(interval_count);
         if !amount.is_finite() { return Err("funding cost calculation is non-finite".to_owned()); }
         if let Some(position) = self.position.as_mut() {
@@ -1662,14 +1675,18 @@ mod tests {
         assert_eq!(account.funding_cost_history[0].interval_count, 2);
 
         let mut published_event = event(4_000, Some(99.99), Some(100.01));
-        published_event.event_type = "funding".into();
+        // Binance historical funding records can be represented as a
+        // mark_price event when the provider supplies the settlement mark.
+        published_event.event_id = "funding:4000".into();
+        published_event.event_type = "mark_price".into();
+        published_event.price = Some(200.0);
         published_event.funding_rate = Some(0.0005);
         account.apply_funding_costs(&published_event).unwrap();
-        assert!((account.funding_paid - 0.5).abs() < 1e-9);
+        assert!((account.funding_paid - 0.6).abs() < 1e-9);
         assert!((account.realized_pnl + 0.5).abs() < 1e-9);
         assert_eq!(account.funding_cost_history.len(), 2);
         assert_eq!(account.funding_cost_history[1].source, "published");
-        assert!((account.funding_cost_history[1].amount - 0.1).abs() < 1e-9);
+        assert!((account.funding_cost_history[1].amount - 0.2).abs() < 1e-9);
         assert_eq!(
             account.config.cost_schedule.as_ref().unwrap().funding.source,
             Some(crate::providers::cost_schedule::CostSource::Published)
