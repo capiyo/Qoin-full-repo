@@ -2299,3 +2299,10 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 - Invalid, absent, cross-owner, cross-session, wrong-instrument, wrong-event, expired or wrong-source decisions are neutralized before paper entry. Protective exits remain active because the paper account still processes the event with a neutral directional instruction.
 - Paper decision history persists Scanner authority and the exact Scanner decision/event identifiers and timestamp.
 - Added unit tests for the accepted path and owner/session/event/source/expiry rejection. Rust formatting, compilation, unit tests, MongoDB integration, frontend builds and exact-HEAD CI are pending; do not mark this work verified until they pass.
+
+
+## Instrument-card Adaptive Mechanics staging correction — implementation committed, verification pending
+
+- Fixed the card Poke event path so staged Adaptive Mechanics decisions and exact provider-event identity are published into the matching owner/card session cache before Scanner decision materialization and simulated execution. This closes a path where the fresh decision map and old card cache disagreed, causing card decisions to fail the exact-event guard.
+- Card learner checkpoints due on the current event are now persisted to the exact owner and `card:<venue>:<symbol>` MongoDB session before cache publication. Lifecycle fencing remains enforced by the active/unpaused session predicate.
+- Exact-HEAD Rust, MongoDB integration and full 28-case acceptance verification remain pending.

@@ -285,3 +285,9 @@ passing**; exact-HEAD Rust and MongoDB CI verification remains pending.
 - Poke validates owner, cycle, venue, instrument, exact provider event ID/time, source and expiry before accepting the directional instruction. Missing or mismatched instructions become neutral and cannot open exposure. Existing account protective exits continue to run through the paper execution engine.
 - The durable paper decision record now includes decision authority, Scanner decision ID, source event ID and decision timestamp so the entry/exit instruction can be traced to its causal Scanner output.
 - Added Rust regression coverage for valid decision provenance, cross-owner and cross-session rejection, event mismatch, expiry and invalid source. These changes are committed for CI verification; no test pass is claimed until exact-HEAD workflows complete.
+
+
+### Instrument-card learner staging and checkpoint correction
+
+- Instrument-card Adaptive Mechanics now publishes its staged event identity and learner state into the owner/card session cache before card Poke execution consumes the Scanner decision. Previously the per-card decision map could contain a new result while the cached card session still held the prior event identity, causing the exact-event guard to neutralize the card decision.
+- When a card learner checkpoint is due, the staged checkpoint is persisted to the exact owner and `card:<venue>:<symbol>` session before it is published to the cache. Global Poke and card Poke therefore use the same checkpoint-before-cache ordering.
