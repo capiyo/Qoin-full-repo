@@ -2842,6 +2842,7 @@ mod tests {
         let mut session = PaperSession::start("cycle-exit-snapshot".into(), &[config()]).unwrap();
         let account = session.accounts.get_mut("venue-a::BTCUSDT").unwrap();
         account.pending_exit_reason = Some("adaptive_edge_invalidated".into());
+        account.config.max_drawdown_pct_limit = Some(12.5);
         account.position = Some(OpenPosition {
             entry_ts_ms: 1_000,
             entry_event_id: "entry-event".into(),
@@ -2854,6 +2855,7 @@ mod tests {
         let snapshot = session.snapshot();
         let account = &snapshot.accounts[0];
         assert_eq!(account.pending_exit_reason.as_deref(), Some("adaptive_edge_invalidated"));
+        assert_eq!(account.max_drawdown_pct_limit, Some(12.5));
         assert_eq!(
             account.open_position.as_ref().and_then(|position| position.adaptive_edge_id.as_deref()),
             Some("edge-entry-1"),
