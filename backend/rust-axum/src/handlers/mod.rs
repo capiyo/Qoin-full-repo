@@ -1246,16 +1246,14 @@ pub(crate) async fn persist_paper_account_checkpoint(
         mongodb::bson::Bson::Document(older_watermark),
         mongodb::bson::Bson::Document(same_timestamp_sibling),
     ]));
-    let result = s.paper_sessions.update_one(
-        filter,
-        doc! {
-            "$set": fields,
-            "$addToSet": {
-                format!("accounts.{account_key}.last_adaptive_checkpoint_event_ids"): &event.event_id
-            }
-        },
-        None,
-    ).await;
+    let mut event_ids = Document::new();
+    event_ids.insert(
+        format!("accounts.{account_key}.last_adaptive_checkpoint_event_ids"),
+        event.event_id.clone(),
+    );
+    let mut update = doc! {"$set": fields};
+    update.insert("$addToSet", event_ids);
+    let result = s.paper_sessions.update_one(filter, update, None).await;
     if matches!(&result, Ok(write) if write.matched_count == 1) {
         return Ok(());
     }
@@ -1368,10 +1366,10 @@ pub(crate) async fn persist_poke_adaptive_checkpoint(
         .and_then(|accounts| accounts.get_document(&account_key).ok())
         .is_some_and(|account| {
             account.get_i64("last_adaptive_checkpoint_ts_ms").ok() == Some(event.ts_ms)
-                && (account.get_str("last_adaptive_checkpoint_event_id").ok()
+                && ((account.get_str("last_adaptive_checkpoint_event_id").ok()
                     == Some(event.event_id.as_str()))
-                || account.get_array("last_adaptive_checkpoint_event_ids").ok()
-                    .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(event.event_id.as_str())))
+                    || account.get_array("last_adaptive_checkpoint_event_ids").ok()
+                        .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(event.event_id.as_str()))))
         });
     if already_applied { return Ok(()); }
     match result {
@@ -16445,12 +16443,14 @@ async fn persist_card_poke_adaptive_checkpoint(
         "cycle_id": &cycle_id, "active": true, "paused": session.is_paused(),
         "$or": [missing_tick, older_tick, same_tick_uncheckpointed],
     };
-    let result = s.paper_sessions.update_one(filter, doc! {
-        "$set": fields,
-        "$addToSet": {
-            format!("accounts.{account_key}.last_adaptive_checkpoint_event_ids"): &event.event_id
-        }
-    }, None)
+    let mut event_ids = Document::new();
+    event_ids.insert(
+        format!("accounts.{account_key}.last_adaptive_checkpoint_event_ids"),
+        event.event_id.clone(),
+    );
+    let mut update = doc! {"$set": fields};
+    update.insert("$addToSet", event_ids);
+    let result = s.paper_sessions.update_one(filter, update, None)
         .await.map_err(|error| format!("instrument Poke adaptive checkpoint failed: {error}"))?;
     if result.matched_count == 1 { return Ok(()); }
     let stored = s.paper_sessions.find_one(
@@ -16461,10 +16461,10 @@ async fn persist_card_poke_adaptive_checkpoint(
         .and_then(|accounts| accounts.get_document(&account_key).ok())
         .is_some_and(|account| {
             account.get_i64("last_adaptive_checkpoint_ts_ms").ok() == Some(event.ts_ms)
-                && (account.get_str("last_adaptive_checkpoint_event_id").ok()
+                && ((account.get_str("last_adaptive_checkpoint_event_id").ok()
                     == Some(event.event_id.as_str()))
-                || account.get_array("last_adaptive_checkpoint_event_ids").ok()
-                    .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(event.event_id.as_str())))
+                    || account.get_array("last_adaptive_checkpoint_event_ids").ok()
+                        .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(event.event_id.as_str()))))
         });
     if already_applied { Ok(()) } else {
         Err("instrument Poke adaptive checkpoint was fenced by a newer tick or lifecycle change".to_owned())
