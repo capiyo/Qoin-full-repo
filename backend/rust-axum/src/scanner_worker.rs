@@ -1388,23 +1388,28 @@ async fn dispatch_account_mechanics_decisions_for_owner(
                 return;
             }
             let dispatched_at_ms = chrono::Utc::now().timestamp_millis();
-            let response = crate::live_execution::dispatch_state_paced_order(
-                state.clone(), owner_uid.to_owned(), submission
-            ).await;
-            let status = response.status();
-            let body = match axum::body::to_bytes(response.into_body(), 1_048_576).await {
-                Ok(bytes) => bytes,
-                Err(error) => {
-                    tracing::warn!(error=%error, owner_uid=%owner_uid, decision_id=%decision_id,
-                        "state-paced dispatch response body could not be read");
-                    Default::default()
-                }
-            };
-            let payload: serde_json::Value = serde_json::from_slice(&body)
-                .unwrap_or(serde_json::Value::Null);
-            let status_label = payload.get("status").and_then(serde_json::Value::as_str)
-                .unwrap_or(if status.is_success() { "submitted" } else { "rejected" });
-            let error_message = payload.get("error").and_then(serde_json::Value::as_str);
+            let (status_label, error_message, payload) =
+                match crate::live_execution::enqueue_state_paced_order(
+                    state, owner_uid, submission
+                ).await {
+                    Ok(intent_id) => (
+                        "queued",
+                        None,
+                        serde_json::json!({
+                            "status": "queued",
+                            "intent_id": intent_id,
+                            "dispatch_started": false
+                        }),
+                    ),
+                    Err(error) => (
+                        "queue_rejected",
+                        Some(error),
+                        serde_json::json!({
+                            "status": "queue_rejected",
+                            "dispatch_started": false
+                        }),
+                    ),
+                };
             record_state_paced_execution(
                 state, owner_uid, &decision_id, &broker_id, &account_id,
                 status_label, error_message, Some(&client_order_id),
