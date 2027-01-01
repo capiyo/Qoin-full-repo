@@ -189,6 +189,7 @@ impl InstrumentSpec {
                 contract_multiplier: self.contract_multiplier,
                 tick_size: self.tick_size,
                 quantity_step: self.quantity_step,
+                activity_threshold: None,
                 expiry_ts_ms: None,
                 strike_price: None,
                 option_right: None,
