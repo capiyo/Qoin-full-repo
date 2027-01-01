@@ -802,6 +802,21 @@ pub(crate) async fn record_state_paced_execution(
 }
 
 
+fn archive_opportunity_event_id(
+    owner_uid: &str,
+    instrument_id: &str,
+    strategy_version: &str,
+    signal_ts_ms: i64,
+    event_type: &str,
+    lifecycle_state: &str,
+    validation_state: &str,
+    execution_state: &str,
+) -> String {
+    format!("archive:{}:{}:{}:{}:{}:{}:{}:{}",
+        owner_uid, instrument_id, strategy_version, signal_ts_ms, event_type,
+        lifecycle_state, validation_state, execution_state)
+}
+
 async fn persist_archive_opportunity(
     state: &AppState,
     opportunity: &Document,
@@ -817,9 +832,10 @@ async fn persist_archive_opportunity(
     let lifecycle_state = opportunity.get_str("status").unwrap_or("unknown");
     let execution_state = opportunity.get_str("execution_status").unwrap_or("not_dispatched");
     let validation_state = opportunity.get_str("validation_state").unwrap_or("unknown");
-    let event_id = format!("archive:{}:{}:{}:{}:{}:{}:{}:{}",
-        owner_uid, instrument_id, strategy_version, signal_ts_ms, event_type, lifecycle_state,
-        validation_state, execution_state);
+    let event_id = archive_opportunity_event_id(
+        owner_uid, instrument_id, strategy_version, signal_ts_ms, event_type,
+        lifecycle_state, validation_state, execution_state,
+    );
     let events: Collection<Document> = state.database.collection("archive_event_outbox");
     events.update_one(
         doc! { "event_id": &event_id },
@@ -3331,5 +3347,44 @@ mod scanner_live_dispatch_gate_tests {
     fn providers_without_live_readiness_are_skipped() {
         assert!(!scanner_provider_is_live_ready(false));
         assert!(scanner_provider_is_live_ready(true));
+    }
+}
+
+
+#[cfg(test)]
+mod archive_lifecycle_event_tests {
+    use super::*;
+
+    #[test]
+    fn archive_lifecycle_events_are_idempotent_per_state_and_distinct_across_transitions() {
+        let added = archive_opportunity_event_id(
+            "owner-a", "FX:EURUSD", "adaptive-mechanics-v1", 10_000,
+            "opportunity_validated", "active", "validated", "not_dispatched",
+        );
+        let duplicate_add = archive_opportunity_event_id(
+            "owner-a", "FX:EURUSD", "adaptive-mechanics-v1", 10_000,
+            "opportunity_validated", "active", "validated", "not_dispatched",
+        );
+        let queued = archive_opportunity_event_id(
+            "owner-a", "FX:EURUSD", "adaptive-mechanics-v1", 10_000,
+            "opportunity_state_changed", "active", "validated", "queued",
+        );
+        let stopped = archive_opportunity_event_id(
+            "owner-a", "FX:EURUSD", "adaptive-mechanics-v1", 10_000,
+            "opportunity_removed", "edge_faded", "faded", "not_dispatched",
+        );
+        assert_eq!(added, duplicate_add);
+        assert_ne!(added, queued);
+        assert_ne!(queued, stopped);
+    }
+
+    #[test]
+    fn archive_metrics_preserve_unknown_values_instead_of_inventing_zero() {
+        let metrics = archive_opportunity_metrics(&doc! {
+            "net_edge_bps": mongodb::bson::Bson::Null,
+            "validation_state": "validated"
+        });
+        assert!(matches!(metrics.get("net_edge_bps"), Some(mongodb::bson::Bson::Null)));
+        assert_eq!(metrics.get_str("validation_state").unwrap(), "validated");
     }
 }
