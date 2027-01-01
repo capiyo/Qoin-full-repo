@@ -22,6 +22,7 @@ import {
   type QoinOperatingCycleSnapshot,
   type QoinPaperAccountConfig,
   type QoinPaperSessionSnapshot,
+  type QoinCostField,
 } from "@qoin/core";
 
 type Props = { onAuthRequested: () => void; initialInstrument?: { symbol: string; venue: string; quote_currency?: string } };
@@ -79,6 +80,16 @@ function money(value: number | null | undefined, currency: string): string {
   return Number.isFinite(value) ? `${currency} ${Number(value).toFixed(2)}` : "—";
 }
 
+function costFieldSummary(field?: QoinCostField | null): string {
+  if (!field) return "UNAVAILABLE · no resolved provider schedule";
+  const availability = field.availability.replace(/_/g, " ").toUpperCase();
+  const value = field.value == null ? "—" : `${field.value} ${field.unit}`;
+  const source = field.source?.toUpperCase() ?? "—";
+  const override = field.override_level?.replace(/_/g, " ").toUpperCase() ?? "—";
+  const reference = field.source_reference ? ` · ${field.source_reference}` : "";
+  return `${availability} · ${value} · ${source} · ${override}${reference}`;
+}
+
 function initialAccount(): QoinPaperAccountConfig {
   return {
     symbol: "",
@@ -97,6 +108,7 @@ function initialAccount(): QoinPaperAccountConfig {
     take_profit_bps: null,
     trailing_stop_bps: null,
     activity_unit: "ticks",
+    cost_overrides: {},
   };
 }
 
@@ -118,6 +130,11 @@ function normalizeAccount(form: QoinPaperAccountConfig): QoinPaperAccountConfig 
     execution_latency_ms: form.execution_latency_ms == null ? undefined : Number(form.execution_latency_ms),
     max_order_age_ms: form.max_order_age_ms == null ? undefined : Number(form.max_order_age_ms),
     activity_threshold: form.activity_threshold == null ? null : Number(form.activity_threshold),
+    cost_overrides: {
+      ...form.cost_overrides,
+      funding_bps_per_interval: form.cost_overrides?.funding_bps_per_interval == null
+        ? undefined : Number(form.cost_overrides.funding_bps_per_interval),
+    },
   };
 }
 
@@ -128,6 +145,9 @@ function validAccount(account: QoinPaperAccountConfig): boolean {
     && account.initial_cash > 0 && account.notional_per_trade > 0 && account.notional_per_trade <= account.initial_cash
     && account.fee_bps >= 0 && account.fee_bps <= 100
     && account.slippage_bps >= 0 && account.slippage_bps <= 100
+    && (account.cost_overrides?.funding_bps_per_interval == null
+      || (Number.isFinite(account.cost_overrides.funding_bps_per_interval)
+        && Math.abs(account.cost_overrides.funding_bps_per_interval) < 10_000))
     && optionalStops.every(value => value == null || (Number.isFinite(value) && value > 0 && value <= 10_000))
     && (account.execution_latency_ms == null || (Number.isInteger(account.execution_latency_ms) && account.execution_latency_ms >= 0 && account.execution_latency_ms <= 60_000))
     && (account.max_order_age_ms == null || (Number.isInteger(account.max_order_age_ms) && account.max_order_age_ms >= 1_000 && account.max_order_age_ms <= 86_400_000))
@@ -244,6 +264,14 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
   const change = <K extends keyof QoinPaperAccountConfig,>(key: K, value: QoinPaperAccountConfig[K]) => {
     setForms(current => current.map((item, index) => index === selectedIndex ? { ...item, [key]: value } : item));
   };
+  const changeFundingOverride = (value: string) => {
+    setForms(current => current.map((item, index) => index === selectedIndex
+      ? { ...item, cost_overrides: {
+          ...item.cost_overrides,
+          funding_bps_per_interval: value.trim() ? Number(value) : undefined,
+        } }
+      : item));
+  };
   const addAccount = () => {
     const next = {
       ...initialAccount(),
@@ -253,6 +281,7 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
       slippage_bps: form.slippage_bps,
       initial_cash: form.initial_cash,
       notional_per_trade: form.notional_per_trade,
+      cost_overrides: { ...form.cost_overrides },
     };
     setForms(current => [...current, next]);
     setSelectedIndex(forms.length);
@@ -408,6 +437,7 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
           <Field label="Entry notional" value={String(form.notional_per_trade)} onChangeText={value => change("notional_per_trade", Number(value))} keyboardType="decimal-pad" editable={!locked && !busy} />
           <Field label="Fee (bps; enter 0 if none)" value={form.fee_bps < 0 ? "" : String(form.fee_bps)} onChangeText={value => change("fee_bps", value.trim() ? Number(value) : -1)} keyboardType="decimal-pad" editable={!locked && !busy} placeholder="Required" />
           <Field label="Slippage (bps; enter 0 if none)" value={form.slippage_bps < 0 ? "" : String(form.slippage_bps)} onChangeText={value => change("slippage_bps", value.trim() ? Number(value) : -1)} keyboardType="decimal-pad" editable={!locked && !busy} placeholder="Required" />
+          <Field label="Funding override (bps / interval; blank = provider schedule)" value={form.cost_overrides?.funding_bps_per_interval == null ? "" : String(form.cost_overrides.funding_bps_per_interval)} onChangeText={changeFundingOverride} keyboardType="decimal-pad" editable={!locked && !busy} placeholder="Optional" />
           <Field label="Stop loss (bps)" value={form.stop_loss_bps == null ? "" : String(form.stop_loss_bps)} onChangeText={value => change("stop_loss_bps", value.trim() ? Number(value) : null)} keyboardType="decimal-pad" editable={!locked && !busy} placeholder="Optional" />
           <Field label="Take profit (bps)" value={form.take_profit_bps == null ? "" : String(form.take_profit_bps)} onChangeText={value => change("take_profit_bps", value.trim() ? Number(value) : null)} keyboardType="decimal-pad" editable={!locked && !busy} placeholder="Optional" />
           <Field label="Trailing stop (bps)" value={form.trailing_stop_bps == null ? "" : String(form.trailing_stop_bps)} onChangeText={value => change("trailing_stop_bps", value.trim() ? Number(value) : null)} keyboardType="decimal-pad" editable={!locked && !busy} placeholder="Optional" />
@@ -458,6 +488,7 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
               <Metric label="Unrealized" value={money(selectedAccount.unrealized_pnl, currency)} />
               <Metric label="Drawdown" value={`${selectedAccount.max_drawdown_pct.toFixed(2)}%`} />
               <Metric label="Fees paid" value={money(selectedAccount.fees_paid, currency)} />
+              <Metric label="Funding paid / credited" value={money(selectedAccount.funding_paid ?? 0, currency)} />
               <Metric label="Funding paid / received" value={money(selectedAccount.funding_paid, currency)} />
               <Metric label="Funding cost source" value={selectedAccount.cost_schedule?.funding?.source ?? selectedAccount.cost_schedule?.funding?.availability ?? "unavailable"} />
               <Metric label="Events / decisions" value={`${selectedAccount.events} / ${selectedAccount.decisions}`} />
@@ -469,6 +500,27 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
               <Metric label="Matured outcomes" value={recordValue(selectedAccount.latest_adaptive_decision ?? {}, "directional_outcomes_matured") === "—" ? "0" : recordValue(selectedAccount.latest_adaptive_decision ?? {}, "directional_outcomes_matured")} />
             </View>
             <Text style={styles.accountIdentity}>{selectedAccount.venue} · {selectedAccount.symbol} · {selectedAccount.quote_currency}</Text>
+            <View style={styles.costSchedule}>
+              <Text style={styles.rowTitle}>Resolved cost schedule</Text>
+              {selectedAccount.cost_schedule ? (
+                <>
+                  {([
+                    ["Commission", selectedAccount.cost_schedule.commission],
+                    ["Spread", selectedAccount.cost_schedule.spread],
+                    ["Slippage", selectedAccount.cost_schedule.slippage],
+                    ["Funding / financing", selectedAccount.cost_schedule.funding],
+                    ["Initial margin", selectedAccount.cost_schedule.initial_margin],
+                    ["Maintenance margin", selectedAccount.cost_schedule.maintenance_margin],
+                    ["Leverage", selectedAccount.cost_schedule.leverage],
+                  ] as [string, QoinCostField][]).map(([label, field]) => (
+                    <View key={label} style={styles.costRow}>
+                      <Text style={styles.costLabel}>{label}</Text>
+                      <Text style={styles.costValue}>{costFieldSummary(field)}</Text>
+                    </View>
+                  ))}
+                </>
+              ) : <Text style={styles.empty}>Cost schedule has not been resolved. Reconfigure this account before relying on execution-cost estimates.</Text>}
+            </View>
             {selectedAccount.open_position ? (
               <View style={styles.rowCard}>
                 <View style={styles.rowCopy}>
@@ -478,6 +530,8 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
                   </Text>
                   <Text style={styles.rowSub}>
                     Stop {recordValue(selectedAccount.open_position, "stop_loss_price")} · target {recordValue(selectedAccount.open_position, "take_profit_price")} · trail {recordValue(selectedAccount.open_position, "trailing_stop_price")}
+                  </Text>
+                  <Text style={styles.rowSub}>Funding accrued: {money(Number(selectedAccount.open_position.funding_paid ?? 0), currency)}
                   </Text>
                 </View>
                 <Text style={styles.orderStatus}>OPEN</Text>
@@ -591,6 +645,10 @@ const styles = StyleSheet.create({
   metricLabel: { color: COLORS.muted, fontSize: 9 },
   metricValue: { color: COLORS.text, fontSize: 13, fontWeight: "700" },
   accountIdentity: { color: COLORS.muted, fontSize: 10 },
+  costSchedule: { backgroundColor: COLORS.raised, borderRadius: 9, padding: 10, gap: 7 },
+  costRow: { gap: 2, borderTopWidth: 1, borderTopColor: COLORS.border, paddingTop: 6 },
+  costLabel: { color: COLORS.text, fontSize: 10, fontWeight: "700" },
+  costValue: { color: COLORS.muted, fontSize: 9, lineHeight: 14 },
   empty: { color: COLORS.muted, fontSize: 11, lineHeight: 17 },
   rowCard: { backgroundColor: COLORS.raised, borderRadius: 9, padding: 10, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   rowCopy: { flex: 1, gap: 4 },
