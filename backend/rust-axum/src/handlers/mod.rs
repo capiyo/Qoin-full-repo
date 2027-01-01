@@ -1306,6 +1306,10 @@ pub(crate) async fn persist_poke_adaptive_checkpoint(
             fields.insert(format!("accounts.{account_key}.{field}"), value.clone());
         }
     }
+    fields.insert(
+        format!("accounts.{account_key}.last_adaptive_checkpoint_event_id"),
+        event.event_id.clone(),
+    );
     let tick_path = format!("accounts.{account_key}.last_adaptive_tick_event_time_ms");
     let checkpoint_path = format!("accounts.{account_key}.last_adaptive_checkpoint_ts_ms");
     let mut missing_tick = Document::new();
@@ -1348,6 +1352,8 @@ pub(crate) async fn persist_poke_adaptive_checkpoint(
         .and_then(|accounts| accounts.get_document(&account_key).ok())
         .is_some_and(|account| {
             account.get_i64("last_adaptive_checkpoint_ts_ms").ok() == Some(event.ts_ms)
+                && account.get_str("last_adaptive_checkpoint_event_id").ok()
+                    == Some(event.event_id.as_str())
         });
     if already_applied { return Ok(()); }
     match result {
@@ -16382,6 +16388,10 @@ async fn persist_card_poke_adaptive_checkpoint(
             fields.insert(format!("accounts.{account_key}.{field}"), value.clone());
         }
     }
+    fields.insert(
+        format!("accounts.{account_key}.last_adaptive_checkpoint_event_id"),
+        event.event_id.clone(),
+    );
     let tick_path = format!("accounts.{account_key}.last_adaptive_tick_event_time_ms");
     let checkpoint_path = format!("accounts.{account_key}.last_adaptive_checkpoint_ts_ms");
     let mut missing_tick = Document::new();
@@ -16417,6 +16427,8 @@ async fn persist_card_poke_adaptive_checkpoint(
         .and_then(|accounts| accounts.get_document(&account_key).ok())
         .is_some_and(|account| {
             account.get_i64("last_adaptive_checkpoint_ts_ms").ok() == Some(event.ts_ms)
+                && account.get_str("last_adaptive_checkpoint_event_id").ok()
+                    == Some(event.event_id.as_str())
         });
     if already_applied { Ok(()) } else {
         Err("instrument Poke adaptive checkpoint was fenced by a newer tick or lifecycle change".to_owned())
