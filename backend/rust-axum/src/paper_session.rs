@@ -1647,15 +1647,12 @@ impl PaperSession {
         &mut self,
         owner_uid: &str,
         event: &MarketEvent,
-        strategy_version: &str,
         scanner_decision: Option<&ScannerPokeDecision>,
     ) -> Option<(PaperMirrorRecord, Option<PaperTradeRecord>)> {
         let cycle_id = self.cycle_id.as_deref()?;
         let accepted = scanner_decision.filter(|value| value.valid_for(owner_uid, cycle_id, event));
         let adaptive = accepted.map(|value| &value.adaptive_decision);
-        // Build the paper reference from this provider event, never from Live.
-        let provider_signal = build_poke_signal(event, None).0;
-        self.process_event_internal(event, &provider_signal, strategy_version, adaptive, accepted, true)
+        self.process_event_internal(event, adaptive, accepted)
     }
 
     /// Legacy direct injection is test-only. Production handlers must use the
@@ -1664,21 +1661,18 @@ impl PaperSession {
     pub fn process_event_with_adaptive_decision(
         &mut self,
         event: &MarketEvent,
-        decision: &Signal,
-        strategy_version: &str,
+        _decision: &Signal,
+        _strategy_version: &str,
         adaptive_decision: Option<&crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
     ) -> Option<(PaperMirrorRecord, Option<PaperTradeRecord>)> {
-        self.process_event_internal(event, decision, strategy_version, adaptive_decision, None, true)
+        self.process_event_internal(event, adaptive_decision, None)
     }
 
     fn process_event_internal(
         &mut self,
         event: &MarketEvent,
-        decision: &Signal,
-        strategy_version: &str,
         adaptive_decision: Option<&crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
         scanner_decision: Option<&ScannerPokeDecision>,
-        require_poke_decision: bool,
     ) -> Option<(PaperMirrorRecord, Option<PaperTradeRecord>)> {
         if !self.is_active() { return None; }
         let key = format!("{}::{}", event.venue, event.symbol);
@@ -1707,12 +1701,9 @@ impl PaperSession {
                 && account.latest_adaptive_decision_ts_ms == Some(event.ts_ms)
                 && account.latest_adaptive_decision_event_id.as_deref() == Some(event.event_id.as_str())
         });
-        let (poke_signal, poke_strategy_version) = if require_poke_decision {
-            // Poke records and executes its own adaptive vector and provider quote gate.
-            build_poke_signal(event, exact_adaptive_decision)
-        } else {
-            (decision.clone(), strategy_version.to_owned())
-        };
+        // Poke builds its execution signal only from the provider event and
+        // the exact Scanner decision. No Live signal or Live diagnostics enter.
+        let (poke_signal, poke_strategy_version) = build_poke_signal(event, exact_adaptive_decision);
         Some(account.process(event, &poke_signal, cycle_id, &poke_strategy_version, exact_adaptive_decision, scanner_decision))
     }
     pub fn snapshot(&self) -> PaperSessionSnapshot {

@@ -8002,11 +8002,6 @@ pub(crate) async fn ingest(
     });
     let mut decision_record = None;
     let mut actual_signal: Option<Signal> = None;
-    // Keep the market-evidence signal available to Poke even when the
-    // independent state-paced Live position-risk path emits a close and clears
-    // actual_signal. Poke must still evaluate its own adaptive decision and
-    // protective exits for this exact provider event.
-    let mut poke_reference_signal: Option<Signal> = None;
     let mut learned_signal_for_exit: Option<Signal> = None;
     let mut new_position: Option<crate::state_paced::PositionRecord<7>> = None;
     let mut entry_trace: Option<crate::state_paced::WeightedEntryTrace> = None;
@@ -10654,7 +10649,6 @@ pub(crate) async fn ingest(
                         if market_mechanics_decision.is_some() {
                             learned_signal_for_exit = Some(signal.clone());
                         }
-                        poke_reference_signal = Some(signal.clone());
                         actual_signal = Some(signal);
                         if let (Some(risk), Some(daily_loss_bps)) =
                             (config.position_risk.as_ref(), daily_realized_loss_bps)
@@ -11108,14 +11102,10 @@ pub(crate) async fn ingest(
         return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"state lock poisoned"})));
     }
 
-    // Operating cycles and paper sessions remain state documents only. Detailed
-    // per-event paper decisions/trades are intentionally not inserted into Mongo.
-    // A Live hard-risk close may intentionally clear actual_signal after
-    // the event's market signal has been computed. Do not let that Live-only
-    // state transition suppress owner-scoped Poke paper processing.
-    let signal = actual_signal.as_ref().or(poke_reference_signal.as_ref());
-    let mut cycle_updates = Vec::new();
-    if let Some(signal) = signal {
+    // Operating-cycle observations remain driven by the Live signal.
+    // They are deliberately separate from the independent Poke paper pipeline.
+    if let Some(signal) = actual_signal.as_ref() {
+        let mut cycle_updates = Vec::new();
         {
             let mut cycles = s.active_cycles.lock().await;
             for (owner_uid, cycle) in cycles.iter_mut() {
@@ -11146,15 +11136,6 @@ pub(crate) async fn ingest(
                 }
             }
         }
-    }
-    if let Err(error) = process_card_poke_market_event(&s, &event, &owned_worker_keys, &completed_worker_keys, &card_poke_adaptive_decisions).await {
-            tracing::error!(error=%error, venue=%event.venue, symbol=%event.symbol, "instrument-card Poke event checkpoint failed");
-            card_poke_event_error = Some(error);
-        }
-        // Global Scanner discovery is not an execution authorization. Poke decisions
-        // are processed only by the authenticated owner's explicitly configured
-        // active_paper_sessions below; unconfigured discovered instruments remain
-        // research-only and cannot acquire synthetic paper accounts.
         for (owner_uid, cycle) in cycle_updates {
             if let Err(error) = persist_operating_cycle_observation(&s, &owner_uid, &cycle).await {
                 tracing::error!(error=%error,owner_uid=%owner_uid,
@@ -11164,89 +11145,95 @@ pub(crate) async fn ingest(
                 })));
             }
         }
+    }
 
-        let paper_updates = {
-            let sessions = s.active_paper_sessions.lock().await;
-            sessions.iter().filter_map(|(owner_uid, current_paper)| {
-                let mut paper = poke_staged_sessions.get(owner_uid).cloned()
-                    .unwrap_or_else(|| current_paper.clone());
-                let worker_keys = paper.instrument_worker_keys(owner_uid);
-                let owns_instrument_worker = worker_keys.iter()
-                    .any(|key| key.broker.eq_ignore_ascii_case(&event.venue)
-                        && key.instrument.eq_ignore_ascii_case(&event.symbol)
-                        && owned_worker_keys.contains(key));
-                if !owns_instrument_worker { return None; }
+    // Poke always processes an accepted provider event for its own leased
+    // owner/instrument workers. It does not wait for a Live signal or Live
+    // position decision; missing Scanner instructions remain neutral while
+    // protective paper exits continue to be evaluated.
+    if let Err(error) = process_card_poke_market_event(
+        &s, &event, &owned_worker_keys, &completed_worker_keys, &card_poke_adaptive_decisions,
+    ).await {
+        tracing::error!(error=%error, venue=%event.venue, symbol=%event.symbol,
+            "instrument-card Poke event checkpoint failed");
+        card_poke_event_error = Some(error);
+    }
 
-                // Poke timing predictions are generated from the same owner's
-                // validated edge/calibration and attached only to the exact
-                // provider activity bar closed by this event. Never borrow the
-                // funded-account Mechanics timing outbox or its learner.
-                let adaptive_decision = poke_adaptive_decisions.get(owner_uid).cloned()
-                    .or_else(|| paper.adaptive_decision_for_event(&event));
-                let scanner_decision = paper.scanner_decision_for_event(
-                    owner_uid, &event, adaptive_decision.as_ref(),
-                );
-                let poke_timing_draft = adaptive_decision.as_ref()
-                    .and_then(|adaptive| worker_keys.into_iter().find_map(|worker_key| {
-                        let completed_bar = completed_worker_keys.iter()
-                            .find(|(completed_key, result)| completed_key == &worker_key
-                                && result.bar_completed
-                                && result.closed_at_ms == event.ts_ms)?;
-                        paper.poke_timing_prediction_draft(
-                            &event, adaptive, completed_bar.1.bar_sequence,
-                        ).map(|draft| (worker_key, draft))
-                    }));
+    let paper_updates = {
+        let sessions = s.active_paper_sessions.lock().await;
+        sessions.iter().filter_map(|(owner_uid, current_paper)| {
+            let mut paper = poke_staged_sessions.get(owner_uid).cloned()
+                .unwrap_or_else(|| current_paper.clone());
+            let worker_keys = paper.instrument_worker_keys(owner_uid);
+            let owns_instrument_worker = worker_keys.iter()
+                .any(|key| key.broker.eq_ignore_ascii_case(&event.venue)
+                    && key.instrument.eq_ignore_ascii_case(&event.symbol)
+                    && owned_worker_keys.contains(key));
+            if !owns_instrument_worker { return None; }
 
-                paper.process_event_with_scanner_decision(
-                    owner_uid, &event, &s.signal_strategy_version, scanner_decision.as_ref(),
-                ).map(|(decision, trade)| (
-                    owner_uid.clone(), paper, decision, trade, poke_timing_draft,
-                ))
-            }).collect::<Vec<_>>()
-        };
-        for (owner_uid, paper, decision, trade, poke_timing_draft) in paper_updates {
-            // Insert-once event/trade history is durable before advancing the
-            // session checkpoint. A retry after a crash cannot duplicate a fill.
-            if let Err(error) = persist_poke_decision_once(&s, &owner_uid, &decision).await {
-                tracing::error!(error=%error,owner_uid=%owner_uid,event_id=%decision.event_id,
-                    "Poke decision history persistence failed");
+            let adaptive_decision = poke_adaptive_decisions.get(owner_uid).cloned()
+                .or_else(|| paper.adaptive_decision_for_event(&event));
+            let scanner_decision = paper.scanner_decision_for_event(
+                owner_uid, &event, adaptive_decision.as_ref(),
+            );
+            let poke_timing_draft = adaptive_decision.as_ref()
+                .and_then(|adaptive| worker_keys.into_iter().find_map(|worker_key| {
+                    let completed_bar = completed_worker_keys.iter()
+                        .find(|(completed_key, result)| completed_key == &worker_key
+                            && result.bar_completed && result.closed_at_ms == event.ts_ms)?;
+                    paper.poke_timing_prediction_draft(
+                        &event, adaptive, completed_bar.1.bar_sequence,
+                    ).map(|draft| (worker_key, draft))
+                }));
+
+            paper.process_event_with_scanner_decision(
+                owner_uid, &event, scanner_decision.as_ref(),
+            ).map(|(decision, trade)| (
+                owner_uid.clone(), paper, decision, trade, poke_timing_draft,
+            ))
+        }).collect::<Vec<_>>()
+    };
+    for (owner_uid, paper, decision, trade, poke_timing_draft) in paper_updates {
+        if let Err(error) = persist_poke_decision_once(&s, &owner_uid, &decision).await {
+            tracing::error!(error=%error,owner_uid=%owner_uid,event_id=%decision.event_id,
+                "Poke decision history persistence failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"Poke decision history persistence failed","checkpoint_persisted":checkpoint_persisted
+            })));
+        }
+        if let Some(trade) = trade.as_ref() {
+            if let Err(error) = persist_poke_trade_once(&s, &owner_uid, trade).await {
+                tracing::error!(error=%error,owner_uid=%owner_uid,exit_event_id=%trade.exit_event_id,
+                    "Poke trade history persistence failed");
                 return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                    "error":"Poke decision history persistence failed","checkpoint_persisted":checkpoint_persisted
+                    "error":"Poke trade history persistence failed","checkpoint_persisted":checkpoint_persisted
                 })));
-            }
-            if let Some(trade) = trade.as_ref() {
-                if let Err(error) = persist_poke_trade_once(&s, &owner_uid, trade).await {
-                    tracing::error!(error=%error,owner_uid=%owner_uid,exit_event_id=%trade.exit_event_id,
-                        "Poke trade history persistence failed");
-                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                        "error":"Poke trade history persistence failed","checkpoint_persisted":checkpoint_persisted
-                    })));
-                }
-            }
-            if let Err(error) = persist_paper_account_checkpoint(&s, &owner_uid, &paper, &event).await {
-                tracing::error!(error=%error,owner_uid=%owner_uid,
-                    "Poke simulated account state upsert failed");
-                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                    "error":"Poke simulated account state persistence failed","checkpoint_persisted":checkpoint_persisted
-                })));
-            }
-            poke_staged_sessions.insert(owner_uid.clone(), paper);
-            if let Some((worker_key, draft)) = poke_timing_draft {
-                match s.instrument_workers.record_mechanics_timing_draft(&worker_key, draft).await {
-                    Ok(true) => {}
-                    Ok(false) => tracing::debug!(
-                        owner=%worker_key.owner, broker=%worker_key.broker,
-                        account=%worker_key.account, instrument=%worker_key.instrument,
-                        "Poke timing prediction was not attached to its exact worker activity bar"
-                    ),
-                    Err(error) => tracing::warn!(
-                        owner=%worker_key.owner, broker=%worker_key.broker,
-                        account=%worker_key.account, instrument=%worker_key.instrument,
-                        %error, "Poke-owned timing prediction checkpoint failed"
-                    ),
-                }
             }
         }
+        if let Err(error) = persist_paper_account_checkpoint(&s, &owner_uid, &paper, &event).await {
+            tracing::error!(error=%error,owner_uid=%owner_uid,
+                "Poke simulated account state upsert failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"Poke simulated account state persistence failed","checkpoint_persisted":checkpoint_persisted
+            })));
+        }
+        poke_staged_sessions.insert(owner_uid.clone(), paper);
+        if let Some((worker_key, draft)) = poke_timing_draft {
+            match s.instrument_workers.record_mechanics_timing_draft(&worker_key, draft).await {
+                Ok(true) => {}
+                Ok(false) => tracing::debug!(
+                    owner=%worker_key.owner, broker=%worker_key.broker,
+                    account=%worker_key.account, instrument=%worker_key.instrument,
+                    "Poke timing prediction was not attached to its exact worker activity bar"
+                ),
+                Err(error) => tracing::warn!(
+                    owner=%worker_key.owner, broker=%worker_key.broker,
+                    account=%worker_key.account, instrument=%worker_key.instrument,
+                    %error, "Poke-owned timing prediction checkpoint failed"
+                ),
+            }
+        }
+    }
 
     // Publish staged Poke state only after MongoDB has accepted the event
     // decision, optional trade, account checkpoint, and adaptive checkpoint.
@@ -16234,7 +16221,7 @@ async fn process_card_poke_market_event(
             })
         });
         let Some((decision, trade)) = paper.process_event_with_scanner_decision(
-            &owner, event, &s.signal_strategy_version, scanner_decision.as_ref(),
+            &owner, event, scanner_decision.as_ref(),
         ) else { continue; };
         persist_poke_decision_once(s, &owner, &decision).await?;
         if let Some(trade) = trade.as_ref() {

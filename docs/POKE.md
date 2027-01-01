@@ -297,3 +297,9 @@ passing**; exact-HEAD Rust and MongoDB CI verification remains pending.
 
 - Both global and instrument-card Poke now retain staged learner mutations when an accepted event matures prior forward outcomes but does not emit a new directional decision. When the adaptive checkpoint interval is due, the updated owner/session learner state is persisted before the staged cache is published.
 - This prevents matured labels, calibration and edge-lifecycle updates from being discarded merely because the current Scanner output is neutral.
+
+
+### Poke provider-event independence from Live
+
+- The global and card Poke event handlers now run for accepted provider events regardless of whether the separate Live decision path produced a signal, closed a position, or held Live at WAIT. Operating-cycle observations remain gated by Live signals; Poke is not.
+- The production paper-session API no longer accepts a Live signal or Live strategy version. Poke builds its own neutral/directional execution signal solely from the provider quote and the validated owner/session/event-bound Scanner decision. A missing decision remains neutral while existing protective paper exits continue to process.
