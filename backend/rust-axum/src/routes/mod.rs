@@ -107,6 +107,7 @@ fn broker_quote_market_definition(
                 contract_multiplier: spec.contract_multiplier,
                 tick_size: spec.tick_size,
                 quantity_step: spec.quantity_step,
+                activity_threshold: None,
                 expiry_ts_ms: None,
                 strike_price: None,
                 option_right: None,
