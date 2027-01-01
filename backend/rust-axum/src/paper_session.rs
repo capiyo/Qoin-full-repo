@@ -3377,6 +3377,12 @@ mod tests {
         let mut paused_quote_gap = event(1_500, None, None);
         paused_quote_gap.event_id = "pause-entry-cancel".into();
         session.process_event_with_scanner_decision("owner-a", &paused_quote_gap, None).unwrap();
+        session.resume();
+        let resumed_quote = event(1_600, Some(99.9), Some(100.1));
+        session.process_event_with_scanner_decision("owner-a", &resumed_quote, None).unwrap();
+        assert!(!session.snapshot().accounts[0].has_open_position,
+            "a pending entry cancelled by pause must not reappear after resume");
+        session.pause();
 
         let account = session.accounts.get_mut("venue-a::BTCUSDT").unwrap();
         account.position = Some(OpenPosition {
