@@ -23,7 +23,7 @@ struct AlpacaSession {
     http: reqwest::Client,
     credentials: BrokerEnvironment,
     base_url: &'static str,
-    data_url: &'static str,
+    data_url: String,
     environment: String,
 }
 
@@ -79,7 +79,7 @@ impl AlpacaBrokerAdapter {
                 "ALPACA_DATA_URL must be https://data.alpaca.markets".into()
             ));
         }
-        Ok(AlpacaSession { http, credentials, base_url, data_url:"https://data.alpaca.markets", environment })
+        Ok(AlpacaSession { http, credentials, base_url, data_url, environment })
     }
 
     fn decimal(value: &Value, keys: &[&str]) -> Option<Decimal> {
@@ -129,7 +129,7 @@ impl AlpacaBrokerAdapter {
             .ok_or_else(|| ContractError::InvalidAccount("Alpaca owner credentials are unavailable".into()))?;
         let api_key = credentials.api_key().ok_or_else(|| ContractError::InvalidAccount("Alpaca API key is missing".into()))?;
         let api_secret = credentials.api_secret().ok_or_else(|| ContractError::InvalidAccount("Alpaca API secret is missing".into()))?;
-        let origin = if data_api { session.data_url } else { session.base_url };
+        let origin = if data_api { session.data_url.as_str() } else { session.base_url };
         let mut request = session.http.request(method, format!("{origin}{path}"))
             .header("APCA-API-KEY-ID", api_key)
             .header("APCA-API-SECRET-KEY", api_secret)
