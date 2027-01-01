@@ -16343,7 +16343,9 @@ pub(crate) async fn restore_active_card_poke_sessions(s: &AppState) -> Result<us
         .map(|(key, session)| (key.clone(), session.clone())).collect::<Vec<_>>();
     for (key, session) in active {
         let owner = key.split('|').next().unwrap_or_default();
-        if session.is_active() && !session.is_paused() {
+        if session.is_running() {
+            // Paused card sessions retain their worker for protective exits;
+            // their own Scanner authorization remains disabled until resume.
             ensure_poke_worker_leases(s, owner, &session).await?;
         } else {
             stop_poke_worker_leases(s, owner, session.cycle_id_owned().as_deref()).await?;
