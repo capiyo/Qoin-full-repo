@@ -16195,7 +16195,7 @@ async fn process_card_poke_market_event(
     let matching = {
         let sessions = s.card_poke_sessions.lock().await;
         sessions.iter().filter_map(|(key, paper)| {
-            if !paper.is_active() || paper.is_paused() { return None; }
+            if !paper.is_running() { return None; }
             let owner = key.split('|').next()?.to_owned();
             let workers = paper.instrument_worker_keys(&owner);
             workers.iter().any(|worker| worker.broker.eq_ignore_ascii_case(&event.venue)
