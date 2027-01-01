@@ -802,6 +802,63 @@ pub(crate) async fn record_state_paced_execution(
 }
 
 
+async fn persist_archive_opportunity(
+    state: &AppState,
+    opportunity: &Document,
+    event_type: &str,
+    reason: &str,
+    metrics: Document,
+    now_ms: i64,
+) -> Result<(), String> {
+    let owner_uid = opportunity.get_str("owner_uid").map_err(|_| "Archive opportunity owner is missing")?;
+    let instrument_id = opportunity.get_str("instrument_id").map_err(|_| "Archive opportunity instrument is missing")?;
+    let strategy_version = opportunity.get_str("strategy_version").unwrap_or("baseline-v2");
+    let signal_ts_ms = opportunity.get_i64("signal_ts_ms").unwrap_or_default();
+    let lifecycle_state = opportunity.get_str("status").unwrap_or("unknown");
+    let event_id = format!("archive:{}:{}:{}:{}:{}:{}",
+        owner_uid, instrument_id, strategy_version, signal_ts_ms, event_type, lifecycle_state);
+    let events: Collection<Document> = state.database.collection("archive_event_outbox");
+    events.update_one(
+        doc! { "event_id": &event_id },
+        doc! { "$setOnInsert": {
+            "event_id": &event_id,
+            "event_type": event_type,
+            "owner_uid": owner_uid,
+            "instrument_id": instrument_id,
+            "strategy_version": strategy_version,
+            "signal_ts_ms": signal_ts_ms,
+            "lifecycle_state": lifecycle_state,
+            "reason": reason,
+            "metrics": metrics,
+            "created_at_ms": now_ms,
+            "delivery_state": "pending",
+            "attempt_count": 0_i64
+        }},
+        Some(UpdateOptions::builder().upsert(true).build()),
+    ).await.map_err(|error| format!("Archive lifecycle outbox persistence failed: {error}"))?;
+    let symbol = opportunity.get_str("native_symbol").unwrap_or_default().to_ascii_uppercase();
+    let _ = state.stream.send(serde_json::json!({
+        "type": "archive.opportunity.updated",
+        "event_id": event_id,
+        "symbol": symbol,
+        "instrument_id": instrument_id,
+        "server_ts_ms": now_ms
+    }));
+    Ok(())
+}
+
+fn archive_opportunity_metrics(opportunity: &Document) -> Document {
+    doc! {
+        "gross_edge_bps": opportunity.get("gross_edge_bps").cloned().unwrap_or(mongodb::bson::Bson::Null),
+        "net_edge_bps": opportunity.get("net_edge_bps").cloned().unwrap_or(mongodb::bson::Bson::Null),
+        "spread_cost_bps": opportunity.get("spread_cost_bps").cloned().unwrap_or(mongodb::bson::Bson::Null),
+        "commission_cost_bps": opportunity.get("commission_cost_bps").cloned().unwrap_or(mongodb::bson::Bson::Null),
+        "slippage_cost_bps": opportunity.get("slippage_cost_bps").cloned().unwrap_or(mongodb::bson::Bson::Null),
+        "validation_state": opportunity.get_str("validation_state").unwrap_or("unknown"),
+        "execution_status": opportunity.get_str("execution_status").unwrap_or("not_dispatched")
+    }
+}
+
 async fn record_scanner_opportunity_status(
     state: &AppState,
     controls: &Collection<Document>,
@@ -2610,38 +2667,17 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         continue;
                     }
 
-                    // Persist a private, owner-scoped Archive update before sending
-                    // a privacy-safe websocket invalidation. Clients then reload through
-                    // their authenticated Archive API; no account evidence is broadcast.
-                    let archive_event_id=format!("archive:{}:{}:{}:{}",
-                        owner_uid,instrument_id,strategy_version,signal_ts_ms);
-                    let archive_events:Collection<Document>=state.database.collection("archive_event_outbox");
-                    if let Err(error)=archive_events.update_one(
-                        doc!{"event_id":&archive_event_id},
-                        doc!{"$setOnInsert":{
-                            "event_id":&archive_event_id,
-                            "event_type":"opportunity_validated",
-                            "owner_uid":&owner_uid,
-                            "instrument_id":&instrument_id,
-                            "strategy_version":&strategy_version,
-                            "signal_ts_ms":signal_ts_ms,
-                            "created_at_ms":promotion_now_ms,
-                            "delivery_state":"pending",
-                            "attempt_count":0_i64
-                        }},
-                        Some(UpdateOptions::builder().upsert(true).build())
+                    // Archive add/validation is durably recorded before notifying clients.
+                    if let Err(error) = persist_archive_opportunity(
+                        &state,
+                        &opportunity,
+                        "opportunity_validated",
+                        "scanner_promoted_fresh_cost_and_risk_validated_signal",
+                        archive_opportunity_metrics(&opportunity),
+                        promotion_now_ms,
                     ).await {
-                        tracing::warn!(error=%error,owner_uid=%owner_uid,instrument_id=%instrument_id,
-                            "Archive update outbox persistence failed; durable opportunity remains available");
-                    } else {
-                        let symbol=candidate.get_str("native_symbol").unwrap_or_default().to_ascii_uppercase();
-                        let _=state.stream.send(serde_json::json!({
-                            "type":"archive.opportunity.updated",
-                            "event_id":archive_event_id,
-                            "symbol":symbol,
-                            "instrument_id":instrument_id,
-                            "server_ts_ms":promotion_now_ms
-                        }));
+                        tracing::warn!(error=%error, owner_uid=%owner_uid, instrument_id=%instrument_id,
+                            "Archive lifecycle event persistence failed; durable opportunity remains available");
                     }
 
                     // Dispatch only after the opportunity is durably promoted and
@@ -2665,19 +2701,36 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                 // Expire opportunities as soon as either their explicit TTL or the
                 // originating signal freshness window elapses. This prevents old
                 // validated records remaining active in Archive or Live N.
+                let expiry_filter = doc! {
+                    "owner_uid": &owner_uid,
+                    "status": "active",
+                    "$or": [
+                        { "expires_at_ms": { "$lte": cleanup_now_ms } },
+                        { "signal_ts_ms": { "$lt": cleanup_fresh_cutoff_ms } },
+                        { "validation_evidence_expires_at_ms": { "$lte": cleanup_now_ms } },
+                        { "validation_evidence_expires_at_ms": { "$exists": false } },
+                        { "validation_evidence_observed_at_ms": { "$lt": cleanup_fresh_cutoff_ms } },
+                        { "validation_evidence_observed_at_ms": { "$exists": false } }
+                    ]
+                };
+                let expired_cursor = match opportunities.find(expiry_filter.clone(), None).await {
+                    Ok(cursor) => cursor,
+                    Err(error) => {
+                        tracing::warn!(error=%error, owner_uid=%owner_uid,
+                            "scanner opportunity expiry candidates could not be loaded");
+                        continue;
+                    }
+                };
+                let expired_opportunities: Vec<Document> = match expired_cursor.try_collect().await {
+                    Ok(values) => values,
+                    Err(error) => {
+                        tracing::warn!(error=%error, owner_uid=%owner_uid,
+                            "scanner opportunity expiry cursor failed");
+                        continue;
+                    }
+                };
                 if let Err(error) = opportunities.update_many(
-                    doc! {
-                        "owner_uid": &owner_uid,
-                        "status": "active",
-                        "$or": [
-                            { "expires_at_ms": { "$lte": cleanup_now_ms } },
-                            { "signal_ts_ms": { "$lt": cleanup_fresh_cutoff_ms } },
-                            { "validation_evidence_expires_at_ms": { "$lte": cleanup_now_ms } },
-                            { "validation_evidence_expires_at_ms": { "$exists": false } },
-                            { "validation_evidence_observed_at_ms": { "$lt": cleanup_fresh_cutoff_ms } },
-                            { "validation_evidence_observed_at_ms": { "$exists": false } }
-                        ]
-                    },
+                    expiry_filter,
                     doc! { "$set": {
                         "status": "expired",
                         "validation_state": "expired",
@@ -2689,6 +2742,20 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                 ).await {
                     tracing::warn!(error=%error, owner_uid=%owner_uid,
                         "scanner opportunity expiry sweep failed");
+                } else {
+                    for mut expired in expired_opportunities {
+                        expired.insert("status", "expired");
+                        expired.insert("validation_state", "expired");
+                        expired.insert("expired_at_ms", cleanup_now_ms);
+                        let reason = "signal_or_owner_evidence_ttl_or_freshness_elapsed";
+                        if let Err(error) = persist_archive_opportunity(
+                            &state, &expired, "opportunity_removed", reason,
+                            archive_opportunity_metrics(&expired), cleanup_now_ms,
+                        ).await {
+                            tracing::warn!(error=%error, owner_uid=%owner_uid,
+                                "Archive expiry lifecycle event persistence failed");
+                        }
+                    }
                 }
 
                 // Numeric millisecond expiry fields cannot use MongoDB's Date-based TTL
