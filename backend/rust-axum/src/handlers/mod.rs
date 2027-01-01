@@ -1477,7 +1477,7 @@ pub(crate) async fn start_operating_cycle(State(s): State<AppState>, headers: He
     }
     if let Err(error) = ensure_poke_worker_leases(&s, &owner_uid, &worker_session).await {
         tracing::error!(error=%error, owner_uid=%owner_uid, "Poke worker lease startup failed");
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke worker leases could not be established"})));
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":format!("Poke worker leases could not be established: {error}"),"execution_blocked":true})));
     }
     _lifecycle_guard.release().await;
     (StatusCode::OK, Json(serde_json::to_value(snapshot).unwrap_or_default()))
@@ -1557,7 +1557,7 @@ pub(crate) async fn resume_operating_cycle(State(s): State<AppState>, headers: H
     drop(sessions);
     if let Err(error) = ensure_poke_worker_leases(&s, &owner_uid, &worker_session).await {
         tracing::error!(error=%error, owner_uid=%owner_uid, "Poke worker lease resume failed");
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke worker leases could not be resumed"})));
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":format!("Poke worker leases could not be resumed: {error}"),"execution_blocked":true})));
     }
     _lifecycle_guard.release().await;
     (StatusCode::OK, Json(serde_json::to_value(snapshot).unwrap_or_default()))
@@ -16447,7 +16447,7 @@ pub(crate) async fn start_instrument_poke(
         let _=persist_card_poke_session(&s,&owner,&session_key,&stopped,false).await;
         s.card_poke_sessions.lock().await.remove(&key);
         tracing::error!(%error,"instrument Poke worker leases unavailable");
-        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"instrument Poke workers could not be leased"})));
+        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":format!("instrument Poke workers could not be leased: {error}"),"execution_blocked":true})));
     }
     (StatusCode::OK,Json(card_poke_response(&symbol,&venue,&paper)))
 }
@@ -16479,7 +16479,7 @@ async fn control_instrument_poke(
     if paper.is_active() && !paper.is_paused() {
         if let Err(error)=ensure_poke_worker_leases(s,&owner,&paper).await {
             tracing::error!(%error,"instrument Poke resume worker lease failed");
-            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"instrument Poke workers could not resume"})));
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":format!("instrument Poke workers could not resume: {error}"),"execution_blocked":true})));
         }
     } else if let Err(error)=stop_poke_worker_leases(s,&owner,paper.cycle_id_owned().as_deref()).await {
         tracing::error!(%error,"instrument Poke worker fencing failed");

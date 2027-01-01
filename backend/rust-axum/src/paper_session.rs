@@ -5,7 +5,6 @@
 use crate::MarketEvent;
 use qoin_vector_engine::{Decision, RejectReason, Signal};
 #[cfg(test)]
-use qoin_vector_engine::DecisionDiagnostics;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use crate::instrument_workers::InstrumentWorkerKey;
@@ -1256,6 +1255,7 @@ impl PaperSession {
             || (persisted.0 == local.0 && persisted.1 > local.1)
     }
 
+    #[cfg(test)]
     pub fn instrument_activity_unit(&self, key: &InstrumentWorkerKey) -> Option<crate::adaptive_timing::ActivityUnit> {
         self.accounts.values().find(|account|
             account.config.venue == key.broker && account.config.symbol == key.instrument
@@ -1268,11 +1268,6 @@ impl PaperSession {
         ).map(|account| account.config.clone())
     }
 
-    pub fn instrument_activity_threshold(&self, key: &InstrumentWorkerKey) -> Option<f64> {
-        self.accounts.values().find(|account|
-            account.config.venue == key.broker && account.config.symbol == key.instrument
-        ).and_then(|account| account.config.activity_threshold)
-    }
 
     pub fn adaptive_checkpoint_due(&self, event: &MarketEvent) -> bool {
         let key = format!("{}::{}", event.venue, event.symbol);
@@ -1383,9 +1378,6 @@ impl PaperSession {
         })
     }
 
-    pub fn process_event(&mut self, event: &MarketEvent, decision: &Signal, strategy_version: &str) -> Option<(PaperMirrorRecord, Option<PaperTradeRecord>)> {
-        self.process_event_internal(event, decision, strategy_version, None, false)
-    }
 
     pub fn process_event_with_adaptive_decision(
         &mut self,
