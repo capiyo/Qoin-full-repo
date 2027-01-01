@@ -222,6 +222,7 @@ mod broker_quote_market_definition_tests {
             contract_multiplier: Decimal::ONE,
             tick_size: Decimal::new(1, 1),
             quantity_step: Decimal::new(1, 3),
+            activity_threshold: None,
             expiry_ts_ms: None,
             strike_price: None,
             option_right: None,
