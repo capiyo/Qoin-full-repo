@@ -1636,10 +1636,9 @@ pub(crate) async fn pause_operating_cycle(State(s): State<AppState>, headers: He
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke ledger pause persistence failed"})));
     }
     drop(sessions);
-    if let Err(error) = stop_poke_worker_leases(&s, &owner_uid, paused_cycle_id.as_deref()).await {
-        tracing::error!(error=%error, owner_uid=%owner_uid, "Poke worker pause fencing failed");
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke worker leases could not be paused"})));
-    }
+    // Keep the exact worker lease alive while paused: the learner and new
+    // entries are suspended, but provider quotes must still reach protective exits.
+    // A true stop, unlike pause, releases the lease after archiving the ledger.
     _lifecycle_guard.release().await;
     (StatusCode::OK, Json(serde_json::to_value(snapshot).unwrap_or_default()))
 }
@@ -16555,7 +16554,10 @@ async fn control_instrument_poke(
         tracing::error!(%error,"instrument Poke lifecycle persistence failed");
         return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"instrument Poke lifecycle could not be persisted"})));
     }
-    if paper.is_active() && !paper.is_paused() {
+    if action == "pause" {
+        // Preserve the worker lease so the paused card can still receive quotes
+        // and execute protective/reduce-only exits; its learner remains frozen.
+    } else if action == "resume" {
         if let Err(error)=ensure_poke_worker_leases(s,&owner,&paper).await {
             tracing::error!(%error,"instrument Poke resume worker lease failed; restoring paused state");
             paper.pause();
@@ -16567,9 +16569,11 @@ async fn control_instrument_poke(
             s.card_poke_sessions.lock().await.insert(key.clone(),paper.clone());
             return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":format!("instrument Poke workers could not resume: {error}"),"execution_blocked":true,"lifecycle_rolled_back":true})));
         }
-    } else if let Err(error)=stop_poke_worker_leases(s,&owner,paper.cycle_id_owned().as_deref()).await {
-        tracing::error!(%error,"instrument Poke worker fencing failed");
-        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"instrument Poke workers could not be fenced"})));
+    } else if action == "stop" {
+        if let Err(error)=stop_poke_worker_leases(s,&owner,paper.cycle_id_owned().as_deref()).await {
+            tracing::error!(%error,"instrument Poke worker fencing failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"instrument Poke workers could not be fenced"})));
+        }
     }
     {
         let mut sessions = s.card_poke_sessions.lock().await;
