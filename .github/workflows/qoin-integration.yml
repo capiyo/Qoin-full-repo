@@ -253,6 +253,12 @@ jobs:
           curl -fsS http://127.0.0.1:8080/api/v1/poke/config -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-config-roundtrip.json
           jq -e '.config.minimum_observations == 1 and .config.minimum_signal_evaluations == 1 and .config.session_minutes == 0 and .config.mode == "paper"' /tmp/poke-config-roundtrip.json
           jq -e '.config.paper_accounts[0].quote_currency == "USDT" and .config.paper_accounts[0].activity_unit == "volume" and .config.paper_accounts[0].activity_threshold == 0.000001 and .config.paper_accounts[0].quantity_step == 0.000001 and .config.paper_accounts[0].contract_multiplier == 1' /tmp/poke-config-roundtrip.json
+          MISSING_METADATA_POKE_CONFIG='{"minimum_observations":1,"minimum_signal_evaluations":1,"session_minutes":0,"mode":"paper","paper_accounts":[{"symbol":"UNLISTED","venue":"ci-poke","quote_currency":"USD","initial_cash":20000,"notional_per_trade":2000,"contract_multiplier":1,"quantity_step":0.01,"reinvest_profits":true,"fee_bps":10,"slippage_bps":5,"execution_latency_ms":0,"max_order_age_ms":60000}]}'
+          missing_metadata_status=$(curl -sS -o /tmp/poke-missing-metadata.json -w '%{http_code}' -X PUT http://127.0.0.1:8080/api/v1/poke/config -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data "$MISSING_METADATA_POKE_CONFIG")
+          test "$missing_metadata_status" = "422"
+          jq -e '.execution_blocked == true and (.error | contains("validated provider instrument metadata is unavailable"))' /tmp/poke-missing-metadata.json
+          curl -fsS http://127.0.0.1:8080/api/v1/poke/config -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-config-after-missing-metadata.json
+          jq -e '.config.paper_accounts | length == 1 and .[0].symbol == "BTCUSDT"' /tmp/poke-config-after-missing-metadata.json
           curl -fsS -X PUT http://127.0.0.1:8080/api/v1/poke/config -H 'content-type: application/json' -H "authorization: Bearer $OTHER_BACKTEST_AUTH_TOKEN" --data "$POKE_CONFIG" >/tmp/poke-config-owner-b.json
           # An authenticated first-time owner must receive an idle session
           # snapshot rather than a 404, allowing both clients to hydrate config.
@@ -271,6 +277,10 @@ jobs:
           test "$POKE_CYCLE_A" != "$POKE_CYCLE_B"
           jq -e '.active == true and .paused == false and .live_execution_enabled == false and (.accounts | length) == 1' /tmp/poke-owner-a.json
           jq -e '.active == true and .paused == false and .live_execution_enabled == false and (.accounts | length) == 1' /tmp/poke-owner-b.json
+          # An unconfigured card instrument cannot inherit the BTCUSDT account.
+          unconfigured_card_status=$(curl -sS -o /tmp/poke-card-unconfigured.json -w '%{http_code}' -X POST http://127.0.0.1:8081/internal/poke/instrument/start -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"ETHUSDT","venue":"ci-poke"}')
+          test "$unconfigured_card_status" = "409"
+          jq -e '.execution_blocked == true and (.error | contains("configure and save this exact provider/instrument"))' /tmp/poke-card-unconfigured.json
           # Instrument-card Poke must use this owner's exact saved account
           # configuration, but own a separate session and worker lifecycle.
           curl -fsS -X POST http://127.0.0.1:8081/internal/poke/instrument/start -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"BTCUSDT","venue":"ci-poke"}' >/tmp/poke-card-start.json
