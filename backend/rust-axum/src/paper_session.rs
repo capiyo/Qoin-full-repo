@@ -262,6 +262,10 @@ struct OpenPosition {
     /// Net P&L already realized by partial exits of this position.
     #[serde(default)]
     adaptive_realized_net_pnl: f64,
+    #[serde(default)]
+    funding_paid: f64,
+    #[serde(default)]
+    last_funding_accrual_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -283,6 +287,19 @@ pub struct PaperOrderLifecycle {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaperFundingCostRecord {
+    pub event_id: String,
+    pub ts_ms: i64,
+    pub funding_rate: f64,
+    pub interval_count: u32,
+    pub position_notional: f64,
+    /// Positive is a cost paid; negative is a funding credit received.
+    pub amount: f64,
+    pub source: String,
+    pub source_reference: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct PendingPaperAdaptiveExecutionOutcome {
     decision_id: String,
     entry_ts_ms: i64,
@@ -297,6 +314,10 @@ struct PaperAccount {
     cash: f64,
     realized_pnl: f64,
     fees_paid: f64,
+    #[serde(default)]
+    funding_paid: f64,
+    #[serde(default)]
+    funding_cost_history: Vec<PaperFundingCostRecord>,
     position: Option<OpenPosition>,
     pending: Option<PendingAction>,
     #[serde(default)] latest_order: Option<PaperOrderLifecycle>,
@@ -357,7 +378,8 @@ impl PaperAccount {
     fn new(config: PaperAccountConfig) -> Self {
         Self {
             cash: config.initial_cash, peak_equity: config.initial_cash, config,
-            realized_pnl: 0.0, fees_paid: 0.0, position: None, pending: None,
+            realized_pnl: 0.0, fees_paid: 0.0, funding_paid: 0.0,
+            funding_cost_history: Vec::new(), position: None, pending: None,
             latest_order: None, order_history: Vec::new(),
             events: 0, decisions: 0, buy_signals: 0, sell_signals: 0, wait_signals: 0,
             entries: 0, exits: 0, wins: 0, losses: 0, net_winning_pnl: 0.0, net_losing_pnl: 0.0,
@@ -449,6 +471,95 @@ impl PaperAccount {
             }
         }
         self.pending_adaptive_execution_outcomes = remaining;
+    }
+
+    fn apply_funding_costs(&mut self, event: &MarketEvent) -> Result<(), String> {
+        let is_funding_event = matches!(
+            event.event_type.trim().to_ascii_lowercase().as_str(),
+            "funding" | "funding_rate" | "funding_payment"
+        );
+        let Some(schedule) = self.config.cost_schedule.as_ref() else {
+            return if is_funding_event {
+                Err("provider funding event received without a persisted Poke cost schedule".to_owned())
+            } else { Ok(()) };
+        };
+        if schedule.funding.availability == crate::providers::cost_schedule::CostAvailability::NotApplicable {
+            return if is_funding_event {
+                Err("unexpected funding event for an instrument whose provider schedule marks funding not applicable".to_owned())
+            } else { Ok(()) };
+        }
+        if schedule.funding.availability != crate::providers::cost_schedule::CostAvailability::Available {
+            return Err("funding/financing cost schedule is unavailable".to_owned());
+        }
+        let multiplier = self.config.contract_multiplier;
+        let venue = self.config.venue.clone();
+        let symbol = self.config.symbol.clone();
+        let actual_rate = if is_funding_event {
+            Some(event.funding_rate
+                .filter(|rate| rate.is_finite() && *rate > -1.0 && *rate < 1.0)
+                .ok_or_else(|| "provider funding event is missing a finite rate in (-1, 1)".to_owned())?)
+        } else { None };
+        let (rate, interval_count, source, source_reference, next_funding_ts_ms) = if let Some(rate) = actual_rate {
+            let reference = format!("provider market event {}:{}:{}", venue, symbol, event.event_id);
+            self.config.cost_schedule.as_mut()
+                .ok_or_else(|| "Poke cost schedule disappeared while applying provider funding".to_owned())?
+                .apply_published_funding_observations(&[rate], &reference)?;
+            (rate, 1_u32, "published".to_owned(), reference, Some(event.ts_ms))
+        } else if is_funding_event {
+            let schedule = self.config.cost_schedule.as_ref().expect("validated cost schedule");
+            let rate = schedule.funding.value
+                .ok_or_else(|| "assumed provider funding schedule has no per-interval rate".to_owned())? / 10_000.0;
+            let reference = schedule.funding.source_reference.clone()
+                .unwrap_or_else(|| "provider default assumed funding schedule".to_owned());
+            (rate, 1_u32, "assumed".to_owned(), reference, Some(event.ts_ms))
+        } else {
+            let schedule = self.config.cost_schedule.as_ref().expect("validated cost schedule");
+            if schedule.funding.source != Some(crate::providers::cost_schedule::CostSource::Assumed) {
+                return Ok(());
+            }
+            let interval_ms = self.config.funding_interval_ms
+                .filter(|interval| *interval > 0)
+                .ok_or_else(|| "assumed funding schedule has no validated interval".to_owned())?;
+            let Some(position) = self.position.as_ref() else { return Ok(()); };
+            let last = position.last_funding_accrual_ms.unwrap_or(position.entry_ts_ms);
+            let intervals = event.ts_ms.saturating_sub(last) / interval_ms;
+            if intervals <= 0 { return Ok(()); }
+            let count = u32::try_from(intervals).unwrap_or(u32::MAX);
+            let rate = schedule.funding.value
+                .ok_or_else(|| "assumed provider funding schedule has no per-interval rate".to_owned())? / 10_000.0;
+            let reference = schedule.funding.source_reference.clone()
+                .unwrap_or_else(|| "provider default assumed funding schedule".to_owned());
+            (rate, count, "assumed".to_owned(), reference, Some(last.saturating_add(i64::from(count).saturating_mul(interval_ms))))
+        };
+        if !rate.is_finite() || rate <= -1.0 || rate >= 1.0 || interval_count == 0 {
+            return Err("funding rate or interval count is outside its valid range".to_owned());
+        }
+        let mark_price = self.position.as_ref()
+            .map(|position| self.last_bid.unwrap_or(position.entry_price))
+            .unwrap_or(0.0);
+        let position_notional = self.position.as_ref()
+            .map(|position| position.quantity * mark_price * multiplier)
+            .filter(|notional| notional.is_finite() && *notional >= 0.0)
+            .unwrap_or(0.0);
+        let amount = position_notional * rate * f64::from(interval_count);
+        if !amount.is_finite() { return Err("funding cost calculation is non-finite".to_owned()); }
+        if let Some(position) = self.position.as_mut() {
+            position.funding_paid += amount;
+            position.adaptive_realized_net_pnl -= amount;
+            position.last_funding_accrual_ms = next_funding_ts_ms;
+        }
+        self.cash -= amount;
+        self.realized_pnl -= amount;
+        self.funding_paid += amount;
+        self.funding_cost_history.push(PaperFundingCostRecord {
+            event_id: event.event_id.clone(), ts_ms: event.ts_ms, funding_rate: rate,
+            interval_count, position_notional, amount, source, source_reference,
+        });
+        if self.funding_cost_history.len() > 500 {
+            let excess = self.funding_cost_history.len() - 500;
+            self.funding_cost_history.drain(0..excess);
+        }
+        Ok(())
     }
 
     fn record_order(&mut self, mut order: PaperOrderLifecycle) {
@@ -821,6 +932,7 @@ impl PaperAccount {
                         position.entry_price = (position.entry_price * position.quantity + entry_price * quantity) / total;
                         position.quantity = total; position.entry_fee += fee;
                         position.adaptive_risk_budget += filled_notional;
+                        position.last_funding_accrual_ms = Some(event.ts_ms);
                         position.highest_bid = Some(position.highest_bid.unwrap_or(bid).max(bid));
                         position.stop_loss_price = self.config.stop_loss_bps.map(|bps| position.entry_price * (1.0 - bps / 10_000.0));
                         position.take_profit_price = self.config.take_profit_bps.map(|bps| position.entry_price * (1.0 + bps / 10_000.0));
@@ -849,6 +961,8 @@ impl PaperAccount {
                             adaptive_decision_id,
                             adaptive_risk_budget: filled_notional,
                             adaptive_realized_net_pnl: 0.0,
+                            funding_paid: 0.0,
+                            last_funding_accrual_ms: Some(event.ts_ms),
                         });
                     }
                     order_fill_quantity = Some(quantity); order_fill_price = Some(entry_price); order_fees = fee;
@@ -1435,6 +1549,9 @@ impl PaperSession {
         {
             return None;
         }
+        if account.apply_funding_costs(event).is_err() {
+            return None;
+        }
         account.last_event_ts_ms = Some(event.ts_ms);
         account.last_event_id = Some(event.event_id.clone());
         let cycle_id = self.cycle_id.as_deref().unwrap_or("unknown");
@@ -1496,7 +1613,8 @@ mod tests {
             stop_loss_bps: None, take_profit_bps: None, trailing_stop_bps: None,
             execution_latency_ms: 0, max_order_age_ms: 60_000,
             activity_unit: crate::adaptive_timing::ActivityUnit::Ticks, activity_threshold: None,
-            provider_metadata_fingerprint: None }
+            provider_metadata_fingerprint: None, funding_interval_ms: None,
+            cost_overrides: Default::default(), cost_schedule: None }
     }
     fn event(ts_ms: i64, bid: Option<f64>, ask: Option<f64>) -> MarketEvent {
         MarketEvent { event_id: format!("e{ts_ms}"), venue: "venue-a".into(), symbol: "BTCUSDT".into(),
@@ -1620,6 +1738,8 @@ mod tests {
             adaptive_decision_id: Some("test-schema:1000".into()),
             adaptive_risk_budget: 1_000.0,
             adaptive_realized_net_pnl: 125.0,
+            funding_paid: 0.0,
+            last_funding_accrual_ms: Some(1_100),
         };
 
         // Simulate a transient learner/checkpoint gap at close. The completed
