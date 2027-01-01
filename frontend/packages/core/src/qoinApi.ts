@@ -2025,6 +2025,7 @@ export type QoinPaperAccountSnapshot = {
   wins: number; losses: number; win_rate_pct: number; net_winning_pnl: number; net_losing_pnl: number;
   profit_factor: number | null; skipped_entries: number; has_open_position: boolean;
   open_position: Record<string, unknown> | null; pending_action: string | null;
+  pending_exit_reason?: string | null;
   adaptive_edge_status?: string | null;
   latest_adaptive_decision?: Record<string, unknown> | null;
   latest_decision_authority?: string | null;

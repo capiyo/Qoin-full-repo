@@ -498,6 +498,7 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
               <Metric label="Adaptive edge" value={selectedAccount.adaptive_edge_status ?? "warming up"} />
               <Metric label="Poke action" value={(selectedAccount.latest_decision_action ?? recordValue(selectedAccount.latest_adaptive_decision ?? {}, "action")).toUpperCase()} />
               <Metric label="Decision authority" value={selectedAccount.latest_decision_authority ?? "none"} />
+              <Metric label="Pending exit" value={selectedAccount.pending_exit_reason?.replace(/_/g, " ") ?? "—"} />
               <Metric label="Scanner decision" value={selectedAccount.latest_scanner_decision_id?.slice(0, 16) ?? "—"} />
               <Metric label="Scanner decision time" value={selectedAccount.latest_scanner_decision_at_ms ? new Date(selectedAccount.latest_scanner_decision_at_ms).toLocaleTimeString() : "—"} />
               <Metric label="Last provider event" value={selectedAccount.last_event_ts_ms ? new Date(selectedAccount.last_event_ts_ms).toLocaleString() : "—"} />
@@ -551,6 +552,8 @@ export default function PokeScreen({ onAuthRequested, initialInstrument }: Props
                   </Text>
                   <Text style={styles.rowSub}>Funding accrued: {money(Number(selectedAccount.open_position.funding_paid ?? 0), currency)}
                   </Text>
+                  <Text style={styles.rowSub}>Entry edge: {recordValue(selectedAccount.open_position, "adaptive_edge_id")}</Text>
+                  {selectedAccount.pending_exit_reason ? <Text style={styles.rowSub}>Exit pending: {selectedAccount.pending_exit_reason.replace(/_/g, " ")}</Text> : null}
                 </View>
                 <Text style={styles.orderStatus}>OPEN</Text>
               </View>
