@@ -2271,3 +2271,13 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 
 
 - Poke paper-account configurations now persist a SHA-256 fingerprint of the full canonical provider instrument definition. Worker lease acquisition rejects any changed definition rather than comparing only selected numeric fields. The resolver also calls the time-aware tradability validator, so expired derivatives cannot start or resume workers. Added in commit pending verification.
+
+
+## Poke financing/funding cost accounting — implementation committed, verification pending
+
+- Added persisted per-account funding-cost totals and event-keyed funding records, including funding rate, interval count, observed position notional, signed amount, source and provenance reference.
+- Poke applies actual provider funding rates from funding events (including historical Binance settlement observations identified as `funding:` events), uses an observed settlement/quote mark, and applies signed funding payments/credits to cash and realized P&L. Assumed provider schedules accrue by validated interval and remain explicitly marked Assumed.
+- Partial exits allocate accrued funding proportionally into the closed trade's net P&L. Funding cost history and the cost schedule are exposed in authoritative paper-account snapshots.
+- Poke blocks provider schedules with unavailable financing/funding and requires a validated positive funding interval when applicable. Exness rollover remains blocked while no verifiable instrument/account/direction/date-specific schedule exists; this is not represented as zero.
+- Added unit tests for assumed accrual, published rate events, mark-price usage, invalid event fail-closed behavior and persistence/recovery. These tests are added but not yet verified as passing.
+- Web and React Native Poke ledgers display funding paid/received and funding-cost source/availability. Exact-HEAD Rust, Clippy, MongoDB integration, frontend, desktop and Android workflows remain pending.

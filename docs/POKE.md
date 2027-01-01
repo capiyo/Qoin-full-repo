@@ -241,3 +241,30 @@ settlement or other contract terms invalidate the saved worker configuration. Th
 resolver also checks that the instrument remains tradable at the current UTC time;
 expired derivatives cannot start or resume a Poke worker. Reconfiguration is required
 after any canonical provider contract change.
+
+
+## Provider funding-cost accounting
+
+Poke paper accounts persist the provider cost schedule, funding interval, account
+cost overrides, cumulative signed funding paid/received, and a bounded event-keyed
+funding ledger. Provider funding events use the observed funding rate and settlement
+mark; historical Binance funding observations represented as `mark_price` events are
+recognized by their `funding:` event identity. When the configured provider schedule
+is explicitly Assumed, Poke accrues the assumed per-interval rate only after an
+interval has elapsed and records the assumption source. Positive amounts are payments;
+negative amounts are credits. Cash and realized P&L are updated when funding is accrued,
+and partial exits allocate accrued funding proportionally into each closed trade's net
+P&L. Account snapshots expose the funding schedule and funding-cost history, and the
+web/React Native Poke ledgers display the cumulative amount and source/availability.
+
+Poke rejects provider schedules that mark financing/funding unavailable and requires
+a positive validated funding interval when funding applies. Exness financing/rollover
+remains unavailable until an instrument-, account-, direction- and date-specific
+provider schedule can be verified; those Forex Poke accounts are blocked rather than
+assigned a zero swap. Inverse/face-value contracts remain blocked until their contract
+accounting is implemented.
+
+Unit tests cover assumed interval accrual, actual published funding-rate events,
+settlement mark usage, signed funding accounting, invalid funding-event rejection and
+serialized account recovery. These tests have been added but are **not yet reported as
+passing**; exact-HEAD Rust and MongoDB CI verification remains pending.
