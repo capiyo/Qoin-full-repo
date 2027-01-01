@@ -8630,19 +8630,6 @@ pub(crate) async fn ingest(
                     }
                 }
             }
-            {
-                let sessions = s.scanner_paper_sessions.lock().await;
-                for (session_key, paper) in sessions.iter() {
-                    let owner = session_key.split('|').next().unwrap_or_default();
-                    let owns = paper.instrument_worker_keys(owner).iter().any(|key|
-                        key.broker.eq_ignore_ascii_case(&event.venue)
-                            && key.instrument.eq_ignore_ascii_case(&event.symbol)
-                            && owned_worker_keys.contains(key));
-                    if owns && paper.is_active() && !paper.is_paused() {
-                        isolated_workflows.push(format!("scanner-paper:{session_key}"));
-                    }
-                }
-            }
             isolated_workflows.sort();
             isolated_workflows.dedup();
             for workflow in isolated_workflows {
