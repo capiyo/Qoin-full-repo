@@ -1497,7 +1497,8 @@ mod tests {
             initial_cash: 20_000.0, notional_per_trade: 2_000.0, contract_multiplier: 1.0, quantity_step: 0.000001, reinvest_profits: true, fee_bps: 10.0, slippage_bps: 5.0,
             stop_loss_bps: None, take_profit_bps: None, trailing_stop_bps: None,
             execution_latency_ms: 0, max_order_age_ms: 60_000,
-            activity_unit: crate::adaptive_timing::ActivityUnit::Ticks, activity_threshold: None }
+            activity_unit: crate::adaptive_timing::ActivityUnit::Ticks, activity_threshold: None,
+            provider_metadata_fingerprint: None }
     }
     fn event(ts_ms: i64, bid: Option<f64>, ask: Option<f64>) -> MarketEvent {
         MarketEvent { event_id: format!("e{ts_ms}"), venue: "venue-a".into(), symbol: "BTCUSDT".into(),
