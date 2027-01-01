@@ -505,7 +505,9 @@ pub(crate) async fn restore_active_poke_sessions(s: &AppState) -> Result<usize, 
     }
 
     let mut cycles_cursor = s.operating_cycles.find(
-        doc! {"cycle_id":"active","active":true,"owner_uid":{"$type":"string"}},
+        // Include paused and stopped generations so a crash between the
+        // independent cycle and paper-session writes cannot resurrect entries.
+        doc! {"cycle_id":"active","owner_uid":{"$type":"string"}},
         None,
     ).await.map_err(|error| format!("active Poke operating-cycle query failed: {error}"))?;
     let mut restored_cycles = HashMap::<String, OperatingCycle>::new();
