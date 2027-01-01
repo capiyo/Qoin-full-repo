@@ -1477,17 +1477,17 @@ async fn poke_session_authority_is_active(
             "paused": {"$ne": true},
             "$or":[
                 {"session_key":"active"},
-                {"session_key":{"$regex":"^(card|scanner):"}}
+                {"session_key":{"$regex":"^card:"}}
             ]},
         None,
     ).await.map_err(|error| format!("Poke session authority lookup failed: {error}"))?;
     let Some(session) = session else { return Ok(false); };
     let session_key = session.get_str("session_key").unwrap_or_default();
     // Only the owner-started global workflow has a coupled operating-cycle
-    // authority. Card and scanner-born instances have their own paper_sessions
-    // lifecycle and must not depend on an unrelated owner-level cycle.
+    // authority. Instrument-card sessions have their own paper_sessions
+    // lifecycle. Legacy scanner-born sessions are retired and never authorize workers.
     if session_key != "active" {
-        return Ok(session_key.starts_with("card:") || session_key.starts_with("scanner:"));
+        return Ok(session_key.starts_with("card:"));
     }
     // Check the independently persisted operating cycle at the actor boundary,
     // not only at the HTTP/provider-event boundary. This closes the pause race
