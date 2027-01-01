@@ -628,6 +628,7 @@ impl BinanceUsdmBrokerAdapter {
                 contract_multiplier: Decimal::ONE,
                 tick_size,
                 quantity_step,
+                activity_threshold: None,
                 expiry_ts_ms: None,
                 strike_price: None,
                 option_right: None,
