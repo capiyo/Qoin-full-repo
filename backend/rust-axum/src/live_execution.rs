@@ -1220,7 +1220,7 @@ pub(crate) async fn close_live_position_for_owner(
     // Closing reduces exposure and must remain available when new trading is
     // disabled; account ownership and active status are still mandatory.
     let _account = match state.broker_accounts.find_one(doc! {
-        "owner_uid": &owner_uid, "broker_id": &broker_id, "account_id": account_id,
+        "owner_uid": &owner_uid, "broker_id": &broker_id, "account_id": &account_id,
         "account_type": "live", "status": "active", "account_verified": true
     }, None).await {
         Ok(Some(account)) => account,
@@ -1248,7 +1248,7 @@ pub(crate) async fn close_live_position_for_owner(
         Some(instrument) => format!("{broker_id}|{account_id}|{position_id}|{instrument}|{volume_key}"),
         None => format!("{broker_id}|{account_id}|{position_id}|{volume_key}"),
     };
-    if let Ok(Some(existing)) = operations.find_one(doc! {"owner_uid":&owner_uid,"idempotency_key":idempotency_key}, None).await {
+    if let Ok(Some(existing)) = operations.find_one(doc! {"owner_uid":&owner_uid,"idempotency_key":&idempotency_key}, None).await {
         if existing.get_str("fingerprint").ok() != Some(fingerprint.as_str()) {
             return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"idempotency key was already used for a different position operation"}))).into_response();
         }
@@ -1262,15 +1262,15 @@ pub(crate) async fn close_live_position_for_owner(
     }
     let now_ms = chrono::Utc::now().timestamp_millis();
     let reservation = doc! {
-        "owner_uid": &owner_uid, "idempotency_key": idempotency_key,
-        "broker_id": &broker_id, "account_id": account_id, "position_id": position_id,
+        "owner_uid": &owner_uid, "idempotency_key": &idempotency_key,
+        "broker_id": &broker_id, "account_id": &account_id, "position_id": &position_id,
         "operation": "position_close", "volume": &volume_key, "fingerprint": &fingerprint,
         "status": "dispatching", "created_at_ms": now_ms, "updated_at_ms": now_ms
     };
     let inserted = match operations.insert_one(reservation, None).await {
         Ok(result) => result.inserted_id,
         Err(error) => {
-            if let Ok(Some(existing)) = operations.find_one(doc! {"owner_uid":&owner_uid,"idempotency_key":idempotency_key}, None).await {
+            if let Ok(Some(existing)) = operations.find_one(doc! {"owner_uid":&owner_uid,"idempotency_key":&idempotency_key}, None).await {
                 if existing.get_str("fingerprint").ok() == Some(fingerprint.as_str()) {
                     return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"matching close operation is already being processed; do not resubmit"}))).into_response();
                 }
@@ -2308,7 +2308,6 @@ pub(crate) async fn get_position_operation(
                                         } else {
                                             reconciliation_status=Some("position_not_open".into());
                                         }
-                                        }
                                     },
                                     Err(error)=>reconciliation_error=Some(error.to_string()),
                                         }
@@ -2957,7 +2956,7 @@ pub(crate) async fn dispatch_state_paced_order(
             "direction": &edge.direction,
             "schema_fingerprint": &checkpoint.schema.schema_fingerprint,
             "account_equity": account_snapshot.equity.to_string(),
-            "risk_fraction": account_local_risk_fraction(&portfolio_policy),
+            "risk_fraction": account_local_risk_fraction(&portfolio_policy).to_string(),
             "risk_budget_account_currency": risk_budget.to_string(),
             "expected_move_bps": calibration.expected_move_bps.to_string(),
             "expected_move_distance": expected_distance.to_string(),
