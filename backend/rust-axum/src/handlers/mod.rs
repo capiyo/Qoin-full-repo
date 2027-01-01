@@ -11232,79 +11232,68 @@ pub(crate) async fn ingest(
         card_poke_event_error = Some(error);
     }
 
-    let paper_updates = {
-        let sessions = s.active_paper_sessions.lock().await;
-        sessions.iter().filter_map(|(owner_uid, current_paper)| {
-            let mut paper = poke_staged_sessions.get(owner_uid).cloned()
-                .unwrap_or_else(|| current_paper.clone());
-            let worker_keys = paper.instrument_worker_keys(owner_uid);
+    // Serialize the account decision and MongoDB checkpoint against other
+    // provider callbacks. Without this critical section, concurrent callbacks
+    // can both clone the same owner ledger and one accepted event overwrites
+    // the other's counters, watermark or paper-order transition.
+    let mut poke_timing_drafts = Vec::new();
+    {
+        let mut sessions = s.active_paper_sessions.lock().await;
+        let owners = sessions.keys().cloned().collect::<Vec<_>>();
+        for owner_uid in owners {
+            let Some(current_paper) = sessions.get(&owner_uid).cloned() else { continue; };
+            let mut paper = poke_staged_sessions.get(&owner_uid).cloned()
+                .unwrap_or(current_paper);
+            let worker_keys = paper.instrument_worker_keys(&owner_uid);
             let owns_instrument_worker = worker_keys.iter()
                 .any(|key| key.broker.eq_ignore_ascii_case(&event.venue)
                     && key.instrument.eq_ignore_ascii_case(&event.symbol)
                     && owned_worker_keys.contains(key));
-            if !owns_instrument_worker { return None; }
+            if !owns_instrument_worker { continue; }
 
-            let adaptive_decision = poke_adaptive_decisions.get(owner_uid).cloned()
+            let adaptive_decision = poke_adaptive_decisions.get(&owner_uid).cloned()
                 .or_else(|| paper.adaptive_decision_for_event(&event));
             let scanner_decision = paper.scanner_decision_for_event(
-                owner_uid, &event, adaptive_decision.as_ref(),
+                &owner_uid, &event, adaptive_decision.as_ref(),
             );
             let poke_timing_draft = adaptive_decision.as_ref()
-                .and_then(|adaptive| worker_keys.into_iter().find_map(|worker_key| {
+                .and_then(|adaptive| worker_keys.iter().find_map(|worker_key| {
                     let completed_bar = completed_worker_keys.iter()
-                        .find(|(completed_key, result)| completed_key == &worker_key
+                        .find(|(completed_key, result)| completed_key == worker_key
                             && result.bar_completed && result.closed_at_ms == event.ts_ms)?;
                     paper.poke_timing_prediction_draft(
                         &event, adaptive, completed_bar.1.bar_sequence,
-                    ).map(|draft| (worker_key, draft))
+                    ).map(|draft| (worker_key.clone(), draft))
                 }));
 
-            paper.process_event_with_scanner_decision(
-                owner_uid, &event, scanner_decision.as_ref(),
-            ).map(|(decision, trade)| (
-                owner_uid.clone(), paper, decision, trade, poke_timing_draft,
-            ))
-        }).collect::<Vec<_>>()
-    };
-    for (owner_uid, paper, decision, trade, poke_timing_draft) in paper_updates {
-        if let Err(error) = persist_poke_decision_once(&s, &owner_uid, &decision).await {
-            tracing::error!(error=%error,owner_uid=%owner_uid,event_id=%decision.event_id,
-                "Poke decision history persistence failed");
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                "error":"Poke decision history persistence failed","checkpoint_persisted":checkpoint_persisted
-            })));
-        }
-        if let Some(trade) = trade.as_ref() {
-            if let Err(error) = persist_poke_trade_once(&s, &owner_uid, trade).await {
-                tracing::error!(error=%error,owner_uid=%owner_uid,exit_event_id=%trade.exit_event_id,
-                    "Poke trade history persistence failed");
-                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                    "error":"Poke trade history persistence failed","checkpoint_persisted":checkpoint_persisted
-                })));
+            let Some((decision, trade)) = paper.process_event_with_scanner_decision(
+                &owner_uid, &event, scanner_decision.as_ref(),
+            ) else { continue; };
+            persist_poke_decision_once(&s, &owner_uid, &decision).await?;
+            if let Some(trade) = trade.as_ref() {
+                persist_poke_trade_once(&s, &owner_uid, trade).await?;
+            }
+            persist_paper_account_checkpoint(&s, &owner_uid, &paper, &event).await?;
+            sessions.insert(owner_uid.clone(), paper.clone());
+            poke_staged_sessions.insert(owner_uid.clone(), paper);
+            if let Some(draft) = poke_timing_draft {
+                poke_timing_drafts.push(draft);
             }
         }
-        if let Err(error) = persist_paper_account_checkpoint(&s, &owner_uid, &paper, &event).await {
-            tracing::error!(error=%error,owner_uid=%owner_uid,
-                "Poke simulated account state upsert failed");
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                "error":"Poke simulated account state persistence failed","checkpoint_persisted":checkpoint_persisted
-            })));
-        }
-        poke_staged_sessions.insert(owner_uid.clone(), paper);
-        if let Some((worker_key, draft)) = poke_timing_draft {
-            match s.instrument_workers.record_mechanics_timing_draft(&worker_key, draft).await {
-                Ok(true) => {}
-                Ok(false) => tracing::debug!(
-                    owner=%worker_key.owner, broker=%worker_key.broker,
-                    account=%worker_key.account, instrument=%worker_key.instrument,
-                    "Poke timing prediction was not attached to its exact worker activity bar"
-                ),
-                Err(error) => tracing::warn!(
-                    owner=%worker_key.owner, broker=%worker_key.broker,
-                    account=%worker_key.account, instrument=%worker_key.instrument,
-                    %error, "Poke-owned timing prediction checkpoint failed"
-                ),
-            }
+    }
+    for (worker_key, draft) in poke_timing_drafts {
+        match s.instrument_workers.record_mechanics_timing_draft(&worker_key, draft).await {
+            Ok(true) => {}
+            Ok(false) => tracing::debug!(
+                owner=%worker_key.owner, broker=%worker_key.broker,
+                account=%worker_key.account, instrument=%worker_key.instrument,
+                "Poke timing prediction was not attached to its exact worker activity bar"
+            ),
+            Err(error) => tracing::warn!(
+                owner=%worker_key.owner, broker=%worker_key.broker,
+                account=%worker_key.account, instrument=%worker_key.instrument,
+                %error, "Poke-owned timing prediction checkpoint failed"
+            ),
         }
     }
 
