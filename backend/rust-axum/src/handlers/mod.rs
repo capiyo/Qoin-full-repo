@@ -282,15 +282,108 @@ pub(crate) fn validate_investment_plan(request: InvestmentPlanRequest) -> Result
 
 
 
+async fn resolve_owner_paper_account_config(
+    s: &AppState,
+    config: &crate::paper_session::PaperAccountConfig,
+) -> Result<crate::paper_session::PaperAccountConfig, String> {
+    let venue = config.venue.trim().to_ascii_lowercase();
+    let symbol = config.symbol.trim().to_ascii_uppercase();
+    if venue.is_empty() || symbol.is_empty() {
+        return Err("paper account requires an exact provider and native instrument symbol".to_owned());
+    }
+    let document = s.database.collection::<Document>("market_instrument_definitions")
+        .find_one(doc! {
+            "provider_id": &venue,
+            "native_symbol": &symbol,
+            "catalogue_status": "TRADING",
+            "adaptive_mechanics_status": "canonical_definition_validated"
+        }, None).await
+        .map_err(|error| format!("validated provider instrument metadata lookup failed for {venue}:{symbol}: {error}"))?
+        .ok_or_else(|| format!("validated provider instrument metadata is unavailable for {venue}:{symbol}; Poke execution is blocked"))?;
+    let definition: crate::market_instrument::InstrumentDefinition =
+        mongodb::bson::from_document(document)
+            .map_err(|error| format!("provider instrument metadata is malformed for {venue}:{symbol}: {error}"))?;
+    definition.validate()
+        .map_err(|error| format!("provider instrument metadata failed validation for {venue}:{symbol}: {error:?}"))?;
+    if !definition.venue_id.eq_ignore_ascii_case(&venue)
+        || !definition.native_symbol.eq_ignore_ascii_case(&symbol)
+        || definition.instrument_id.trim().is_empty()
+    {
+        return Err(format!("provider instrument metadata identity does not match {venue}:{symbol}"));
+    }
+    if definition.inverse || definition.contract_value.is_some() {
+        return Err(format!("inverse/face-value contract accounting is not supported by the Poke paper ledger for {venue}:{symbol}"));
+    }
+    let quantity_step = definition.quantity_step.to_string().parse::<f64>()
+        .ok().filter(|value| value.is_finite() && *value > 0.0)
+        .ok_or_else(|| format!("provider quantity step is invalid for {venue}:{symbol}"))?;
+    let contract_multiplier = definition.contract_multiplier.to_string().parse::<f64>()
+        .ok().filter(|value| value.is_finite() && *value > 0.0)
+        .ok_or_else(|| format!("provider contract multiplier is invalid for {venue}:{symbol}"))?;
+    let (activity_unit, activity_threshold) = match definition.market_class {
+        crate::market_instrument::MarketClass::Forex => (
+            crate::adaptive_timing::ActivityUnit::Ticks,
+            None,
+        ),
+        crate::market_instrument::MarketClass::Equity
+        | crate::market_instrument::MarketClass::Etf
+        | crate::market_instrument::MarketClass::Index
+        | crate::market_instrument::MarketClass::Commodity
+        | crate::market_instrument::MarketClass::FixedIncome
+        | crate::market_instrument::MarketClass::CryptoSpot
+        | crate::market_instrument::MarketClass::Future
+        | crate::market_instrument::MarketClass::Option
+        | crate::market_instrument::MarketClass::Forward
+        | crate::market_instrument::MarketClass::PerpetualSwap => (
+            crate::adaptive_timing::ActivityUnit::Volume,
+            Some(quantity_step),
+        ),
+    };
+    let mut resolved = config.clone();
+    resolved.symbol = symbol;
+    resolved.venue = venue;
+    resolved.quote_currency = definition.quote_currency.to_ascii_uppercase();
+    resolved.contract_multiplier = contract_multiplier;
+    resolved.quantity_step = quantity_step;
+    resolved.activity_unit = activity_unit;
+    resolved.activity_threshold = activity_threshold;
+    resolved.validate()?;
+    Ok(resolved)
+}
+
+fn paper_account_metadata_matches(
+    configured: &crate::paper_session::PaperAccountConfig,
+    resolved: &crate::paper_session::PaperAccountConfig,
+) -> bool {
+    let close = |left: f64, right: f64| {
+        left.is_finite() && right.is_finite()
+            && (left - right).abs() <= 1e-10 * left.abs().max(right.abs()).max(1.0)
+    };
+    configured.quote_currency.eq_ignore_ascii_case(&resolved.quote_currency)
+        && close(configured.contract_multiplier, resolved.contract_multiplier)
+        && close(configured.quantity_step, resolved.quantity_step)
+        && configured.activity_unit == resolved.activity_unit
+        && match (configured.activity_threshold, resolved.activity_threshold) {
+            (None, None) => true,
+            (Some(left), Some(right)) => close(left, right),
+            _ => false,
+        }
+}
+
 pub(crate) async fn ensure_poke_worker_leases(
     s: &AppState, owner_uid: &str, paper: &PaperSession,
 ) -> Result<usize, String> {
     let mut started = Vec::new();
     for key in paper.instrument_worker_keys(owner_uid) {
-        let unit = paper.instrument_activity_unit(&key)
-            .ok_or_else(|| format!("Poke worker has no activity-unit configuration for {}", key.instrument))?;
-        let threshold = paper.instrument_activity_threshold(&key);
-        match s.instrument_workers.ensure_poke_worker(key.clone(), unit, threshold).await {
+        let configured = paper.instrument_account_config(&key)
+            .ok_or_else(|| format!("Poke paper account configuration is missing for {}", key.instrument))?;
+        let resolved = resolve_owner_paper_account_config(s, &configured).await?;
+        if !paper_account_metadata_matches(&configured, &resolved) {
+            return Err(format!("provider metadata changed for {}:{}; reconfigure this owner's paper account before Poke can resume", key.broker, key.instrument));
+        }
+        match s.instrument_workers.ensure_poke_worker(
+            key.clone(), resolved.activity_unit, resolved.activity_threshold,
+        ).await {
             Ok(was_started) => { if was_started { started.push(key); } }
             Err(error) => {
                 for key in started { let _ = s.instrument_workers.stop_worker(&key).await; }
@@ -1307,6 +1400,15 @@ pub(crate) async fn configure_operating_cycle(State(s): State<AppState>, headers
     if let Err(status) = ensure_paper_state_loaded(&s, &owner_uid).await {
         return (status, Json(serde_json::json!({"error":"Poke lifecycle state could not be refreshed from MongoDB"})));
     }
+    let mut config = config;
+    let mut resolved_accounts = Vec::with_capacity(config.paper_accounts.len());
+    for account in config.paper_accounts.iter() {
+        match resolve_owner_paper_account_config(&s, account).await {
+            Ok(resolved) => resolved_accounts.push(resolved),
+            Err(message) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":message,"execution_blocked":true}))),
+        }
+    }
+    config.paper_accounts = resolved_accounts;
     let mut cycles = s.active_cycles.lock().await;
     let cycle = cycles.entry(owner_uid.clone()).or_default();
     let snapshot = match cycle.configure(config) {
@@ -1338,7 +1440,18 @@ pub(crate) async fn start_operating_cycle(State(s): State<AppState>, headers: He
     if current_cycle.active || current_cycle.paused {
         return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Poke is already active or paused; resume or stop it before starting another session"})));
     }
-    let config = cycle.snapshot().config;
+    let mut config = cycle.snapshot().config;
+    let mut resolved_accounts = Vec::with_capacity(config.paper_accounts.len());
+    for account in config.paper_accounts.iter() {
+        match resolve_owner_paper_account_config(&s, account).await {
+            Ok(resolved) => resolved_accounts.push(resolved),
+            Err(message) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":message,"execution_blocked":true}))),
+        }
+    }
+    config.paper_accounts = resolved_accounts;
+    if let Err(message) = cycle.configure(config.clone()) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":message})));
+    }
     let cycle_id = format!("cycle-{}-{:032x}", chrono::Utc::now().timestamp_millis(), rand::random::<u128>());
     let paper = if config.mode == "paper" {
         match PaperSession::start(cycle_id, &config.paper_accounts) {
@@ -16059,12 +16172,6 @@ fn card_poke_identity(owner_uid: &str, venue: &str, symbol: &str) -> (String, St
     let session_key = format!("card:{venue}:{symbol}");
     (key, session_key)
 }
-fn card_poke_quote_currency(symbol: &str) -> String {
-    for quote in ["USDT","USDC","BUSD","USD","EUR","GBP","JPY","BTC","ETH"] {
-        if symbol.to_ascii_uppercase().ends_with(quote) { return quote.to_owned(); }
-    }
-    "USD".to_owned()
-}
 
 async fn process_card_poke_market_event(
     s: &AppState, event: &MarketEvent, signal: &Signal,
@@ -16312,12 +16419,27 @@ pub(crate) async fn start_instrument_poke(
             return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"this instrument already has an active Poke session; resume or stop it"})));
         }
     }
-    let config=crate::paper_session::PaperAccountConfig {
-        symbol:symbol.clone(),venue:venue.clone(),quote_currency:card_poke_quote_currency(&symbol),
-        initial_cash:10_000.0,notional_per_trade:500.0,contract_multiplier:1.0,quantity_step:0.000001,
-        reinvest_profits:true,fee_bps:10.0,slippage_bps:5.0,stop_loss_bps:Some(150.0),
-        take_profit_bps:Some(300.0),trailing_stop_bps:None,execution_latency_ms:0,max_order_age_ms:60_000,
-        activity_unit:crate::adaptive_timing::ActivityUnit::Ticks,activity_threshold:None,
+    if let Err(status) = ensure_paper_state_loaded(&s, &owner).await {
+        return (status, Json(serde_json::json!({"error":"owner Poke configuration could not be loaded"})));
+    }
+    let configured = {
+        let cycles = s.active_cycles.lock().await;
+        cycles.get(&owner).and_then(|cycle| {
+            cycle.snapshot().config.paper_accounts.into_iter().find(|account|
+                account.venue.eq_ignore_ascii_case(&venue)
+                    && account.symbol.eq_ignore_ascii_case(&symbol)
+            )
+        })
+    };
+    let Some(configured) = configured else {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({
+            "error":"configure and save this exact provider/instrument paper account in Poke before starting its independent card session",
+            "execution_blocked":true
+        })));
+    };
+    let config = match resolve_owner_paper_account_config(&s, &configured).await {
+        Ok(value) => value,
+        Err(message) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":message,"execution_blocked":true}))),
     };
     let cycle_id=format!("card-{}-{:032x}",chrono::Utc::now().timestamp_millis(),rand::random::<u128>());
     let paper=match PaperSession::start(cycle_id,&[config]) {

@@ -2236,3 +2236,14 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 - Removed hard-coded scanner-born starting capital, trade notional, fee, slippage, quote-currency and tick-unit defaults by removing scanner-born account creation entirely.
 - Added a disposable-MongoDB integration assertion that no active `scanner:` paper sessions or synthetic `qoin-scanner-` owners exist after two owners start their own configured Poke sessions.
 - Source changes have not yet been compiled or tested in this environment. The integration workflow must pass on the exact resulting master commit before any Poke completion claim. This correction intentionally fails closed for unconfigured instruments; it does not claim automatic paper-account provisioning for newly discovered instruments.
+
+
+## Owner paper-account metadata and card Poke correction — implementation committed, verification pending
+
+- Added fail-closed resolution of every owner-configured paper account against the canonical `market_instrument_definitions` registry. The provider and native symbol must match exactly, the catalogue entry must be TRADING and canonical-definition validated, and the serialized `InstrumentDefinition` must pass its contract validator.
+- Quote currency, contract multiplier, quantity step, activity unit and per-instrument activity threshold are now resolved from validated provider metadata before global Poke configuration is persisted and before a global Poke session starts.
+- Forex uses tick activity; equities, ETFs, indices, commodities, fixed income, crypto spot and supported linear derivatives use their own instrument-specific volume threshold derived from the validated quantity step. Inverse/face-value contracts fail closed because the Poke ledger does not yet model their accounting convention.
+- Worker lease creation revalidates the saved paper account against current provider metadata. If contract metadata has changed, the session cannot start/resume workers until the owner reconfigures the paper account.
+- Instrument-card Poke no longer fabricates a $10,000 account, $500 notional, 10 bps fee, 5 bps slippage, guessed quote currency or tick timing. It reuses only the authenticated owner's saved configuration for the exact provider/instrument while retaining an independent card session ID, persistence key and lifecycle.
+- Unconfigured instruments and missing/invalid provider definitions return explicit execution-blocked responses.
+- Rust formatting, compilation, Clippy, tests, MongoDB integration, web/mobile/desktop builds and Android verification remain pending for this commit; no completion claim is made.

@@ -1262,6 +1262,12 @@ impl PaperSession {
         ).map(|account| account.config.activity_unit)
     }
 
+    pub fn instrument_account_config(&self, key: &InstrumentWorkerKey) -> Option<PaperAccountConfig> {
+        self.accounts.values().find(|account|
+            account.config.venue == key.broker && account.config.symbol == key.instrument
+        ).map(|account| account.config.clone())
+    }
+
     pub fn instrument_activity_threshold(&self, key: &InstrumentWorkerKey) -> Option<f64> {
         self.accounts.values().find(|account|
             account.config.venue == key.broker && account.config.symbol == key.instrument

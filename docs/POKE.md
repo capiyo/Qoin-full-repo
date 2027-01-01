@@ -179,3 +179,25 @@ their exact virtual worker leases fenced. Instrument-card Poke remains independe
 under `card:` session keys. AppHeader Poke remains the owner-scoped global session
 under `active`; its worker leases and paper ledger are the only authority for global
 Poke simulated execution.
+
+
+## Owner-configured paper accounts and provider-derived activity
+
+Global Poke configuration is resolved against the canonical `market_instrument_definitions`
+registry before it is saved or started. The registry record must be current, marked
+`TRADING`, marked `canonical_definition_validated`, deserialize as a valid
+`InstrumentDefinition`, and match the exact provider/native symbol. Quote currency,
+contract multiplier and quantity step are taken from that validated definition rather
+than guessed by the client. Forex timing uses ticks; all other supported asset classes
+use volume timing with a per-instrument threshold derived from that instrument's own
+validated quantity step. Each worker remains isolated by owner, provider, virtual Poke
+session and instrument. Unsupported inverse/face-value contracts fail closed until the
+paper ledger implements their accounting convention.
+
+Instrument-card Poke no longer creates an account with hard-coded capital, notional,
+fees, slippage, quote currency or tick timing. It reuses only the authenticated owner's
+saved configuration for the exact provider/instrument, then independently starts its
+own durable card session and worker leases. If the owner has not configured that
+instrument, or provider metadata is missing/stale/invalid, card Poke is rejected with
+an explicit execution-blocked reason. Card session lifecycle remains independent of
+the global AppHeader Poke lifecycle.
