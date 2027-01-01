@@ -153,6 +153,12 @@ pub struct PaperAccountConfig {
     /// to resolve this account. A changed contract invalidates saved workers.
     #[serde(default)]
     pub provider_metadata_fingerprint: Option<String>,
+    #[serde(default)]
+    pub funding_interval_ms: Option<i64>,
+    #[serde(default)]
+    pub cost_overrides: crate::providers::cost_schedule::ProviderCostOverrides,
+    #[serde(default)]
+    pub cost_schedule: Option<crate::providers::cost_schedule::ProviderCostSchedule>,
 }
 fn default_multiplier() -> f64 { 1.0 }
 fn default_quantity_step() -> f64 { 0.000001 }
@@ -201,6 +207,25 @@ impl PaperAccountConfig {
         if !self.fee_bps.is_finite() || !(0.0..=100.0).contains(&self.fee_bps)
             || !self.slippage_bps.is_finite() || !(0.0..=100.0).contains(&self.slippage_bps) {
             return Err(format!("{} fee and slippage must be between 0 and 100 bps", self.symbol));
+        }
+        if self.funding_interval_ms.is_some_and(|interval| interval <= 0) {
+            return Err(format!("{} funding interval must be positive", self.symbol));
+        }
+        if let Some(schedule) = self.cost_schedule.as_ref() {
+            schedule.validate()?;
+            if schedule.commission.availability != crate::providers::cost_schedule::CostAvailability::Available
+                || schedule.slippage.availability != crate::providers::cost_schedule::CostAvailability::Available
+            {
+                return Err(format!("{} commission and slippage costs must be available before Poke execution", self.symbol));
+            }
+            if schedule.funding.availability == crate::providers::cost_schedule::CostAvailability::Unavailable {
+                return Err(format!("{} funding/financing costs are unavailable; Poke execution is blocked", self.symbol));
+            }
+            if schedule.funding.availability == crate::providers::cost_schedule::CostAvailability::Available
+                && !self.funding_interval_ms.is_some_and(|interval| interval > 0)
+            {
+                return Err(format!("{} provider funding schedule has no validated positive interval", self.symbol));
+            }
         }
         for (name, value) in [("stop_loss_bps", self.stop_loss_bps), ("take_profit_bps", self.take_profit_bps), ("trailing_stop_bps", self.trailing_stop_bps)] {
             if value.is_some_and(|bps| !bps.is_finite() || bps <= 0.0 || bps > 10_000.0) {

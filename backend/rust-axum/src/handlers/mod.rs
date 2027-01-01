@@ -326,6 +326,24 @@ async fn resolve_owner_paper_account_config(
         .ok_or_else(|| format!("provider contract multiplier is invalid for {venue}:{symbol}"))?;
     let (activity_unit, activity_threshold) = definition.activity_config()
         .map_err(|error| format!("provider activity metadata is incomplete for {venue}:{symbol}; Poke execution is blocked: {error}"))?;
+    let defaults = crate::providers::default_cost_schedule(&venue, &definition.instrument_id, None)
+        .ok_or_else(|| format!("provider cost schedule is unavailable for {venue}:{}; Poke execution is blocked", definition.instrument_id))?;
+    let schedule = crate::providers::cost_schedule::resolve_for_run_with_account(
+        defaults,
+        Some(&config.cost_overrides),
+        None,
+        Some(config.fee_bps),
+        Some(config.slippage_bps),
+    )?;
+    if schedule.funding.availability == crate::providers::cost_schedule::CostAvailability::Unavailable {
+        return Err(format!("provider financing/funding costs are unavailable for {venue}:{symbol}; Poke execution is blocked"));
+    }
+    let funding_interval_ms = definition.funding_interval_ms;
+    if schedule.funding.availability == crate::providers::cost_schedule::CostAvailability::Available
+        && !funding_interval_ms.is_some_and(|interval| interval > 0)
+    {
+        return Err(format!("provider funding interval is missing for {venue}:{symbol}; Poke execution is blocked"));
+    }
     let mut resolved = config.clone();
     resolved.symbol = symbol;
     resolved.venue = venue;
@@ -334,9 +352,49 @@ async fn resolve_owner_paper_account_config(
     resolved.quantity_step = quantity_step;
     resolved.activity_unit = activity_unit;
     resolved.activity_threshold = activity_threshold;
+    resolved.funding_interval_ms = funding_interval_ms;
+    resolved.fee_bps = schedule.commission.value
+        .ok_or_else(|| format!("provider commission schedule has no usable value for {venue}:{symbol}"))?;
+    resolved.slippage_bps = schedule.slippage.value
+        .ok_or_else(|| format!("provider slippage schedule has no usable value for {venue}:{symbol}"))?;
+    resolved.cost_schedule = Some(schedule);
     resolved.provider_metadata_fingerprint = Some(metadata_fingerprint);
     resolved.validate()?;
     Ok(resolved)
+}
+
+fn cost_field_matches(
+    left: &crate::providers::cost_schedule::CostField,
+    right: &crate::providers::cost_schedule::CostField,
+) -> bool {
+    left.value == right.value
+        && left.availability == right.availability
+        && left.source == right.source
+        && left.source_reference == right.source_reference
+        && left.unit == right.unit
+        && left.override_level == right.override_level
+}
+
+fn cost_schedules_match(
+    left: Option<&crate::providers::cost_schedule::ProviderCostSchedule>,
+    right: Option<&crate::providers::cost_schedule::ProviderCostSchedule>,
+) -> bool {
+    match (left, right) {
+        (None, None) => true,
+        (Some(left), Some(right)) => {
+            left.provider_id == right.provider_id
+                && left.instrument_id == right.instrument_id
+                && left.account_id == right.account_id
+                && cost_field_matches(&left.commission, &right.commission)
+                && cost_field_matches(&left.spread, &right.spread)
+                && cost_field_matches(&left.slippage, &right.slippage)
+                && cost_field_matches(&left.funding, &right.funding)
+                && cost_field_matches(&left.initial_margin, &right.initial_margin)
+                && cost_field_matches(&left.maintenance_margin, &right.maintenance_margin)
+                && cost_field_matches(&left.leverage, &right.leverage)
+        }
+        _ => false,
+    }
 }
 
 fn paper_account_metadata_matches(
@@ -353,6 +411,8 @@ fn paper_account_metadata_matches(
         && close(configured.contract_multiplier, resolved.contract_multiplier)
         && close(configured.quantity_step, resolved.quantity_step)
         && configured.activity_unit == resolved.activity_unit
+        && configured.funding_interval_ms == resolved.funding_interval_ms
+        && cost_schedules_match(configured.cost_schedule.as_ref(), resolved.cost_schedule.as_ref())
         && match (configured.activity_threshold, resolved.activity_threshold) {
             (None, None) => true,
             (Some(left), Some(right)) => close(left, right),
