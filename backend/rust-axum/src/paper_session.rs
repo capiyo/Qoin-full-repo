@@ -1572,7 +1572,15 @@ impl PaperSession {
         }
     }
     pub fn pause(&mut self) {
-        if self.active { self.paused = true; }
+        if !self.active || self.paused { return; }
+        self.paused = true;
+        let paused_at_ms = chrono::Utc::now().timestamp_millis();
+        let cycle_id = self.cycle_id.as_deref().unwrap_or("unknown").to_owned();
+        for account in self.accounts.values_mut() {
+            // Never let an entry submitted before pause execute after a later
+            // resume. Reduce-only exits remain pending and may still fill.
+            account.cancel_pending_entry_for_pause(paused_at_ms, &cycle_id);
+        }
     }
     pub fn resume(&mut self) { if self.active { self.paused = false; } }
     pub fn is_active(&self) -> bool { self.active && !self.paused }
@@ -3359,17 +3367,16 @@ mod tests {
         session.process_event(&entry, &decision("buy"), "v1").unwrap();
         assert!(session.accounts["venue-a::BTCUSDT"].pending.is_some());
         session.pause();
-        assert!(session.snapshot().accounts[0].pending_action.is_some());
-        assert!(session.snapshot().accounts[0].paused);
+        let account = &session.snapshot().accounts[0];
+        assert!(account.paused);
+        assert!(account.pending_action.is_none(), "pause immediately cancels pending entries");
+        assert_eq!(account.latest_order.as_ref().map(|order| order.reject_reason.as_deref()),
+            Some(Some("cancelled_by_session_pause")));
         assert_eq!(session.instrument_worker_keys("owner-a").len(), 1,
             "paused sessions retain their leased provider worker for protective exits");
         let mut paused_quote_gap = event(1_500, None, None);
         paused_quote_gap.event_id = "pause-entry-cancel".into();
         session.process_event_with_scanner_decision("owner-a", &paused_quote_gap, None).unwrap();
-        let account = &session.snapshot().accounts[0];
-        assert!(account.pending_action.is_none());
-        assert_eq!(account.latest_order.as_ref().map(|order| order.reject_reason.as_deref()),
-            Some(Some("cancelled_by_session_pause")));
 
         let account = session.accounts.get_mut("venue-a::BTCUSDT").unwrap();
         account.position = Some(OpenPosition {
