@@ -131,9 +131,9 @@ pub struct PaperAccountConfig {
     pub quantity_step: f64,
     #[serde(default = "default_true")]
     pub reinvest_profits: bool,
-    #[serde(default = "default_fee")]
+    // Deliberately required: absent transaction-cost input must not become a
+    // fabricated zero or a silent default assumption during JSON deserialization.
     pub fee_bps: f64,
-    #[serde(default = "default_slippage")]
     pub slippage_bps: f64,
     #[serde(default)]
     pub stop_loss_bps: Option<f64>,
@@ -163,8 +163,6 @@ pub struct PaperAccountConfig {
 fn default_multiplier() -> f64 { 1.0 }
 fn default_quantity_step() -> f64 { 0.000001 }
 fn default_true() -> bool { true }
-fn default_fee() -> f64 { 10.0 }
-fn default_slippage() -> f64 { 5.0 }
 fn default_order_ttl_ms() -> i64 { 60_000 }
 fn default_activity_unit() -> crate::adaptive_timing::ActivityUnit {
     crate::adaptive_timing::ActivityUnit::Ticks
