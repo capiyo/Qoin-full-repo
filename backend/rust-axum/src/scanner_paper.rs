@@ -7,7 +7,7 @@
 //! fences and archives legacy scanner sessions created with synthetic identities.
 use crate::{models::AppState, paper_session::PaperSession};
 use futures_util::TryStreamExt;
-use mongodb::bson::{doc, Document};
+use mongodb::bson::doc;
 use std::time::Duration;
 
 async fn retire_legacy_scanner_sessions(s: &AppState) -> Result<usize, String> {
