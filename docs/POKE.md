@@ -6,7 +6,7 @@ Poke is Qoin's user-facing live-market-data research mode. It runs a server-side
 
 1. Configure one or more simulated instrument accounts with the exact engine symbol, venue ID, quote currency, starting cash, trade notional, fees, slippage and optional protective stops.
 2. Start Poke. A zero `session_minutes` value means continuous operation until the user explicitly stops the session. A positive value is an optional session cap, not an edge lifetime.
-3. Pause to stop Poke ledger processing while preserving its account state. Resume continues the same session. Stop ends the session and archives its final snapshot.
+3. Pause blocks new entries and freezes new Adaptive Mechanics decisions while preserving the account and worker lease. Accepted provider events continue reaching the paused worker so pending entry orders are cancelled and protective/reduce-only exits can execute using observed liquidity. Resume continues the same session; a cancelled entry cannot reappear. Stop ends the session, fences its worker and archives its final snapshot.
 4. Disconnecting the web or mobile client does not itself stop the server-side session. The client polls the owner-scoped status API when connected again.
 
 Poke controls are available in the web Archive workspace, desktop/Tauri shared web workspace and React Native dashboard. Web and React Native start/resume also ensure the authenticated Scanner is running; failed Scanner startup rolls back the new/resumed Poke lifecycle. Stopping Poke does not stop the independently controlled Scanner or shared market-data infrastructure.
@@ -34,6 +34,8 @@ MongoDB is authoritative for owner-scoped Poke state and history:
 - `paper_session_runs` — final session snapshots, unique by owner and cycle.
 
 The backend reports `live_execution_enabled: false`. Poke uses the simulated ledger and has no broker order-dispatch path. Live trading remains a separate, independently authorized workflow. Pausing or stopping Poke does not call scanner stop APIs or stop shared market-data infrastructure.
+
+Global and card Poke callbacks serialize each session's event decision and durable account checkpoint through the corresponding in-process session cache lock. MongoDB lifecycle predicates and worker fencing remain the cross-replica authority. A paused session retains its worker lease for protective processing; a stopped or superseded generation is fenced.
 
 Simulated execution supports observed two-sided quotes and depth-aware fills, including partial entries/exits, weighted average fill prices, fee allocation, pending market-data/latency/liquidity states, explicit cancellation/expiry/rejection states, and optional stop-loss, take-profit and trailing-stop exits. Protective exits use the same simulated liquidity path and are evaluated from later provider observations. Configurable execution latency and maximum order age are persisted with stable order identities. The bounded order ledger and account snapshot are restart-safe. These are simulated fills only: there is no broker order dispatch and no claim of exchange-side reconciliation.
 
