@@ -2635,6 +2635,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         "native_symbol": candidate.get_str("native_symbol").unwrap_or_default(),
                         "market_class": candidate.get("market_class").cloned().unwrap_or(mongodb::bson::Bson::Null),
                         "decision": candidate.get_str("decision").unwrap_or_default(),
+                        "engine_action": candidate.get_str("engine_action").unwrap_or("WAIT"),
                         "strategy_version": &strategy_version,
                         "signal_ts_ms": signal_ts_ms,
                         "gross_edge_bps": economics.gross_edge_bps,
