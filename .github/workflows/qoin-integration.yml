@@ -320,6 +320,15 @@ jobs:
           curl -fsS -X POST http://127.0.0.1:8080/api/v1/poke/pause -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-pause-owner-a.json
           curl -fsS http://127.0.0.1:8080/api/v1/poke -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-paused-owner-a.json
           jq -e '.active == false and .paused == true and .live_execution_enabled == false' /tmp/poke-paused-owner-a.json
+          # Changing any canonical contract field invalidates the saved Poke
+          # account fingerprint. Resume must fail closed and remain paused.
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_instrument_definitions.updateOne({provider_id:"ci-poke",native_symbol:"BTCUSDT"},{$set:{activity_threshold:Decimal128("0.002")}})'
+          metadata_drift_resume_status=$(curl -sS -o /tmp/poke-metadata-drift-resume.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/poke/resume -H "authorization: Bearer $BACKTEST_AUTH_TOKEN")
+          test "$metadata_drift_resume_status" = "503"
+          jq -e '.execution_blocked == true and .lifecycle_rolled_back == true and (.error | contains("provider metadata changed"))' /tmp/poke-metadata-drift-resume.json
+          curl -fsS http://127.0.0.1:8080/api/v1/poke -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-metadata-drift-still-paused.json
+          jq -e '.active == false and .paused == true and .live_execution_enabled == false' /tmp/poke-metadata-drift-still-paused.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_instrument_definitions.updateOne({provider_id:"ci-poke",native_symbol:"BTCUSDT"},{$set:{activity_threshold:Decimal128("0.001")}})'
           docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const a=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_CYCLE_A',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); const b=db.instrument_worker_leases.findOne({owner_uid:'$OTHER_OWNER_UID',account_id:'poke:$POKE_CYCLE_B',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); print(EJSON.stringify({a_paused:!!a && a.session_active===false,b_running:!!b && b.session_active===true}));" >/tmp/poke-pause-fencing.json
           jq -e '.a_paused == true and .b_running == true' /tmp/poke-pause-fencing.json
           curl -fsS -X POST http://127.0.0.1:8080/api/v1/poke/resume -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-resume-owner-a.json
