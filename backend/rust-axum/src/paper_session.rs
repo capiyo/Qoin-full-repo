@@ -500,7 +500,12 @@ impl PaperAccount {
                 .ok_or_else(|| "provider funding event is missing a finite rate in (-1, 1)".to_owned())?)
         } else { None };
         let (rate, interval_count, source, source_reference, next_funding_ts_ms) = if let Some(rate) = actual_rate {
-            let reference = format!("provider market event {}:{}:{}", venue, symbol, event.event_id);
+            let provider_reference = match venue.as_str() {
+                "binance_usdm" => "https://fapi.binance.com/fapi/v1/fundingRate",
+                "binance_coinm" => "https://dapi.binance.com/dapi/v1/fundingRate",
+                _ => return Err(format!("provider {venue} has no registered funding-rate provenance URL")),
+            };
+            let reference = format!("{provider_reference}; provider event {venue}:{symbol}:{} at {}", event.event_id, event.ts_ms);
             self.config.cost_schedule.as_mut()
                 .ok_or_else(|| "Poke cost schedule disappeared while applying provider funding".to_owned())?
                 .apply_published_funding_observations(&[rate], &reference)?;
