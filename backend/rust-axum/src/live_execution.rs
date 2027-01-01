@@ -1230,7 +1230,7 @@ pub(crate) async fn close_live_position_for_owner(
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker account could not be verified"}))).into_response();
         }
     };
-    let credentials_authorized = broker_account_authorized(&state, &owner_uid, &broker_id, account_id).await;
+    let credentials_authorized = broker_account_authorized(&state, &owner_uid, &broker_id, &account_id).await;
     if !credentials_authorized {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"selected broker account has no active credential connection for this user"}))).into_response();
     }
@@ -2951,7 +2951,7 @@ pub(crate) async fn dispatch_state_paced_order(
             "instrument_id": &submission.order.instrument_id,
             "account_mechanics_decision_id": &decision_id,
             "edge_id": &checkpoint_edge.edge_id,
-            "edge_generation": checkpoint_edge.generation,
+            "edge_generation": i64::try_from(checkpoint_edge.generation).unwrap_or(i64::MAX),
             "relationship_fingerprint": &edge.relationship_fingerprint,
             "model_version": &edge.model_version,
             "direction": &edge.direction,
@@ -2959,7 +2959,7 @@ pub(crate) async fn dispatch_state_paced_order(
             "account_equity": account_snapshot.equity.to_string(),
             "risk_fraction": account_local_risk_fraction(&portfolio_policy),
             "risk_budget_account_currency": risk_budget.to_string(),
-            "expected_move_bps": calibration.expected_move_bps,
+            "expected_move_bps": calibration.expected_move_bps.to_string(),
             "expected_move_distance": expected_distance.to_string(),
             "estimated_stop_loss_account_currency": estimated_stop_loss.to_string(),
             "quantity": i64::try_from(submission.order.quantity).unwrap_or(i64::MAX),
