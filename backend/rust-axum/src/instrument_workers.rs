@@ -1478,7 +1478,6 @@ async fn poke_session_authority_is_active(
     let Some(cycle_id) = key.account.strip_prefix("poke:") else { return Ok(false); };
     let session = database.collection::<Document>("paper_sessions").find_one(
         doc! {"owner_uid": &key.owner, "cycle_id": cycle_id, "active": true,
-            "paused": {"$ne": true},
             "$or":[
                 {"session_key":"active"},
                 {"session_key":{"$regex":"^card:"}}
@@ -1486,6 +1485,7 @@ async fn poke_session_authority_is_active(
         None,
     ).await.map_err(|error| format!("Poke session authority lookup failed: {error}"))?;
     let Some(session) = session else { return Ok(false); };
+    let session_paused = session.get_bool("paused").unwrap_or(false);
     let session_key = session.get_str("session_key").unwrap_or_default();
     // Only the owner-started global workflow has a coupled operating-cycle
     // authority. Instrument-card sessions have their own paper_sessions
@@ -1497,11 +1497,20 @@ async fn poke_session_authority_is_active(
     // not only at the HTTP/provider-event boundary. This closes the pause race
     // where a pause is durable but lease cleanup has not reached this replica.
     let cycle = database.collection::<Document>("operating_cycles").find_one(
-        doc! {"owner_uid": &key.owner, "cycle_id": "active",
-            "active": true, "paused": {"$ne": true}},
+        doc! {"owner_uid": &key.owner, "cycle_id": "active"},
         None,
     ).await.map_err(|error| format!("Poke operating-cycle authority lookup failed: {error}"))?;
-    Ok(cycle.is_some())
+    let Some(cycle) = cycle else { return Ok(false); };
+    let cycle_active = cycle.get_bool("active").unwrap_or(false);
+    let cycle_paused = cycle.get_bool("paused").unwrap_or(false);
+    // During a cross-document pause/resume transition, do not deliver events
+    // until both durable authorities agree. Once both say paused, workers stay
+    // authorized for protective exits only; PaperSession blocks new entries.
+    Ok(if session_paused {
+        cycle_paused
+    } else {
+        cycle_active && !cycle_paused
+    })
 }
 
 async fn worker_lease_is_current(
@@ -1521,7 +1530,7 @@ async fn worker_lease_is_current(
             "account_id": &key.account, "instrument_id": &key.instrument,
             "lease_owner": lease_owner, "fencing_generation": fencing_generation,
             "lease_expires_at_ms": {"$gt": now_ms},
-            "session_active": {"$ne": false}, "session_paused": {"$ne": true}},
+            "session_active": {"$ne": false}},
         None,
     ).await.ok().flatten().is_some()
 }
