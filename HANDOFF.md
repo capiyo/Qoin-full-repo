@@ -2383,3 +2383,22 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 - Exness Ed25519 signing and the documented POST position / DELETE close routes were source-checked against `exness-api.com` in the preceding handoff. No credentials or real provider calls were used.
 - **UNTESTED:** no local terminal/compiler is available in this execution context. Rust formatting, compilation, Clippy, unit/integration tests, disposable MongoDB tests, frontend/mobile/Android builds and exact-HEAD GitHub Actions have not been observed passing. No real broker orders were submitted and no deployment was performed. Do not mark DONE until every exact-HEAD check is green and all listed gaps are closed.
 - Next coding step: inspect the exact worker's persisted edge lifecycle and completed-window START/STOP records; make Archive promotion and invalidation consume those account/instrument-scoped events (not shared market snapshot guesses), then add the Archive history API and read-only mobile/web cards before proceeding to heartbeat, protective-stop and fill-confirmed daily-loss tests.
+
+
+## Live-to-Archive session binding — UNTESTED
+
+- Live entry dispatch now re-reads the owner-scoped `scanner_controls` record after validating the fresh Archive START.
+- Dispatch requires the saved Live session to be active, execution-enabled and in live mode; its exact `live_start_instrument_id` and `live_start_archive_signal_ts_ms` must match the Archive START being dispatched.
+- The selected broker/account key must also be present in the session's saved `selected_account_ids`.
+- Added regression tests for wrong instrument, wrong account, mismatched Archive signal timestamp, inactive session and disabled execution.
+- Commit: `af1b93aeb66431c881cf91859d23413cbc51071b`.
+- This source change is UNTESTED: no Rust formatter, compiler, unit test, MongoDB integration test or CI run was executed in this environment. No broker order or deployment was performed.
+
+### Next implementation blockers
+
+1. Make the Live queue lease fenced and heartbeat-renewed; on lease loss, prevent an entry from being marked completed by a stale consumer. Keep exit intents durable and exits-first.
+2. Add durable Live worker heartbeat expiry alerts and expose them through the authenticated session status contract.
+3. Complete restart recovery ordering so provider positions/orders, ambiguous queue intents, protective-stop state and daily-loss accounting reconcile before new entries can be claimed. Exits must remain eligible during recovery.
+4. Verify daily loss is unknown—not zero—when broker-confirmed fill data is unavailable; test partial fills, fees and reconnect recovery.
+5. Complete true per-worker engine START/WAIT/STOP persistence and Archive history/UI in web and mobile. Do not infer START from shared snapshots.
+6. Add disposable-MongoDB lifecycle, restart, isolation and Poke-to-broker-isolation integration tests; run all backend/frontend/Android checks and exact-HEAD CI.
