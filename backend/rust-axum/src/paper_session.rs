@@ -1647,14 +1647,15 @@ impl PaperSession {
         &mut self,
         owner_uid: &str,
         event: &MarketEvent,
-        live_signal: &Signal,
         strategy_version: &str,
         scanner_decision: Option<&ScannerPokeDecision>,
     ) -> Option<(PaperMirrorRecord, Option<PaperTradeRecord>)> {
         let cycle_id = self.cycle_id.as_deref()?;
         let accepted = scanner_decision.filter(|value| value.valid_for(owner_uid, cycle_id, event));
         let adaptive = accepted.map(|value| &value.adaptive_decision);
-        self.process_event_internal(event, live_signal, strategy_version, adaptive, accepted, true)
+        // Build the paper reference from this provider event, never from Live.
+        let provider_signal = build_poke_signal(event, None).0;
+        self.process_event_internal(event, &provider_signal, strategy_version, adaptive, accepted, true)
     }
 
     /// Legacy direct injection is test-only. Production handlers must use the
@@ -1707,8 +1708,7 @@ impl PaperSession {
                 && account.latest_adaptive_decision_event_id.as_deref() == Some(event.event_id.as_str())
         });
         let (poke_signal, poke_strategy_version) = if require_poke_decision {
-            // Poke records and executes its own adaptive vector. Only the
-            // shared hard spread-quality gate is reused from the Live signal.
+            // Poke records and executes its own adaptive vector and provider quote gate.
             build_poke_signal(event, exact_adaptive_decision)
         } else {
             (decision.clone(), strategy_version.to_owned())

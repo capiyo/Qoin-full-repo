@@ -11113,8 +11113,9 @@ pub(crate) async fn ingest(
     // A Live hard-risk close may intentionally clear actual_signal after
     // the event's market signal has been computed. Do not let that Live-only
     // state transition suppress owner-scoped Poke paper processing.
-    if let Some(signal) = actual_signal.as_ref().or(poke_reference_signal.as_ref()) {
-        let mut cycle_updates = Vec::new();
+    let signal = actual_signal.as_ref().or(poke_reference_signal.as_ref());
+    let mut cycle_updates = Vec::new();
+    if let Some(signal) = signal {
         {
             let mut cycles = s.active_cycles.lock().await;
             for (owner_uid, cycle) in cycles.iter_mut() {
@@ -11145,7 +11146,8 @@ pub(crate) async fn ingest(
                 }
             }
         }
-        if let Err(error) = process_card_poke_market_event(&s, &event, signal, &owned_worker_keys, &completed_worker_keys, &card_poke_adaptive_decisions).await {
+    }
+    if let Err(error) = process_card_poke_market_event(&s, &event, &owned_worker_keys, &completed_worker_keys, &card_poke_adaptive_decisions).await {
             tracing::error!(error=%error, venue=%event.venue, symbol=%event.symbol, "instrument-card Poke event checkpoint failed");
             card_poke_event_error = Some(error);
         }
@@ -11196,7 +11198,7 @@ pub(crate) async fn ingest(
                     }));
 
                 paper.process_event_with_scanner_decision(
-                    owner_uid, &event, signal, &s.signal_strategy_version, scanner_decision.as_ref(),
+                    owner_uid, &event, &s.signal_strategy_version, scanner_decision.as_ref(),
                 ).map(|(decision, trade)| (
                     owner_uid.clone(), paper, decision, trade, poke_timing_draft,
                 ))
@@ -11245,7 +11247,6 @@ pub(crate) async fn ingest(
                 }
             }
         }
-    }
 
     // Publish staged Poke state only after MongoDB has accepted the event
     // decision, optional trade, account checkpoint, and adaptive checkpoint.
@@ -16199,7 +16200,7 @@ fn card_poke_identity(owner_uid: &str, venue: &str, symbol: &str) -> (String, St
 }
 
 async fn process_card_poke_market_event(
-    s: &AppState, event: &MarketEvent, signal: &Signal,
+    s: &AppState, event: &MarketEvent,
     owned_worker_keys: &[crate::instrument_workers::InstrumentWorkerKey],
     completed_worker_keys: &[(crate::instrument_workers::InstrumentWorkerKey, crate::instrument_workers::ProviderActivityResult)],
     adaptive_decisions: &BTreeMap<String, crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
@@ -16233,7 +16234,7 @@ async fn process_card_poke_market_event(
             })
         });
         let Some((decision, trade)) = paper.process_event_with_scanner_decision(
-            &owner, event, signal, &s.signal_strategy_version, scanner_decision.as_ref(),
+            &owner, event, &s.signal_strategy_version, scanner_decision.as_ref(),
         ) else { continue; };
         persist_poke_decision_once(s, &owner, &decision).await?;
         if let Some(trade) = trade.as_ref() {
