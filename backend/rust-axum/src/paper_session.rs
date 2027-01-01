@@ -58,21 +58,50 @@ fn poke_execution_rejection(signal: &Signal) -> Option<RejectReason> {
 }
 
 fn build_poke_signal(
-    live_signal: &Signal,
     event: &MarketEvent,
     adaptive: Option<&crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
 ) -> (Signal, String) {
-    let mut signal = live_signal.clone();
-    signal.reject_reason = poke_execution_rejection(live_signal);
+    // Poke uses only the provider quote and its own Scanner decision. Live
+    // directional output and Live spread diagnostics are never execution inputs.
+    let (spread_present, spread_within_limit, quote_available, reject_reason) =
+        match (event.bid, event.ask) {
+            (None, None) => (true, true, false, None),
+            (Some(bid), Some(ask))
+                if bid.is_finite() && ask.is_finite() && bid > 0.0 && ask >= bid =>
+            {
+                let midpoint = (bid + ask) / 2.0;
+                let spread = if midpoint > 0.0 { (ask - bid) / midpoint * 10_000.0 } else { f64::INFINITY };
+                let within = spread.is_finite() && spread <= 25.0;
+                (true, within, true, (!within).then_some(RejectReason::SpreadMissingOrWide))
+            }
+            _ => (false, false, false, Some(RejectReason::SpreadMissingOrWide)),
+        };
+    let mut signal = Signal {
+        decision: Decision::Wait, action: "neutral".to_owned(), score: 0.0,
+        alignment: 0.0, angle_radians: 0.0, angle_degrees: 0.0,
+        active_force_count: 0, strategy_version: "poke-adaptive-unavailable".to_owned(),
+        config_fingerprint: "poke-provider-quote-gate-v1".to_owned(), reject_reason,
+        rationale: "Poke awaits its own eligible Scanner decision and a valid provider quote".to_owned(),
+        feature_names: Vec::new(), raw_inputs: BTreeMap::new(), features: BTreeMap::new(),
+        attention: Vec::new(), attend: Vec::new(), pulse: [0.0, 0.0],
+        attended_features: Vec::new(), feature_trace: Vec::new(),
+        decision_vector: [0.0, 0.0], magnitude: 0.0, interaction_contribution: 0.0,
+        diagnostics: qoin_vector_engine::DecisionDiagnostics {
+            spread_present, spread_within_limit, spread_fresh: true,
+            alignment_passed: false, magnitude_passed: false, angle_passed: false,
+            active_force_count: 0, spread_limit_bps: 25.0,
+            signal_threshold: 0.0, alignment_threshold: 0.0,
+            angle_limit_radians: std::f64::consts::PI,
+        },
+    };
     let eligible = adaptive.filter(|value| {
-        value.instrument_id.eq_ignore_ascii_case(&event.symbol)
+        quote_available && spread_within_limit
+            && value.instrument_id.eq_ignore_ascii_case(&event.symbol)
             && value.venue_id.eq_ignore_ascii_case(&event.venue)
-            && value.evidence_readiness.ready
-            && value.evidence_readiness.data_fresh
-            && value.warmup_complete
-            && value.temporal.decision_eligible
+            && value.evidence_readiness.ready && value.evidence_readiness.data_fresh
+            && value.warmup_complete && value.temporal.decision_eligible
             && value.score.is_finite()
-            && value.directional_contributions.iter().all(|component| component.is_finite())
+            && value.directional_contributions.iter().all(|part| part.is_finite())
             && matches!(value.action.as_str(), "buy" | "sell")
     });
     if let Some(value) = eligible {
@@ -87,69 +116,32 @@ fn build_poke_signal(
             .filter_map(|(name, feature)| match feature {
                 Some(number) if number.is_finite() => Some((name.clone(), *number)),
                 _ => None,
-            })
-            .collect();
-        signal.raw_inputs.clear();
-        signal.attention.clear();
-        signal.attend.clear();
+            }).collect();
         signal.attended_features = value.attended_features.iter().copied()
             .filter(|number| number.is_finite()).collect();
-        signal.feature_trace.clear();
-        // AdaptiveMechanicsDecision exposes signed per-feature contributions,
-        // not a prebuilt two-axis vector. Reconstruct the engine's documented
-        // positive/negative pressure components without inventing an orthogonal
-        // coordinate from the scalar score.
-        let mut decision_vector = [0.0_f64, 0.0_f64];
-        for contribution in &value.directional_contributions {
-            if *contribution >= 0.0 {
-                decision_vector[0] += *contribution;
-            } else {
-                decision_vector[1] += contribution.abs();
-            }
+        let mut vector = [0.0_f64, 0.0_f64];
+        for part in &value.directional_contributions {
+            if *part >= 0.0 { vector[0] += *part; } else { vector[1] += part.abs(); }
         }
-        if decision_vector == [0.0, 0.0] {
-            decision_vector[0] = value.score.max(0.0);
-            decision_vector[1] = (-value.score).max(0.0);
+        if vector == [0.0, 0.0] {
+            vector = [value.score.max(0.0), (-value.score).max(0.0)];
         }
-        if !decision_vector.iter().all(|component| component.is_finite()) {
+        if !vector.iter().all(|part| part.is_finite()) {
             signal.reject_reason = Some(RejectReason::LowMagnitude);
-            signal.decision = Decision::Wait;
-            signal.action = "neutral".to_owned();
-            signal.score = 0.0;
-            signal.decision_vector = [0.0, 0.0];
-            signal.pulse = [0.0, 0.0];
+            signal.rationale = "Poke adaptive directional pressure is non-finite".to_owned();
             return (signal, "poke-adaptive-invalid-directional-pressure".to_owned());
         }
-        signal.decision_vector = decision_vector;
+        signal.decision_vector = vector;
         signal.magnitude = value.score.abs();
-        signal.angle_radians = decision_vector[1].atan2(decision_vector[0]);
+        signal.angle_radians = vector[1].atan2(vector[0]);
         signal.angle_degrees = signal.angle_radians.to_degrees();
         signal.active_force_count = value.feature_names.len();
-        signal.pulse = decision_vector;
-        signal.interaction_contribution = 0.0;
+        signal.pulse = vector;
+        signal.diagnostics.active_force_count = value.feature_names.len();
         (signal, format!("poke-adaptive:{}", value.schema_fingerprint))
     } else {
-        signal.decision = Decision::Wait;
-        signal.action = "neutral".to_owned();
-        signal.score = 0.0;
         signal.rationale = adaptive.map(|value| value.reason.clone())
-            .unwrap_or_else(|| "Poke-owned adaptive decision unavailable; execution held neutral".to_owned());
-        signal.strategy_version = "poke-adaptive-unavailable".to_owned();
-        signal.config_fingerprint.clear();
-        signal.feature_names.clear();
-        signal.features.clear();
-        signal.raw_inputs.clear();
-        signal.attention.clear();
-        signal.attend.clear();
-        signal.attended_features.clear();
-        signal.feature_trace.clear();
-        signal.decision_vector = [0.0, 0.0];
-        signal.magnitude = 0.0;
-        signal.angle_radians = 0.0;
-        signal.angle_degrees = 0.0;
-        signal.active_force_count = 0;
-        signal.pulse = [0.0, 0.0];
-        signal.interaction_contribution = 0.0;
+            .unwrap_or_else(|| "Poke-owned Scanner decision unavailable; execution held neutral".to_owned());
         (signal, "poke-adaptive-unavailable".to_owned())
     }
 }
@@ -1717,7 +1709,7 @@ impl PaperSession {
         let (poke_signal, poke_strategy_version) = if require_poke_decision {
             // Poke records and executes its own adaptive vector. Only the
             // shared hard spread-quality gate is reused from the Live signal.
-            build_poke_signal(decision, event, exact_adaptive_decision)
+            build_poke_signal(event, exact_adaptive_decision)
         } else {
             (decision.clone(), strategy_version.to_owned())
         };
