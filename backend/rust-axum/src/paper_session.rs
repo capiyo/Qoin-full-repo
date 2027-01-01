@@ -554,16 +554,23 @@ impl PaperAccount {
             // effect and must not create a fabricated zero-cost ledger row.
             return Ok(());
         };
-        let observed_mark = event.price
-            .filter(|price| price.is_finite() && *price > 0.0)
-            .or_else(|| match (event.bid, event.ask) {
-                (Some(bid), Some(ask)) if bid.is_finite() && ask.is_finite() && bid > 0.0 && ask >= bid =>
-                    Some((bid + ask) / 2.0),
-                _ => None,
-            })
-            .or_else(|| event.bid.filter(|price| price.is_finite() && *price > 0.0))
-            .or_else(|| self.last_bid.filter(|price| price.is_finite() && *price > 0.0))
-            .ok_or_else(|| "funding cost requires an observed positive mark/quote price; no funding amount was fabricated".to_owned())?;
+        let (observed_mark, mark_price_source) = if let Some(price) =
+            event.price.filter(|price| price.is_finite() && *price > 0.0) {
+            (price, "provider_event_mark")
+        } else if let (Some(bid), Some(ask)) = (event.bid, event.ask) {
+            if bid.is_finite() && ask.is_finite() && bid > 0.0 && ask >= bid {
+                ((bid + ask) / 2.0, "current_event_quote_mid")
+            } else {
+                return Err("funding event quote is invalid; no funding amount was fabricated".to_owned());
+            }
+        } else if let Some(bid) = event.bid.filter(|price| price.is_finite() && *price > 0.0) {
+            (bid, "current_event_bid")
+        } else if let Some(bid) = self.last_bid.filter(|price| price.is_finite() && *price > 0.0) {
+            (bid, "last_observed_bid_estimate")
+        } else {
+            return Err("funding cost requires an observed positive mark/quote price; no funding amount was fabricated".to_owned());
+        };
+        let source_reference = format!("{source_reference}; mark_price_source={mark_price_source}");
         let mark_price = observed_mark;
         let position_notional = position.quantity * mark_price * multiplier;
         if !position_notional.is_finite() || position_notional <= 0.0 {
