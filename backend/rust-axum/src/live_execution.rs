@@ -2378,6 +2378,7 @@ pub(crate) async fn get_position_operation(
             (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"position operation ledger is unavailable"}))).into_response()
         }
     }
+}
 
 pub(crate) async fn submit_state_paced_live_order(
     State(state): State<AppState>,
