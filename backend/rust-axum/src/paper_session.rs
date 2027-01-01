@@ -779,7 +779,7 @@ impl PaperAccount {
                 let entry_price = ask * (1.0 + self.config.slippage_bps / 10_000.0);
                 let raw_notional = if self.config.reinvest_profits { self.config.notional_per_trade * (self.cash / self.config.initial_cash) } else { self.config.notional_per_trade };
                 let notional = raw_notional.min(self.cash / (1.0 + self.config.fee_bps / 10_000.0));
-                let desired_quantity = action.remaining_quantity.unwrap_or_else(|| notional / (entry_price * self.config.contract_multiplier));
+                let desired_quantity = action.remaining_quantity.unwrap_or(notional / (entry_price * self.config.contract_multiplier));
                 let available = match event.ask_size { Some(size) if size.is_finite() && size >= 0.0 => size, Some(_) | None => 0.0 };
                 let quantity = floor_to_quantity_step(desired_quantity.min(available), self.config.quantity_step);
                 let remaining = (desired_quantity - quantity).max(0.0);
