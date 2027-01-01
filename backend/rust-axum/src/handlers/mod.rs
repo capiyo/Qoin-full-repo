@@ -348,8 +348,8 @@ async fn resolve_owner_paper_account_config(
         return Err(format!("provider funding interval is missing for {venue}:{symbol}; Poke execution is blocked"));
     }
     let mut resolved = config.clone();
-    resolved.symbol = symbol;
-    resolved.venue = venue;
+    resolved.symbol = symbol.clone();
+    resolved.venue = venue.clone();
     resolved.quote_currency = definition.quote_currency.to_ascii_uppercase();
     resolved.contract_multiplier = contract_multiplier;
     resolved.quantity_step = quantity_step;
