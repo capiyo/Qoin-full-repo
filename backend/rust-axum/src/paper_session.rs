@@ -1552,14 +1552,40 @@ impl PaperSession {
             }
         }
     }
-    pub fn pause(&mut self) { if self.active { self.paused = true; } }
+    pub fn pause(&mut self) {
+        if !self.active || self.paused { return; }
+        self.paused = true;
+        let paused_at_ms = chrono::Utc::now().timestamp_millis();
+        let cycle_id = self.cycle_id.as_deref().unwrap_or("unknown").to_owned();
+        for account in self.accounts.values_mut() {
+            if let Some(pending) = account.pending.take() {
+                if pending.action == "buy" {
+                    account.record_order(PaperOrderLifecycle {
+                        order_id: if pending.order_id.is_empty() {
+                            format!("poke:{}:{}:{}:{}", cycle_id, account.config.venue,
+                                account.config.symbol, pending.signal_ts_ms)
+                        } else { pending.order_id.clone() },
+                        side: "buy".to_owned(), status: "cancelled".to_owned(),
+                        created_at_ms: pending.signal_ts_ms, updated_at_ms: paused_at_ms,
+                        requested_quantity: pending.remaining_quantity, filled_quantity: None,
+                        remaining_quantity: pending.remaining_quantity, average_fill_price: None,
+                        fees_paid: 0.0, reject_reason: Some("cancelled_by_session_pause".to_owned()),
+                    });
+                } else {
+                    // A pending reduce-only exit remains eligible while paused.
+                    account.pending = Some(pending);
+                }
+            }
+        }
+    }
     pub fn resume(&mut self) { if self.active { self.paused = false; } }
     pub fn is_active(&self) -> bool { self.active && !self.paused }
+    pub fn is_running(&self) -> bool { self.active }
     pub fn is_paused(&self) -> bool { self.active && self.paused }
 
     pub fn instrument_worker_keys(&self, owner_uid: &str) -> Vec<InstrumentWorkerKey> {
         let Some(cycle_id) = self.cycle_id.as_deref() else { return Vec::new(); };
-        if !self.is_active() || owner_uid.trim().is_empty() { return Vec::new(); }
+        if !self.active || owner_uid.trim().is_empty() { return Vec::new(); }
         self.accounts.values().map(|account| InstrumentWorkerKey {
             owner: owner_uid.to_owned(), broker: account.config.venue.clone(),
             account: format!("poke:{cycle_id}"), instrument: account.config.symbol.clone(),
@@ -1785,7 +1811,7 @@ impl PaperSession {
         event: &MarketEvent,
         adaptive_override: Option<&crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
     ) -> Option<ScannerPokeDecision> {
-        if !self.is_active() || owner_uid.trim().is_empty()
+        if !self.active || self.paused || owner_uid.trim().is_empty()
             || event.event_id.trim().is_empty() || event.ts_ms <= 0 {
             return None;
         }
@@ -1823,7 +1849,9 @@ impl PaperSession {
         scanner_decision: Option<&ScannerPokeDecision>,
     ) -> Option<(PaperMirrorRecord, Option<PaperTradeRecord>)> {
         let cycle_id = self.cycle_id.as_deref()?;
-        let accepted = scanner_decision.filter(|value| value.valid_for(owner_uid, cycle_id, event));
+        let accepted = if self.paused { None } else {
+            scanner_decision.filter(|value| value.valid_for(owner_uid, cycle_id, event))
+        };
         let adaptive = accepted.map(|value| &value.adaptive_decision);
         self.process_event_internal(event, adaptive, accepted)
     }
@@ -1870,7 +1898,7 @@ impl PaperSession {
         adaptive_decision: Option<&crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
         scanner_decision: Option<&ScannerPokeDecision>,
     ) -> Option<(PaperMirrorRecord, Option<PaperTradeRecord>)> {
-        if !self.is_active() { return None; }
+        if !self.active { return None; }
         let key = format!("{}::{}", event.venue, event.symbol);
         let account = self.accounts.get_mut(&key)?;
         if event.event_id.trim().is_empty() || event.ts_ms <= 0 {
@@ -3320,6 +3348,39 @@ mod tests {
         assert_eq!(snapshot.accounts[0].wins, 1);
         assert_eq!(snapshot.accounts[0].losses, 0);
         assert!((snapshot.accounts[0].win_rate_pct - 100.0).abs() < 1e-8);
+    }
+
+    #[test]
+    fn paused_session_cancels_entries_but_continues_protective_exits() {
+        let mut cfg = config();
+        cfg.execution_latency_ms = 5_000;
+        let mut session = PaperSession::start("cycle-paused-protection".into(), &[cfg]).unwrap();
+        let entry = event(1_000, Some(99.9), Some(100.1));
+        session.process_event(&entry, &decision("buy"), "v1").unwrap();
+        assert!(session.accounts["venue-a::BTCUSDT"].pending.is_some());
+        session.pause();
+        let account = &session.snapshot().accounts[0];
+        assert!(account.paused);
+        assert_eq!(account.latest_order.as_ref().map(|order| order.reject_reason.as_deref()),
+            Some(Some("cancelled_by_session_pause")));
+        assert!(session.instrument_worker_keys("owner-a").len() == 1,
+            "paused sessions retain their leased provider worker for protective exits");
+
+        let account = session.accounts.get_mut("venue-a::BTCUSDT").unwrap();
+        account.position = Some(OpenPosition {
+            entry_ts_ms: 500, entry_event_id: "existing-position".into(),
+            quantity: 1.0, entry_price: 100.0, stop_loss_price: Some(95.0),
+            ..OpenPosition::default()
+        });
+        let mut protective = event(2_000, Some(94.0), Some(94.1));
+        protective.bid_size = Some(1.0);
+        let (record, trade) = session.process_event_with_scanner_decision(
+            "owner-a", &protective, None,
+        ).unwrap();
+        assert_eq!(record.execution, "stop_loss");
+        assert_eq!(record.decision_authority, "none");
+        assert!(trade.is_some());
+        assert!(!session.snapshot().accounts[0].has_open_position);
     }
 
     #[test]
