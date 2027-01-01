@@ -16301,6 +16301,55 @@ fn card_poke_response(symbol: &str, venue: &str, paper: &PaperSession) -> serde_
         "account":snapshot.accounts.first(), "note":"Independent, server-persisted simulated execution. No broker orders are submitted."
     })
 }
+pub(crate) async fn list_instrument_poke_sessions(
+    State(s): State<AppState>, headers: HeaderMap,
+) -> impl IntoResponse {
+    let owner = match authenticated_owner_uid(&s, &headers).await {
+        Ok(value) => value,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    let mut cursor = match s.paper_sessions.find(
+        doc! {
+            "owner_uid": &owner,
+            "session_key": {"$regex":"^card:"},
+            "$or": [{"active":true},{"paused":true}]
+        }, None,
+    ).await {
+        Ok(cursor) => cursor,
+        Err(error) => {
+            tracing::error!(%error, owner_uid=%owner, "instrument Poke list lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"instrument Poke status unavailable"})));
+        }
+    };
+    let mut items = Vec::new();
+    while let Some(mut document) = match cursor.try_next().await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(%error, owner_uid=%owner, "instrument Poke list cursor failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"instrument Poke status unavailable"})));
+        }
+    } {
+        let session_key = match document.get_str("session_key") {
+            Ok(value) => value.to_owned(),
+            Err(_) => continue,
+        };
+        let Some(identity) = session_key.strip_prefix("card:") else { continue; };
+        let Some((venue, symbol)) = identity.split_once(':') else { continue; };
+        document.remove("_id");
+        document.remove("owner_uid");
+        document.remove("session_key");
+        let paper = match mongodb::bson::from_document::<PaperSession>(document) {
+            Ok(value) => value,
+            Err(error) => {
+                tracing::error!(%error, owner_uid=%owner, %session_key, "instrument Poke list item invalid");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"instrument Poke status invalid"})));
+            }
+        };
+        items.push(card_poke_response(symbol, venue, &paper));
+    }
+    (StatusCode::OK, Json(serde_json::json!({"items":items})))
+}
+
 pub(crate) async fn get_instrument_poke(
     State(s): State<AppState>, headers: HeaderMap, Query(query): Query<InstrumentPokeRequest>,
 ) -> impl IntoResponse {

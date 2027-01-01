@@ -2511,6 +2511,7 @@ pub(crate) async fn run(){
         .route("/internal/poke/stop",post(stop_operating_cycle))
         .route("/internal/poke/history",get(get_paper_session_history))
         .route("/internal/poke/runs",get(get_paper_session_runs))
+        .route("/internal/poke/instruments",get(list_instrument_poke_sessions))
         .route("/internal/poke/instrument",get(get_instrument_poke))
         .route("/internal/poke/instrument/start",post(start_instrument_poke))
         .route("/internal/poke/instrument/pause",post(pause_instrument_poke))

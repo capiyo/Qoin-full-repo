@@ -2173,6 +2173,9 @@ export function getQoinInstrumentPoke(symbol: string, venue: string): Promise<Qo
   const query = new URLSearchParams({ symbol, venue });
   return authenticatedQoinRequest("/api/v1/poke/instrument?" + query.toString());
 }
+export function getQoinInstrumentPokeSessions(): Promise<{ items: QoinInstrumentPokeSnapshot[] }> {
+  return authenticatedQoinRequest("/api/v1/poke/instruments");
+}
 export function startQoinInstrumentPoke(symbol: string, venue: string): Promise<QoinInstrumentPokeSnapshot> {
   return authenticatedQoinRequest("/api/v1/poke/instrument/start", { method: "POST", body: JSON.stringify({ symbol, venue }) });
 }
