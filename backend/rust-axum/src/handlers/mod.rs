@@ -16472,9 +16472,10 @@ async fn persist_card_poke_event_session(
         mongodb::bson::Bson::Document(older),
         mongodb::bson::Bson::Document(sibling),
     ]));
-    let result = s.paper_sessions.replace_one(filter, document, None)
-        .await.map_err(|e| format!("instrument Poke event checkpoint failed: {e}"))?;
-    if result.matched_count == 1 { return Ok(()); }
+    let result = s.paper_sessions.replace_one(filter, document, None).await;
+    if matches!(&result, Ok(write) if write.matched_count == 1) { return Ok(()); }
+    // Resolve ambiguous network failures by the exact durable event identity.
+    // A newer watermark is never accepted as proof that this sibling committed.
     let stored = s.paper_sessions.find_one(
         doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":&cycle_id}, None,
     ).await.map_err(|e| format!("instrument Poke event checkpoint reconciliation failed: {e}"))?;
@@ -16486,8 +16487,12 @@ async fn persist_card_poke_event_session(
                 ids.iter().any(|value| value.as_str() == Some(event.event_id.as_str())))
                 || account.get_str("last_event_id").ok() == Some(event.event_id.as_str())
         });
-    if already_applied { Ok(()) } else {
-        Err("instrument Poke event was fenced by a newer event, duplicate delivery, or lifecycle change".to_owned())
+    if already_applied { return Ok(()); }
+    match result {
+        Err(error) => Err(format!(
+            "instrument Poke event checkpoint write is ambiguous ({error}); exact event was not confirmed"
+        )),
+        Ok(_) => Err("instrument Poke event was fenced by a newer event, duplicate delivery, or lifecycle change".to_owned()),
     }
 }
 
