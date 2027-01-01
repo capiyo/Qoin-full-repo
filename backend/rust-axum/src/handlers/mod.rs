@@ -544,12 +544,20 @@ pub(crate) async fn restore_active_poke_sessions(s: &AppState) -> Result<usize, 
                 let snapshot = cycle.snapshot();
                 !snapshot.active || snapshot.paused
             });
-        if paper.is_paused() || cycle_paused {
-            // Either durable authority record can revoke a Poke session. Fence
-            // stale leases during startup even when the paper-session write
-            // lagged behind an operating-cycle pause.
+        if cycle_paused && !paper.is_paused() && paper.is_running() {
+            // The operating-cycle record may have committed its pause just
+            // before the paper-session checkpoint. Reconcile that authority
+            // into the paper ledger before accepting any further entry signal.
+            let mut paused = paper.clone();
+            paused.pause();
+            persist_paper_session(s, &owner_uid, &paused).await?;
+            s.active_paper_sessions.lock().await.insert(owner_uid.clone(), paused.clone());
+            ensure_poke_worker_leases(s, &owner_uid, &paused).await?;
+        } else if !paper.is_running() {
             stop_poke_worker_leases(s, &owner_uid, paper.cycle_id_owned().as_deref()).await?;
         } else {
+            // Paused workers remain leased and heartbeat so reduce-only and
+            // protective paper exits can continue on subsequent provider quotes.
             ensure_poke_worker_leases(s, &owner_uid, &paper).await?;
         }
     }
@@ -600,6 +608,7 @@ async fn reconcile_poke_session_cache(s: &AppState) -> Result<(), String> {
     let authoritative_cycle_owners = authoritative_cycles.keys().cloned()
         .collect::<std::collections::BTreeSet<_>>();
     let mut stop_leases = Vec::new();
+    let mut pause_sessions = Vec::new();
     {
         for (owner_uid, paper) in authoritative_papers {
             if let Some(previous) = local_papers.get(&owner_uid) {
@@ -615,7 +624,7 @@ async fn reconcile_poke_session_cache(s: &AppState) -> Result<(), String> {
                     // feeding Poke events after the authoritative session was
                     // paused; ensure_poke_worker() returning false does not
                     // stop an already-running local actor.
-                    if !same_generation || !paper.is_active() || paper.is_paused() {
+                    if !same_generation || !paper.is_running() {
                         stop_leases.push((owner_uid.clone(), old_cycle_id));
                     }
                 }
@@ -644,11 +653,17 @@ async fn reconcile_poke_session_cache(s: &AppState) -> Result<(), String> {
             } else {
                 true
             };
-            if changed && (!after.active || after.paused) {
-                // The operating cycle is an independent authority record. It
-                // can be paused before the paper-session document is updated;
-                // fence actors immediately instead of waiting for the paper
-                // cache to reflect the same transition.
+            if changed && after.paused {
+                // Synchronize a cycle-first pause into its paper authority.
+                // Keep the worker leased: paused accounts still need quotes for
+                // protective exits, while PaperSession.pause() blocks entries.
+                if let Some(paper) = local_papers.get_mut(&owner_uid) {
+                    if paper.is_running() && !paper.is_paused() {
+                        paper.pause();
+                        pause_sessions.push((owner_uid.clone(), paper.clone()));
+                    }
+                }
+            } else if changed && !after.active {
                 if let Some(paper) = local_papers.get(&owner_uid) {
                     if let Some(cycle_id) = paper.cycle_id_owned() {
                         stop_leases.push((owner_uid.clone(), cycle_id));
@@ -665,6 +680,12 @@ async fn reconcile_poke_session_cache(s: &AppState) -> Result<(), String> {
     drop(local_papers);
     drop(local_cycles);
 
+    for (owner_uid, paper) in pause_sessions {
+        if let Err(error) = persist_paper_session(s, &owner_uid, &paper).await {
+            tracing::warn!(error=%error, owner_uid=%owner_uid,
+                "cycle-first Poke pause checkpoint will retry during reconciliation");
+        }
+    }
     for (owner_uid, cycle_id) in stop_leases {
         if let Err(error) = stop_poke_worker_leases(s, &owner_uid, Some(&cycle_id)).await {
             tracing::warn!(error=%error, owner_uid=%owner_uid, cycle_id=%cycle_id,
@@ -690,16 +711,7 @@ pub(crate) fn spawn_poke_worker_reconciler(s: AppState) {
                 .map(|(owner_uid, paper)| (owner_uid.clone(), paper.clone()))
                 .collect::<Vec<_>>();
             for (owner_uid, paper) in sessions {
-                if !paper.is_active() { continue; }
-                if paper.is_paused() {
-                    if let Err(error) = stop_poke_worker_leases(
-                        &s, &owner_uid, paper.cycle_id_owned().as_deref(),
-                    ).await {
-                        tracing::warn!(error=%error, owner_uid=%owner_uid,
-                            "paused Poke worker lease fencing will retry after the next heartbeat interval");
-                    }
-                    continue;
-                }
+                if !paper.is_running() { continue; }
                 if let Err(error) = ensure_poke_worker_leases(&s, &owner_uid, &paper).await {
                     tracing::warn!(error=%error, owner_uid=%owner_uid,
                         "Poke worker lease reconciler will retry after the next heartbeat interval");
@@ -709,7 +721,7 @@ pub(crate) fn spawn_poke_worker_reconciler(s: AppState) {
                 .map(|(key, paper)| (key.clone(), paper.clone())).collect::<Vec<_>>();
             for (key, paper) in card_sessions {
                 let owner = key.split('|').next().unwrap_or_default();
-                if paper.is_active() && !paper.is_paused() {
+                if paper.is_running() {
                     if let Err(error) = ensure_poke_worker_leases(&s, owner, &paper).await {
                         tracing::warn!(error=%error, owner_uid=%owner, cycle_id=?paper.cycle_id_owned(), "instrument-card Poke worker lease reconciliation will retry");
                     }
@@ -1052,8 +1064,8 @@ pub(crate) async fn persist_paper_session(s: &AppState, owner_uid: &str, session
         }
         return Err("Poke lifecycle update cannot resurrect an inactive session generation".to_owned());
     }
-    // Pause and stop persist the latest learner checkpoint before fencing the
-    // worker leases. Account execution fields are not replaced by this update.
+    // Pause persists the latest learner checkpoint while retaining its worker
+    // lease for protective exits. Stop releases the lease after archiving state.
     let mut fields = doc! {
         "owner_uid": owner_uid, "session_key": "active",
         "cycle_id": cycle_id.clone(), "active": session_active, "paused": session_paused,
