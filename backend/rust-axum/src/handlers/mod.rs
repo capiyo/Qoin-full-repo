@@ -386,7 +386,7 @@ fn funding_schedule_matches(
     let observed_run_rate = saved.availability == crate::providers::cost_schedule::CostAvailability::Available
         && saved.source == Some(crate::providers::cost_schedule::CostSource::Published)
         && saved.override_level == Some(crate::providers::cost_schedule::CostOverrideLevel::Run)
-        && saved.source_reference.as_deref().is_some_and(|value| value.starts_with("provider market event "));
+        && saved.source_reference.as_deref().is_some_and(|value| value.starts_with("https://") && value.contains("; provider event "));
     if observed_run_rate {
         resolved.availability == saved.availability
             && resolved.unit == saved.unit
@@ -16606,5 +16606,63 @@ mod account_hierarchy_window_isolation_tests {
         assert_eq!(tick_a.variables[0].value, Some(0.75));
         assert_eq!(tick_b.variables[0].value, Some(-0.60));
         assert_ne!(tick_a.variables[0].value, tick_b.variables[0].value);
+    }
+}
+
+
+#[cfg(test)]
+mod poke_cost_schedule_fingerprint_tests {
+    use super::paper_account_metadata_matches;
+    use crate::{
+        adaptive_timing::ActivityUnit,
+        paper_session::PaperAccountConfig,
+        providers::cost_schedule::ProviderCostSchedule,
+    };
+
+    fn config() -> PaperAccountConfig {
+        PaperAccountConfig {
+            symbol: "BTCUSDT".into(),
+            venue: "binance_usdm".into(),
+            quote_currency: "USDT".into(),
+            initial_cash: 20_000.0,
+            notional_per_trade: 2_000.0,
+            contract_multiplier: 1.0,
+            quantity_step: 0.001,
+            reinvest_profits: true,
+            fee_bps: 10.0,
+            slippage_bps: 5.0,
+            stop_loss_bps: None,
+            take_profit_bps: None,
+            trailing_stop_bps: None,
+            execution_latency_ms: 0,
+            max_order_age_ms: 60_000,
+            activity_unit: ActivityUnit::Volume,
+            activity_threshold: Some(0.001),
+            provider_metadata_fingerprint: Some("canonical-definition-fingerprint".into()),
+            funding_interval_ms: Some(28_800_000),
+            cost_overrides: Default::default(),
+            cost_schedule: Some(ProviderCostSchedule::conservative_assumed(
+                "binance_usdm", "binance_usdm:BTCUSDT", None, true,
+            )),
+        }
+    }
+
+    #[test]
+    fn observed_published_funding_rate_does_not_invalidate_worker_metadata() {
+        let resolved = config();
+        let mut saved = resolved.clone();
+        saved.cost_schedule.as_mut().unwrap().apply_published_funding_observations(
+            &[0.0005],
+            "https://fapi.binance.com/fapi/v1/fundingRate; provider event binance_usdm:BTCUSDT:funding:28800000 at 28800000",
+        ).unwrap();
+        assert!(paper_account_metadata_matches(&saved, &resolved));
+    }
+
+    #[test]
+    fn owner_cost_override_change_invalidates_saved_poke_configuration() {
+        let saved = config();
+        let mut resolved = config();
+        resolved.cost_overrides.commission_bps = Some(1.0);
+        assert!(!paper_account_metadata_matches(&saved, &resolved));
     }
 }
