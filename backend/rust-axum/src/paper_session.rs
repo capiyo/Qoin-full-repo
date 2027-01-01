@@ -2596,7 +2596,7 @@ mod tests {
             account.latest_adaptive_decision_event_id = Some("e1".into());
         }
         let (record, _) = valid.process_event_with_scanner_decision(
-            "owner-a", &source_event, &decision("wait"), "test-v1", Some(&envelope),
+            "owner-a", &source_event, "test-v1", Some(&envelope),
         ).unwrap();
         assert_eq!(record.action, "buy");
         assert_eq!(record.decision_authority, "scanner_adaptive_mechanics");
@@ -2610,7 +2610,7 @@ mod tests {
         account.latest_adaptive_decision_ts_ms = Some(1);
         account.latest_adaptive_decision_event_id = Some("e1".into());
         let (record, _) = wrong_owner.process_event_with_scanner_decision(
-            "owner-b", &source_event, &decision("wait"), "test-v1", Some(&envelope),
+            "owner-b", &source_event, "test-v1", Some(&envelope),
         ).unwrap();
         assert_eq!(record.action, "neutral");
         assert_eq!(record.decision_authority, "none");
@@ -2622,7 +2622,7 @@ mod tests {
         account.latest_adaptive_decision_ts_ms = Some(1);
         account.latest_adaptive_decision_event_id = Some("e1".into());
         let (record, _) = wrong_session.process_event_with_scanner_decision(
-            "owner-a", &source_event, &decision("wait"), "test-v1", Some(&envelope),
+            "owner-a", &source_event, "test-v1", Some(&envelope),
         ).unwrap();
         assert_eq!(record.action, "neutral");
         assert!(record.scanner_decision_id.is_none());
@@ -2634,10 +2634,74 @@ mod tests {
         account.latest_adaptive_decision_event_id = Some("e1".into());
         let later_event = event(2, Some(99.9), Some(100.1));
         let (record, _) = wrong_event.process_event_with_scanner_decision(
-            "owner-a", &later_event, &decision("wait"), "test-v1", Some(&envelope),
+            "owner-a", &later_event, "test-v1", Some(&envelope),
         ).unwrap();
         assert_eq!(record.action, "neutral");
         assert!(record.scanner_decision_id.is_none());
+    }
+
+    #[test]
+    fn provider_event_is_processed_without_any_live_signal_or_scanner_entry() {
+        let mut session = PaperSession::start("cycle-no-live".into(), &[config()]).unwrap();
+        let provider_event = event(500, Some(99.99), Some(100.01));
+        let (record, trade) = session.process_event_with_scanner_decision(
+            "owner-a", &provider_event, "test-v1", None,
+        ).unwrap();
+
+        assert_eq!(record.event_id, provider_event.event_id);
+        assert_eq!(record.action, "neutral");
+        assert_eq!(record.decision_authority, "none");
+        assert!(record.scanner_decision_id.is_none());
+        assert!(trade.is_none());
+        assert_eq!(session.snapshot().accounts[0].events, 1);
+        assert_eq!(session.snapshot().accounts[0].entries, 0);
+    }
+
+    #[test]
+    fn same_timestamp_sibling_event_cannot_reuse_scanner_instruction() {
+        let source_event = event(700, Some(99.99), Some(100.01));
+        let mut sibling_event = source_event.clone();
+        sibling_event.event_id = "sibling-event-700".into();
+        let envelope = ScannerPokeDecision {
+            decision_id: "poke-scanner:cycle-sibling:venue-a:BTCUSDT:700:source".into(),
+            owner_uid: "owner-a".into(),
+            cycle_id: "cycle-sibling".into(),
+            venue_id: "venue-a".into(),
+            instrument_id: "BTCUSDT".into(),
+            source_event_id: source_event.event_id.clone(),
+            decision_at_ms: source_event.ts_ms,
+            expires_at_ms: source_event.ts_ms + 120_000,
+            source: "scanner_adaptive_mechanics".into(),
+            adaptive_decision: adaptive_decision("BTCUSDT", "venue-a", "buy"),
+        };
+        let mut session = PaperSession::start("cycle-sibling".into(), &[config()]).unwrap();
+        let account = session.accounts.get_mut("venue-a::BTCUSDT").unwrap();
+        account.last_adaptive_tick_event_time_ms = Some(source_event.ts_ms);
+        account.latest_adaptive_decision_ts_ms = Some(source_event.ts_ms);
+        account.latest_adaptive_decision_event_id = Some(source_event.event_id.clone());
+
+        let (record, trade) = session.process_event_with_scanner_decision(
+            "owner-a", &sibling_event, "test-v1", Some(&envelope),
+        ).unwrap();
+        assert_eq!(record.action, "neutral");
+        assert_eq!(record.decision_authority, "none");
+        assert!(record.scanner_decision_id.is_none());
+        assert!(trade.is_none());
+        assert_eq!(session.snapshot().accounts[0].entries, 0);
+    }
+
+    #[test]
+    fn quote_less_provider_event_advances_poke_without_authorizing_entry() {
+        let mut session = PaperSession::start("cycle-no-quote".into(), &[config()]).unwrap();
+        let provider_event = event(900, None, None);
+        let (record, trade) = session.process_event_with_scanner_decision(
+            "owner-a", &provider_event, "test-v1", None,
+        ).unwrap();
+        assert_eq!(record.action, "neutral");
+        assert_eq!(record.execution, "no_action");
+        assert!(trade.is_none());
+        assert_eq!(session.snapshot().accounts[0].events, 1);
+        assert_eq!(session.snapshot().accounts[0].entries, 0);
     }
 
     #[test]
@@ -2658,7 +2722,7 @@ mod tests {
             account.latest_adaptive_decision_ts_ms = Some(10);
             account.latest_adaptive_decision_event_id = Some("e10".into());
             let (record, trade) = session.process_event_with_scanner_decision(
-                "owner-a", &source_event, &decision("wait"), "test-v1", Some(&envelope),
+                "owner-a", &source_event, "test-v1", Some(&envelope),
             ).unwrap();
             assert_eq!(record.action, "neutral");
             assert!(record.scanner_decision_id.is_none());
