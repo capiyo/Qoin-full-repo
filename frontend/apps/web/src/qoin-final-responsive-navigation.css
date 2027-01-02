@@ -548,3 +548,53 @@
     display: none !important;
   }
 }
+
+/* High-specificity desktop parity overrides supersede legacy spacing rules. */
+@media (min-width: 1000px) {
+  html[data-qoin-platform="desktop"] #root .workspace.qoin-workspace:not(.research-route-active),
+  html[data-qoin-platform="desktop"] #root .workspace.qoin-workspace.research-route-active {
+    display: grid !important;
+    grid-template-columns: minmax(180px, 0.72fr) minmax(340px, 1.08fr) minmax(320px, 1fr) !important;
+    grid-template-areas: "profile archive mechanics" !important;
+    grid-template-rows: minmax(0, 1fr) !important;
+    gap: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+  }
+  html[data-qoin-platform="desktop"] #root .qoin-workspace > .desktop-profile-column {
+    grid-area: profile !important;
+    grid-column: 1 !important;
+    padding: 18px 14px !important;
+    border-right: 1px solid #E8EDF4 !important;
+    background: #FFFFFF !important;
+  }
+  html[data-qoin-platform="desktop"] #root .qoin-workspace > .desktop-archive-column {
+    grid-area: archive !important;
+    grid-column: 2 !important;
+    padding: 14px 12px 18px !important;
+    border-right: 1px solid #E8EDF4 !important;
+    background: #FFFFFF !important;
+  }
+  html[data-qoin-platform="desktop"] #root .qoin-workspace > .desktop-mechanics-dock {
+    grid-area: mechanics !important;
+    grid-column: 3 !important;
+    padding: 12px !important;
+    background: #FFFFFF !important;
+  }
+  html[data-qoin-platform="desktop"] #root .desktop-profile-column .desktop-profile-details {
+    display: flex !important;
+    flex-direction: column !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+  }
+  html[data-qoin-platform="desktop"] #root .desktop-profile-column .desktop-profile-details > div {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 4px !important;
+    padding: 10px 0 !important;
+    border-bottom: 1px solid #E8EDF4 !important;
+    background: transparent !important;
+  }
+}
