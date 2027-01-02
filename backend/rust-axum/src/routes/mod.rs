@@ -1960,6 +1960,19 @@ pub(crate) async fn run(){
     let market_vectors:Collection<Document>=db.collection("market_vectors");
     market_vectors.create_index(mongodb::IndexModel::builder().keys(doc!{"vector_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("idempotent market vector identity index");
     market_vectors.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"event_time_cutoff_ms":-1}).build(),None).await.expect("latest instrument market vector query index");
+    // Market vectors are high-volume, replayable research evidence. Retain them
+    // for 24 hours only; durable learner checkpoints, weights, outcomes,
+    // canonical instrument definitions and financial ledgers are not TTL data.
+    market_vectors.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc!{"stored_at":1})
+            .options(IndexOptions::builder()
+                .name(Some("market_vectors_24h_ttl".to_owned()))
+                .expire_after(Some(Duration::from_secs(24 * 60 * 60)))
+                .build())
+            .build(),
+        None,
+    ).await.expect("24-hour market vector retention TTL index");
     let instrument_weight_states:Collection<Document>=db.collection("instrument_weight_states");
     let scanner_controls:Collection<Document>=db.collection("scanner_controls");
     let purpose_account_selections:Collection<Document>=db.collection("broker_account_purpose_selections");
