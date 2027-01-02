@@ -1307,6 +1307,35 @@ async fn claim_poke_adaptive_event(
         return Err("Poke event identity collision: immutable source payload differs".to_owned());
     }
     if matches!(existing.get_str("status").unwrap_or("pending"),"applied"|"skipped") { return Ok(None); }
+
+    // A stage result is committed only after the corresponding session write
+    // was confirmed. If the process died before advancing the event ledger,
+    // replay can safely reconcile the pending row from this immutable record.
+    let stage_results = s.database.collection::<Document>("poke_event_stage_results");
+    let mut stage_identity = identity.clone();
+    stage_identity.insert("source_event_sha256", fingerprint.clone());
+    let stage_result = stage_results.find_one(stage_identity.clone(), None).await
+        .map_err(|e| format!("Poke durable stage-result recovery lookup failed: {e}"))?;
+    if let Some(result) = stage_result {
+        if result.get_str("source_event_sha256").ok() != Some(fingerprint.as_str())
+            || result.get_str("result_status").ok() != Some("applied") {
+            return Err("Poke durable stage-result conflicts with immutable source event".to_owned());
+        }
+        let recovered = s.paper_session_adaptive_events.update_one(
+            doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id,
+                "stage":stage,"venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id,
+                "status":"pending","source_event_sha256":&fingerprint},
+            doc! {"$set":{"status":"applied","recovered_from_stage_result":true,
+                "recovered_at":mongodb::bson::DateTime::now()}}, None,
+        ).await.map_err(|e| format!("Poke event-ledger recovery update failed: {e}"))?;
+        if recovered.matched_count == 1 { return Ok(None); }
+        let current = s.paper_session_adaptive_events.find_one(identity.clone(), None).await
+            .map_err(|e| format!("Poke event-ledger recovery reconciliation failed: {e}"))?;
+        if current.as_ref().is_some_and(|row| row.get_str("status").ok() == Some("applied")) {
+            return Ok(None);
+        }
+        return Err("Poke event-ledger recovery was fenced by a concurrent claimant".to_owned());
+    }
     let claimed=s.paper_session_adaptive_events.find_one_and_update(
         doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id,
             "stage":stage,"venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id,
@@ -1333,6 +1362,33 @@ async fn finish_poke_adaptive_event(
     stage:&str, event:&MarketEvent, claim:&PokeEventClaim, status:&str,
 )->Result<(),String>{
     if !matches!(status,"applied"|"skipped"){return Err("Invalid Poke event completion status".to_owned());}
+    let identity = doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id,
+        "stage":stage,"venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id};
+    let ledger = s.paper_session_adaptive_events.find_one(identity.clone(), None).await
+        .map_err(|e| format!("Poke stage-result source lookup failed: {e}"))?
+        .ok_or_else(|| "Poke stage-result source ledger row is missing".to_owned())?;
+    let fingerprint = ledger.get_str("source_event_sha256")
+        .map_err(|_| "Poke stage-result source fingerprint is missing".to_owned())?.to_owned();
+    let mut stage_result = identity.clone();
+    stage_result.insert("source_event_sha256", fingerprint.clone());
+    stage_result.insert("result_status", status);
+    stage_result.insert("event_ts_ms", event.ts_ms);
+    stage_result.insert("claim_generation", claim.generation);
+    stage_result.insert("persisted_at", mongodb::bson::DateTime::now());
+    let stage_results = s.database.collection::<Document>("poke_event_stage_results");
+    let stage_write = stage_results.update_one(
+        doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id,
+            "stage":stage,"venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id},
+        doc! {"$setOnInsert":stage_result},
+        Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+    ).await.map_err(|e| format!("Poke durable stage-result persistence failed: {e}"))?;
+    let stored_stage = stage_results.find_one(identity.clone(), None).await
+        .map_err(|e| format!("Poke durable stage-result read-back failed: {e}"))?
+        .ok_or_else(|| "Poke durable stage-result read-back is missing".to_owned())?;
+    if stored_stage.get_str("source_event_sha256").ok() != Some(fingerprint.as_str())
+        || stored_stage.get_str("result_status").ok() != Some(status) {
+        return Err("Poke durable stage-result conflicts with the committed event result".to_owned());
+    }
     let result=s.paper_session_adaptive_events.update_one(
         doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id,
             "stage":stage,"venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id,
