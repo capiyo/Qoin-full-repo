@@ -2510,3 +2510,6 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 - This is a conservative entry gate and inventory checkpoint, not complete startup reconciliation: it does not yet reconstruct pending orders, partial executions, ambiguous closes, or native stop identities/quantities. A nonzero pending-order count remains blocked pending a dedicated order-history reconciliation path.
 - No daily-loss reconstruction from immutable executions was implemented in this stage. The existing `execution_accounting.rs` Mongo persistence/rebuild helpers are still `cfg(test)`-only and are not production settlement.
 - Verification not run: Rust fmt/check/Clippy/tests, disposable MongoDB integration tests, frontend/mobile checks, Android build, and exact-HEAD Actions. Treat this commit as source-level and UNTESTED. No broker orders or deployment.
+
+- Follow-up commit `3463f8c542786c8088db628bf9d902959a5a4e1a` fixes ownership of the serialized checkpoint position vector so the fingerprint document and durable upsert can both use the complete snapshot.
+- Exact current master HEAD at handoff: `3463f8c542786c8088db628bf9d902959a5a4e1a`. The exact-HEAD push workflow lookup returned no runs; this is not a passing CI result.
