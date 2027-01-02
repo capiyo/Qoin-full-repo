@@ -15,6 +15,7 @@ dist/
 !**/.env.example
 
 # Local deployment state and credentials
+.netlify/
 .firebase/
 *.pem
 *.key
