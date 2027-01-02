@@ -23,8 +23,9 @@ concurrency:
 
 jobs:
   deploy:
-    # Production deployment is explicitly requested for this master update; keep manual dispatch available too.
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    # Master pushes during implementation must never deploy production implicitly.
+    # Production deployment remains available only through an explicit manual dispatch.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
