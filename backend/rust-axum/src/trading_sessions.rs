@@ -202,27 +202,35 @@ pub(crate) async fn list(
     }
     let workers = state.database.collection::<Document>("live_order_queue_workers");
     let mut worker_cursor = workers.find(
-        doc! { "lease_expires_at_ms": { "$gt": chrono::Utc::now().timestamp_millis() } },
+        doc! {},
         Some(mongodb::options::FindOptions::builder()
             .sort(doc! { "heartbeat_at_ms": -1_i32 }).limit(10).build()),
     ).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let mut live_worker_heartbeats = Vec::new();
+    let mut worker_heartbeat_active = false;
     while let Some(item) = worker_cursor.try_next().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)? {
+        let lease_expires_at_ms = item.get_i64("lease_expires_at_ms").unwrap_or_default();
+        let heartbeat_at_ms = item.get_i64("heartbeat_at_ms").unwrap_or_default();
+        let active = lease_expires_at_ms > chrono::Utc::now().timestamp_millis()
+            && heartbeat_at_ms > 0;
+        worker_heartbeat_active |= active;
         live_worker_heartbeats.push(serde_json::json!({
-            "status": item.get_str("status").unwrap_or("unknown"),
-            "heartbeat_at_ms": item.get_i64("heartbeat_at_ms").unwrap_or_default(),
-            "lease_expires_at_ms": item.get_i64("lease_expires_at_ms").unwrap_or_default()
+            "status": if active { "active" } else { "expired" },
+            "heartbeat_at_ms": heartbeat_at_ms,
+            "lease_expires_at_ms": lease_expires_at_ms
         }));
     }
-    let recovery_ready = live_queue.iter().all(|item|
-        !matches!(item.get_str("status").ok(), Some("reconciliation_required" | "processing"))
+    let queue_clear = live_queue.iter().all(|item|
+        !matches!(item.get_str("status").ok(), Some("reconciliation_required" | "processing" | "unknown"))
     );
+    let recovery_ready = queue_clear && live_alerts.is_empty() && worker_heartbeat_active;
     Ok(Json(serde_json::json!({
         "items": [session],
         "account_sessions": account_items,
         "live_queue": live_queue,
         "live_alerts": live_alerts,
         "live_worker_heartbeats": live_worker_heartbeats,
+        "worker_heartbeat_active": worker_heartbeat_active,
         "recovery_ready": recovery_ready,
         "server_authoritative": true
     })))
