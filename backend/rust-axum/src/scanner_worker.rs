@@ -1511,12 +1511,12 @@ async fn dispatch_account_mechanics_decisions_for_owner(
                 };
             record_state_paced_execution(
                 state, owner_uid, &decision_id, &broker_id, &account_id,
-                status_label, error_message, Some(&client_order_id),
+                status_label, error_message.as_deref(), Some(&client_order_id),
                 dispatched_at_ms, &payload,
             ).await;
             record_scanner_opportunity_status(
                 state, controls, owner_uid, &decision_id, status_label,
-                error_message.unwrap_or_default(),
+                error_message.as_deref().unwrap_or_default(),
             ).await;
 
         }
