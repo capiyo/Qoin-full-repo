@@ -10829,9 +10829,8 @@ pub(crate) async fn ingest(
                         adaptive_v2 = serde_json::json!({"status":"shadow_unavailable","mode":"checkpoint_memory"});
                     }
                 }
-                match mongodb::bson::to_document(&vector) {
-                    Ok(mut vector_document) => {
-                        vector_document.insert("stored_at", mongodb::bson::DateTime::from_millis(received_at_ms));
+                match crate::market_vector::market_vector_document(&vector, received_at_ms) {
+                    Ok(vector_document) => {
                         let vector_id = vector.vector_id.clone();
                         match s.market_vectors.update_one(
                             doc! { "vector_id": &vector_id },
