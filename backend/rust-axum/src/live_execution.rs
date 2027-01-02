@@ -1729,7 +1729,7 @@ pub(crate) async fn close_live_position_for_owner(
                 crate::broker_contract::ContractError::Rejected(_) => (StatusCode::UNPROCESSABLE_ENTITY, "rejected"),
                 _ => (StatusCode::BAD_GATEWAY, "unknown"),
             };
-            let _ = operations.update_one(doc! {"_id":&inserted,"status":{"$ne":"retry_submitted"}}, doc! {"$set":{
+            let _ = operations.update_one(doc! {"_id":&inserted,"status":{"$nin":["retry_submitted","reconciliation_required"]}}, doc! {"$set":{
                 "status":state_label,"error":error.to_string(),"updated_at_ms":chrono::Utc::now().timestamp_millis()
             }}, None).await;
             (status, Json(serde_json::json!({
