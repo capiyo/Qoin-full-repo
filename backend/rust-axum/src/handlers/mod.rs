@@ -16497,7 +16497,10 @@ async fn persist_card_poke_adaptive_checkpoint(
     update.insert("$addToSet", event_ids);
     let result = s.paper_sessions.update_one(filter, update, None)
         .await.map_err(|error| format!("instrument Poke adaptive checkpoint failed: {error}"))?;
-    if result.matched_count == 1 { return Ok(()); }
+    if result.matched_count == 1 {
+        finish_poke_adaptive_event(s, owner_uid, session_key, &cycle_id, event, "applied").await?;
+        return Ok(());
+    }
     let stored = s.paper_sessions.find_one(
         doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":&cycle_id}, None,
     ).await.map_err(|error| format!("instrument Poke adaptive checkpoint reconciliation failed: {error}"))?;
@@ -16511,7 +16514,16 @@ async fn persist_card_poke_adaptive_checkpoint(
                     || account.get_array("last_adaptive_checkpoint_event_ids").ok()
                         .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(event.event_id.as_str()))))
         });
-    if already_applied { Ok(()) } else {
+    if already_applied {
+        finish_poke_adaptive_event(s, owner_uid, session_key, &cycle_id, event, "applied").await?;
+        Ok(())
+    } else {
+        if stored.as_ref().and_then(|document| document.get_document("accounts").ok())
+            .and_then(|accounts| accounts.get_document(&account_key).ok())
+            .and_then(|account| account.get_i64("last_adaptive_checkpoint_ts_ms").ok())
+            .is_some_and(|watermark| watermark >= event.ts_ms) {
+            finish_poke_adaptive_event(s, owner_uid, session_key, &cycle_id, event, "skipped").await?;
+        }
         Err("instrument Poke adaptive checkpoint was fenced by a newer tick or lifecycle change".to_owned())
     }
 }
@@ -16548,10 +16560,7 @@ async fn persist_card_poke_event_session(
         mongodb::bson::Bson::Document(sibling),
     ]));
     let result = s.paper_sessions.replace_one(filter, document, None).await;
-    if matches!(&result, Ok(write) if write.matched_count == 1) {
-        finish_poke_adaptive_event(s, owner_uid, session_key, &cycle_id, event, "applied").await?;
-        return Ok(());
-    }
+    if matches!(&result, Ok(write) if write.matched_count == 1) { return Ok(()); }
     // Resolve ambiguous network failures by the exact durable event identity.
     // A newer watermark is never accepted as proof that this sibling committed.
     let stored = s.paper_sessions.find_one(
@@ -16565,10 +16574,7 @@ async fn persist_card_poke_event_session(
                 ids.iter().any(|value| value.as_str() == Some(event.event_id.as_str())))
                 || account.get_str("last_event_id").ok() == Some(event.event_id.as_str())
         });
-    if already_applied {
-        finish_poke_adaptive_event(s, owner_uid, session_key, &cycle_id, event, "applied").await?;
-        return Ok(());
-    }
+    if already_applied { return Ok(()); }
     if stored.as_ref().and_then(|document| document.get_document("accounts").ok())
         .and_then(|accounts| accounts.get_document(&account_key).ok())
         .and_then(|account| account.get_i64("last_adaptive_checkpoint_ts_ms").ok())
