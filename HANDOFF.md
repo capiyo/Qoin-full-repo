@@ -2555,3 +2555,20 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 
 
 - Commit `8f2f99f8dcf217c0d62248ceb9cc8247f2641a0d` implements Binance Spot pending-order inventory using its signed account-scoped `/api/v3/openOrders` response. Account snapshot and Live recovery share the same source. It requires provider order ID, client ID, symbol, recognized active status, and valid original/executed quantities; protective order types are explicitly marked. Unknown active states fail closed.
+
+
+## 2027-01-01 — Provider pending-order inventory and Live recovery boundary
+
+Direct commits on `master` after the previously observed `5917259b853881b381f65e2a2262b834c5feaa8a`:
+
+- `1c8866f9ed71f9a7faa0e4202565584f9b4082c5`: Exness pending-order inventory now parses the actual account snapshot order array, validates stable native order IDs, client request identities, instrument, state and quantities, rejects duplicates and unknown/terminal states, and requires the same array when constructing the account risk snapshot. Count-only snapshots no longer qualify as complete inventory.
+- `3e00607179ea0ced9d113abc5f4271a22e2ec219`: cTrader pending-order inventory uses the authenticated account-scoped `ProtoOAReconcileReq` / `ProtoOAReconcileRes` response (payload 2124/2125), validates account identity and every native order, normalizes volume using the selected symbol contract, and distinguishes partially executed accepted orders. It requests protection orders and classifies native `STOP_LOSS_TAKE_PROFIT` order type 4 separately. Optional native client IDs are retained; otherwise a namespaced provider-native identity is recorded, never used as a Qoin idempotency key.
+- `8de94d377d422687be1dd6dd8347931f0a70cddb`: IG pending-order inventory uses the documented account-scoped `GET /workingorders` v2 endpoint, validates the complete `workingOrders` response and stable deal IDs, epic, type and quantity, and records a deterministic provider-native correlation identity rather than claiming IG supplies a Qoin client ID.
+
+Provider documentation used for endpoint/field contracts:
+- IG Labs `GET /workingorders`: https://labs.ig.com/reference/working-orders.html
+- cTrader Open API `ProtoOAReconcileReq/Res` and `ProtoOAOrder`: https://help.ctrader.com/open-api/messages/ and https://help.ctrader.com/open-api/model-messages/
+
+**Still not complete:** this does not complete filled/partially-filled Live recovery accounting or position-delta convergence. The Live queue recovery worker still persists immutable provider execution reports and fresh position inventory but intentionally leaves filled/partial intents in `reconciliation_required`. Do not resolve their alerts until a durable pre-dispatch position baseline, complete terminal order state, exact provider-position delta, complete fee evidence/conversion, and immutable scoped accounting journal all converge. IG account valuation remains unsupported and cTrader account snapshots/live entry remain disabled; neither should be treated as Live-entry ready. Exness pending-order inventory also remains dependent on the provider snapshot actually returning a complete `pending_orders` or `orders` array; a count-only or absent array fails closed.
+
+No build or test execution is claimed for these commits.
