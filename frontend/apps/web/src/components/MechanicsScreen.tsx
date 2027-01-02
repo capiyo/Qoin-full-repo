@@ -891,7 +891,11 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
           </dl>
         </article>)}
       </div>
-      {!visibleDecision || (!hierarchy && !isAdaptiveReplayDecision(visibleDecision)) ? <p className="qoin-engine-variables-empty">Waiting for observed engine measurements. Unavailable values remain blank; no sample values are substituted.</p> : null}
+      {!measuredVariables.some(variable => variable.normalized != null || variable.directional != null)
+        ? <p className="qoin-engine-variables-empty">{measuredVariables.length
+            ? "The backend schema is discovered, but this provider window has no valid measured mainstream values yet. Values remain unavailable; none are synthesized."
+            : "Waiting for provider-backed Mechanics schema and observations. No sample variables or readings are substituted."}</p>
+        : null}
     </section>
 
     {chartOpen ? createPortal(<div className="qoin-chart-sheet-backdrop" data-modal-zone="mechanics" style={getMechanicsModalOwnerStyle() as CSSProperties} role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setChartOpen(false); }}>
