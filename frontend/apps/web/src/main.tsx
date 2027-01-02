@@ -18,9 +18,18 @@ import "./backtest-activity.css";
 import "./desktop-tight-margins.css";
 
 const qoinDesktopRuntime = globalThis as typeof globalThis & { __TAURI_INTERNALS__?: unknown };
-if (qoinDesktopRuntime.__TAURI_INTERNALS__) {
-  document.documentElement.dataset.qoinPlatform = "desktop";
-}
+const qoinDesktopViewport = window.matchMedia("(min-width: 1100px)");
+const syncQoinPlatform = () => {
+  // Tauri always uses the desktop workspace. Browser web uses the exact same
+  // workspace rules at desktop widths, while tablet/mobile retain their own layout.
+  if (qoinDesktopRuntime.__TAURI_INTERNALS__ || qoinDesktopViewport.matches) {
+    document.documentElement.dataset.qoinPlatform = "desktop";
+  } else {
+    delete document.documentElement.dataset.qoinPlatform;
+  }
+};
+syncQoinPlatform();
+qoinDesktopViewport.addEventListener("change", syncQoinPlatform);
 const qoinEnv = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env;
 const qoinRuntime = globalThis as typeof globalThis & { __QOIN_API_URL?: string; __QOIN_WS_URL?: string };
 qoinRuntime.__QOIN_API_URL = qoinEnv?.VITE_QOIN_API_URL;
