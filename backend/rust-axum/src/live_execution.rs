@@ -236,6 +236,64 @@ pub(crate) async fn ensure_live_entry_recovery_ready(
         position_documents.push(mongodb::bson::to_document(&position)
             .map_err(|error| format!("Live recovery position serialization failed: {error}"))?);
     }
+
+    // Rebuild each instrument's signed FIFO quantity from the immutable journal
+    // and compare it with the provider's complete open-position inventory before
+    // allowing a new entry. Multiple native positions for one instrument cannot
+    // be safely netted without provider position-to-execution attribution.
+    let ledger = state.database.collection::<Document>("broker_execution_ledger");
+    let mut ledger_cursor = ledger.find(doc! {
+        "owner_uid": owner_uid,
+        "broker_id": broker_id.to_ascii_lowercase(),
+        "account_id": account_id,
+        "journal_version": 1_i32,
+    }, None).await.map_err(|error| format!("Live recovery execution journal unavailable: {error}"))?;
+    let mut journal_instruments = HashSet::new();
+    while let Some(fill) = ledger_cursor.try_next().await
+        .map_err(|error| format!("Live recovery execution journal cursor failed: {error}"))?
+    {
+        let instrument = fill.get_str("instrument_id")
+            .map_err(|_| "Live recovery journal contains a fill without instrument identity".to_owned())?;
+        if instrument.trim().is_empty() {
+            return Err("Live recovery journal contains an empty instrument identity".into());
+        }
+        journal_instruments.insert(instrument.to_owned());
+    }
+    let mut provider_by_instrument: std::collections::HashMap<String, Vec<crate::broker_contract::BrokerPositionSnapshot>> =
+        std::collections::HashMap::new();
+    for raw in &position_documents {
+        let position = mongodb::bson::from_document::<crate::broker_contract::BrokerPositionSnapshot>(raw.clone())
+            .map_err(|error| format!("Live recovery provider position checkpoint is invalid: {error}"))?;
+        provider_by_instrument.entry(position.instrument_id.clone()).or_default().push(position);
+    }
+    for instrument_id in journal_instruments.iter().chain(provider_by_instrument.keys()) {
+        let book = crate::execution_accounting::rebuild_scoped_position_from_journal(
+            &ledger, owner_uid, broker_id, account_id, instrument_id,
+        ).await.map_err(|error| format!(
+            "Live recovery FIFO reconstruction failed for {instrument_id}: {error}"
+        ))?;
+        let journal_quantity = book.quantity()
+            .map_err(|error| format!("Live recovery FIFO quantity failed for {instrument_id}: {error}"))?;
+        let provider_positions = provider_by_instrument.get(instrument_id).map(Vec::as_slice).unwrap_or(&[]);
+        if provider_positions.len() > 1 {
+            return Err(format!(
+                "Live entry blocked: multiple native positions for {instrument_id} cannot be reconciled to the net FIFO journal without exact position-level attribution"
+            ));
+        }
+        let provider_quantity = provider_positions.first().map(|position| {
+            if position.side == crate::broker_contract::OrderSide::Buy {
+                position.quantity
+            } else {
+                -position.quantity
+            }
+        }).unwrap_or(Decimal::ZERO);
+        if journal_quantity != provider_quantity {
+            return Err(format!(
+                "Live entry blocked: immutable FIFO quantity {journal_quantity} for {instrument_id} does not match provider inventory quantity {provider_quantity}"
+            ));
+        }
+    }
+
     let snapshot = doc! {
         "owner_uid": owner_uid,
         "broker_id": broker_id,
