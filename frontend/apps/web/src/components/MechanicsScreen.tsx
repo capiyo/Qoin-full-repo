@@ -251,7 +251,11 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
     return { nodes, edges };
   }
   const domain = domains[domainIndex];
-  const observedFeeders = hierarchy?.feeders.filter(feeder => feeder.mainstream_key === domain.key) ?? [];
+  // The detailed feeder field is intentionally limited to Funding Pressure.
+  // Keep the six defined feeder slots and ignore unrelated feeder families.
+  const observedFeeders = domain.key === "funding_pressure"
+    ? (hierarchy?.feeders.filter(feeder => feeder.mainstream_key === "funding_pressure") ?? []).slice(0, 6)
+    : [];
   const positions = fibonacciSphere(observedFeeders.length, 2.18, 0.7);
   const nodes: SceneNode[] = [
     { id: domain.name, label: domain.name, point: [0, 0, 0], kind: "center", radius: 19 },
@@ -642,8 +646,12 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
           key,
           name: known?.name ?? key.replaceAll("_", " ").replace(/\b\w/g, letter => letter.toUpperCase()),
           short: known?.short ?? key.replaceAll("_", " "),
-          // Descriptive profile hints are not measurements; show only observed feeders.
-          feeders: observed.map(feeder => feeder.key),
+          // Funding Pressure is the only supported feeder-geometry domain.
+          // Other mainstream variables remain in the market field and metrics,
+          // but are not exposed as feeder modals.
+          feeders: key === "funding_pressure"
+            ? (known?.feeders ?? []).slice(0, 6)
+            : [],
         };
       })
     : baseDomains;
@@ -819,7 +827,9 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
     </section> : null}
 
     <section className="qoin-vector-field-stage">
-      <FieldCanvas mode="main" domainIndex={0} onSelect={setSelectedDomain} decision={visibleDecision} domains={visibleDomains} marketProfile={mechanicsMarket} />
+      <FieldCanvas mode="main" domainIndex={0} onSelect={index => {
+      if (visibleDomains[index]?.key === "funding_pressure") setSelectedDomain(index);
+    }} decision={visibleDecision} domains={visibleDomains} marketProfile={mechanicsMarket} />
     </section>
 
     <section className="qoin-mechanics-report-preview" aria-label="Engine variables and metrics">
@@ -862,7 +872,7 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
         <header className="qoin-vector-modal-header"><div><span>FEEDER GEOMETRY · SPACING 3</span><h2>{activeDomain.name}</h2><p>{activeDomain.feeders.length ? `Center vector plus ${activeDomain.feeders.length} defined feeders · each feeder connects to the center and other feeders.` : "No feeder definitions are currently published for this discovered variable."}</p></div><button type="button" onClick={() => setSelectedDomain(null)} aria-label="Close feeder modal">×</button></header>
         <FieldCanvas mode="feeder" domainIndex={selectedDomain ?? 0} decision={visibleDecision} domains={domains} marketProfile={mechanicsMarket} />
         <div style={{display:"grid",gap:8,padding:"12px 16px",maxHeight:220,overflowY:"auto"}}>
-          {(getHierarchySnapshot(visibleDecision)?.feeders.filter(feeder => feeder.mainstream_key === activeDomain.key) ?? []).map(feeder => {
+          {(getHierarchySnapshot(visibleDecision)?.feeders.filter(feeder => feeder.mainstream_key === "funding_pressure").slice(0, 6) ?? []).map(feeder => {
             const hierarchy = getHierarchySnapshot(visibleDecision);
             const age = hierarchy?.event_time_ms != null && feeder.event_time_ms != null ? Math.max(0, hierarchy.event_time_ms - feeder.event_time_ms) : null;
             return <div key={feeder.key} style={{display:"grid",gap:3,padding:"7px 0",borderBottom:"1px solid #2B3139"}}>
@@ -874,11 +884,17 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
         </div>
         <div style={{display:"grid",gap:5,padding:"8px 16px",maxHeight:140,overflowY:"auto",borderTop:"1px solid #2B3139"}}>
            <strong style={{fontSize:10,color:"#EAECEF"}}>Validated feeder relationships</strong>
-           {(getHierarchySnapshot(visibleDecision)?.feeder_relationship_states?.filter(link => activeDomain.feeders.includes(link.source_key) && activeDomain.feeders.includes(link.target_key)) ?? []).map(link => <span key={link.source_key+"->"+link.target_key} style={{fontSize:10,color:"#848E9C"}}>{link.source_key} → {link.target_key} · {link.status.toUpperCase()} · signed {link.signed_influence.toFixed(3)} · weight {link.weight.toFixed(3)} · confidence {link.confidence.toFixed(3)} · train {link.training.count} / validate {link.validation_samples}</span>)}
+           {(getHierarchySnapshot(visibleDecision)?.feeder_relationship_states?.filter(link => {
+             const fundingFeeders = (getHierarchySnapshot(visibleDecision)?.feeders ?? [])
+               .filter(feeder => feeder.mainstream_key === "funding_pressure")
+               .slice(0, 6)
+               .map(feeder => feeder.key);
+             return fundingFeeders.includes(link.source_key) && fundingFeeders.includes(link.target_key);
+           }) ?? []).map(link => <span key={link.source_key+"->"+link.target_key} style={{fontSize:10,color:"#848E9C"}}>{link.source_key} → {link.target_key} · {link.status.toUpperCase()} · signed {link.signed_influence.toFixed(3)} · weight {link.weight.toFixed(3)} · confidence {link.confidence.toFixed(3)} · train {link.training.count} / validate {link.validation_samples}</span>)}
            <strong style={{fontSize:10,color:"#EAECEF",marginTop:4}}>Mainstream relationships</strong>
-           {(getHierarchySnapshot(visibleDecision)?.mainstream_relationship_states?.filter(link => link.source_key === activeDomain.key || link.target_key === activeDomain.key) ?? []).map(link => <span key={link.source_key+"->"+link.target_key} style={{fontSize:10,color:"#848E9C"}}>{link.source_key} → {link.target_key} · {link.status.toUpperCase()} · signed {link.signed_influence.toFixed(3)} · weight {link.weight.toFixed(3)} · confidence {link.confidence.toFixed(3)} · train {link.training.count} / validate {link.validation_samples}</span>)}
+           {(getHierarchySnapshot(visibleDecision)?.mainstream_relationship_states?.filter(link => link.source_key === "funding_pressure" || link.target_key === "funding_pressure") ?? []).map(link => <span key={link.source_key+"->"+link.target_key} style={{fontSize:10,color:"#848E9C"}}>{link.source_key} → {link.target_key} · {link.status.toUpperCase()} · signed {link.signed_influence.toFixed(3)} · weight {link.weight.toFixed(3)} · confidence {link.confidence.toFixed(3)} · train {link.training.count} / validate {link.validation_samples}</span>)}
          </div>
-         <footer className="qoin-vector-modal-foot"><span><i className="qoin-vector-key center" /> Mainstream center</span><span><i className="qoin-vector-key feeder" /> Feeder variables</span><strong>{activeDomain.feeders.length} actual feeders · {(getHierarchySnapshot(visibleDecision)?.feeder_relationship_states?.filter(link => link.status === "active" && activeDomain.feeders.includes(link.source_key)).length ?? 0)} active outgoing links</strong></footer>
+         <footer className="qoin-vector-modal-foot"><span><i className="qoin-vector-key center" /> Mainstream center</span><span><i className="qoin-vector-key feeder" /> Feeder variables</span><strong>{Math.min(6, (getHierarchySnapshot(visibleDecision)?.feeders.filter(feeder => feeder.mainstream_key === "funding_pressure").length ?? 0))} actual feeders · {(getHierarchySnapshot(visibleDecision)?.feeder_relationship_states?.filter(link => link.status === "active" && activeDomain.feeders.includes(link.source_key)).length ?? 0)} active outgoing links</strong></footer>
       </section>
     </div>, document.body) : null}
 
