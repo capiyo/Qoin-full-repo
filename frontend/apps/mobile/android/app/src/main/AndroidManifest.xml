@@ -26,7 +26,7 @@
         <category android:name="android.intent.category.DEFAULT"/>
         <category android:name="android.intent.category.BROWSABLE"/>
         <data android:scheme="qoin"/>
-        <data android:scheme="com.tech.Funzy"/>
+        <data android:scheme="com.tech.Qoin"/>
         <data android:scheme="exp+qoin"/>
       </intent-filter>
     </activity>

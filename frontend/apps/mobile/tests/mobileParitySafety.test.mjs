@@ -49,7 +49,7 @@ test("instrument cards use their own durable Poke lifecycle, not the global supe
 
 test("Android package identity matches the Firebase application identity", () => {
   const config = JSON.parse(readFileSync(resolve(root, "app.json"), "utf8"));
-  assert.equal(config.expo.android.package, "com.tech.funzy");
+  assert.equal(config.expo.android.package, "com.tech.Qoin");
 });
 
 test("global Poke uses persisted simulated session, trade history and configurable costs", () => {

@@ -1,4 +1,4 @@
-package com.tech.Funzy
+package com.tech.Qoin
 
 import android.os.Build
 import android.os.Bundle

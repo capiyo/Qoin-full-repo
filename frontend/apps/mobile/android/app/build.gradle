@@ -109,9 +109,9 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
-    namespace 'com.tech.Funzy'
+    namespace 'com.tech.Qoin'
     defaultConfig {
-        applicationId 'com.tech.Funzy'
+        applicationId 'com.tech.Qoin'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
