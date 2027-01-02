@@ -7,7 +7,7 @@
 use crate::{
     broker_contract::{
         AssetClass, BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities, BrokerCommissionSchedule,
-        DiscoveredBrokerAccount, BrokerOrderReceipt, BrokerExecutionReport, BrokerPositionSnapshot,
+        DiscoveredBrokerAccount, BrokerOrderReceipt, BrokerExecutionReport, BrokerPendingOrderSnapshot, BrokerPositionSnapshot,
         BrokerQuote, ContractError,
         InstrumentSpec, NormalizedOrder, OrderSide, OrderType, QuantityUnit,
     },
@@ -535,6 +535,22 @@ impl BinanceUsdmBrokerAdapter {
         Ok(())
     }
 
+    async fn complete_open_orders(&self) -> Result<Vec<Value>, ContractError> {
+        let payload = self.signed_get("/fapi/v1/openOrders", vec![
+            ("limit".into(), "1000".into()),
+        ]).await?;
+        let rows = payload.as_array().cloned()
+            .ok_or_else(|| ContractError::Broker("Binance USD-M openOrders response was not an array".into()))?;
+        // The endpoint's maximum page is 1000 and has no cursor. Exactly 1000
+        // rows may be truncated, so never present that response as complete.
+        if rows.len() >= 1000 {
+            return Err(ContractError::Unsupported(
+                "Binance USD-M openOrders reached the 1000-order response cap; complete account inventory cannot be proven".into()
+            ));
+        }
+        Ok(rows)
+    }
+
     // Binance USD-M order.status enum values from the native order response.
     // PENDING_CANCEL is an execution type, not a terminal order status.
     fn canonical_order_status(value: Option<&str>) -> &'static str {
@@ -869,8 +885,7 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
             gross_exposure += amount.abs() * entry;
             daily_unrealized += pnl;
         }
-        let pending = self.signed_get("/fapi/v1/openOrders", vec![]).await?;
-        let pending_orders = pending.as_array().map_or(0, Vec::len);
+        let pending_orders = self.complete_open_orders().await?.len();
         let now = chrono::Utc::now();
         let day_start = now.date_naive().and_hms_opt(0, 0, 0)
             .ok_or_else(|| ContractError::Broker("UTC day boundary could not be calculated".into()))?
@@ -903,6 +918,57 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
         };
         snapshot.validate()?;
         Ok(snapshot)
+    }
+
+    async fn pending_order_inventory(
+        &self,
+        _owner_uid: &str,
+        account_id: &str,
+    ) -> Result<Vec<BrokerPendingOrderSnapshot>, ContractError> {
+        if account_id.trim().is_empty() {
+            return Err(ContractError::InvalidAccount("Binance USD-M account identity is required for pending-order inventory".into()));
+        }
+        let orders = self.complete_open_orders().await?;
+        let observed_at_ms = chrono::Utc::now().timestamp_millis();
+        let mut inventory = Vec::with_capacity(orders.len());
+        for order in orders {
+            let broker_order_id = order.get("orderId")
+                .and_then(|value| value.as_i64().map(|id| id.to_string())
+                    .or_else(|| value.as_str().map(str::to_owned)))
+                .ok_or_else(|| ContractError::Broker("Binance USD-M open order omitted orderId".into()))?;
+            let client_order_id = order.get("clientOrderId").and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| ContractError::Broker("Binance USD-M open order omitted clientOrderId".into()))?;
+            let instrument_id = order.get("symbol").and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| ContractError::Broker("Binance USD-M open order omitted symbol".into()))?;
+            let native_status = order.get("status").and_then(Value::as_str);
+            let status = match Self::canonical_order_status(native_status) {
+                "accepted" => "accepted",
+                "partially_filled" => "partially_filled",
+                other => return Err(ContractError::Broker(format!(
+                    "Binance USD-M returned unexpected open-order status {other}; inventory is not safe to classify"
+                ))),
+            };
+            let requested_quantity = Self::decimal(order.get("origQty"), "origQty")?;
+            let filled_quantity = Self::decimal(order.get("executedQty"), "executedQty")?;
+            let order_type = order.get("type").and_then(Value::as_str).unwrap_or_default().to_ascii_uppercase();
+            let snapshot = BrokerPendingOrderSnapshot {
+                broker_id: "binance_usdm".into(),
+                account_id: account_id.into(),
+                broker_order_id,
+                client_order_id: client_order_id.into(),
+                instrument_id: instrument_id.into(),
+                status: status.into(),
+                requested_quantity,
+                filled_quantity,
+                is_protective: order_type.contains("STOP") || order_type.contains("TAKE_PROFIT") || order_type == "TRAILING_STOP_MARKET",
+                observed_at_ms,
+            };
+            snapshot.validate("binance_usdm", account_id)?;
+            inventory.push(snapshot);
+        }
+        Ok(inventory)
     }
 
     async fn instrument_spec(
