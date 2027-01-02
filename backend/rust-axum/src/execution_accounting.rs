@@ -451,6 +451,40 @@ pub async fn reconstruct_scoped_daily_loss(
     day_start_ms: i64,
     day_end_ms: i64,
 ) -> Result<DailyLossReconstruction, AccountingError> {
+    reconstruct_scoped_daily_loss_internal(
+        collection, None, owner_uid, broker_id, account_id, account_currency,
+        day_start_ms, day_end_ms,
+    ).await
+}
+
+/// Reconstruct daily P&L while verifying every foreign-currency fee against
+/// its separately persisted, immutable, account-scoped FX provenance record.
+pub async fn reconstruct_scoped_daily_loss_with_fee_conversions(
+    collection: &mongodb::Collection<mongodb::bson::Document>,
+    conversion_collection: &mongodb::Collection<mongodb::bson::Document>,
+    owner_uid: &str,
+    broker_id: &str,
+    account_id: &str,
+    account_currency: &str,
+    day_start_ms: i64,
+    day_end_ms: i64,
+) -> Result<DailyLossReconstruction, AccountingError> {
+    reconstruct_scoped_daily_loss_internal(
+        collection, Some(conversion_collection), owner_uid, broker_id, account_id,
+        account_currency, day_start_ms, day_end_ms,
+    ).await
+}
+
+async fn reconstruct_scoped_daily_loss_internal(
+    collection: &mongodb::Collection<mongodb::bson::Document>,
+    conversion_collection: Option<&mongodb::Collection<mongodb::bson::Document>>,
+    owner_uid: &str,
+    broker_id: &str,
+    account_id: &str,
+    account_currency: &str,
+    day_start_ms: i64,
+    day_end_ms: i64,
+) -> Result<DailyLossReconstruction, AccountingError> {
     use futures_util::TryStreamExt;
     use mongodb::bson::doc;
     use std::collections::HashMap;
@@ -460,6 +494,33 @@ pub async fn reconstruct_scoped_daily_loss(
     {
         return Err(AccountingError::InvalidIdentity);
     }
+    let normalized_currency = account_currency.trim().to_ascii_uppercase();
+    let mut conversions: HashMap<String, ExecutionFeeConversionEvidence> = HashMap::new();
+    if let Some(conversion_collection) = conversion_collection {
+        let mut conversion_cursor = conversion_collection.find(doc! {
+            "owner_uid": owner_uid,
+            "broker_id": broker_id.to_ascii_lowercase(),
+            "account_id": account_id,
+        }, None).await.map_err(|error| AccountingError::Persistence(error.to_string()))?;
+        while let Some(document) = conversion_cursor.try_next().await
+            .map_err(|error| AccountingError::Persistence(error.to_string()))?
+        {
+            let evidence: ExecutionFeeConversionEvidence = mongodb::bson::from_document(document)
+                .map_err(|_| AccountingError::InvalidFee)?;
+            if evidence.owner_uid != owner_uid
+                || !evidence.broker_id.eq_ignore_ascii_case(broker_id)
+                || evidence.account_id != account_id
+                || evidence.source_id.trim().is_empty()
+                || evidence.rate <= Decimal::ZERO
+                || evidence.observed_at_ms <= 0
+                || !evidence.account_currency.eq_ignore_ascii_case(&normalized_currency)
+                || conversions.insert(evidence.execution_id.clone(), evidence).is_some()
+            {
+                return Err(AccountingError::InvalidFee);
+            }
+        }
+    }
+
     let mut cursor = collection.find(doc! {
         "owner_uid": owner_uid,
         "broker_id": broker_id,
@@ -472,7 +533,6 @@ pub async fn reconstruct_scoped_daily_loss(
     let mut net = Decimal::ZERO;
     let mut complete = true;
     let mut unresolved = Vec::new();
-    let normalized_currency = account_currency.trim().to_ascii_uppercase();
     while let Some(document) = cursor.try_next().await
         .map_err(|error| AccountingError::Persistence(error.to_string()))?
     {
@@ -485,9 +545,16 @@ pub async fn reconstruct_scoped_daily_loss(
         if !in_day { continue; }
         let fee_is_proven = match fill.fee.as_ref() {
             Some(fee) if fee.currency.eq_ignore_ascii_case(&normalized_currency) => true,
-            // A numeric FX rate alone is not sufficient provenance to assert
-            // an account-currency fee amount.
-            Some(_) | None => false,
+            Some(fee) => conversions.get(&fill.execution_id).is_some_and(|evidence| {
+                evidence.instrument_id == fill.instrument_id
+                    && evidence.provider_position_id.trim().len() > 0
+                    && evidence.fee_currency.eq_ignore_ascii_case(&fee.currency)
+                    && evidence.account_currency.eq_ignore_ascii_case(&normalized_currency)
+                    && fill.fee_conversion_rate == Some(evidence.rate)
+                    && fill.fee_conversion_observed_at_ms == Some(evidence.observed_at_ms)
+                    && evidence.source_id != "same_currency_identity"
+            }),
+            None => false,
         };
         if !fee_is_proven {
             complete = false;
