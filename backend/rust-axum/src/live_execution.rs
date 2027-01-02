@@ -27,9 +27,12 @@ const PORTFOLIO_RISK_LOCK_LEASE_MS: i64 = 120_000;
 const PORTFOLIO_RISK_LOCK_HEARTBEAT_SECONDS: u64 = 30;
 
 fn parse_owner_portfolio_risk_lock_enabled(value: Option<&str>) -> Result<bool, &'static str> {
+    // Owner-wide risk reservations are mandatory for every Live entry. An
+    // explicit false value is a configuration error, never a bypass.
     match value.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
-        None | Some("0") | Some("false") | Some("no") | Some("off") => Ok(false),
-        Some("1") | Some("true") | Some("yes") | Some("on") => Ok(true),
+        None | Some("1") | Some("true") | Some("yes") | Some("on") => Ok(true),
+        Some("0") | Some("false") | Some("no") | Some("off") =>
+            Err("QOIN_OWNER_PORTFOLIO_RISK_LOCK_ENABLED cannot be disabled for Live execution"),
         _ => Err("QOIN_OWNER_PORTFOLIO_RISK_LOCK_ENABLED must be a boolean"),
     }
 }
@@ -37,7 +40,7 @@ fn parse_owner_portfolio_risk_lock_enabled(value: Option<&str>) -> Result<bool, 
 fn owner_portfolio_risk_lock_enabled() -> Result<bool, &'static str> {
     match std::env::var("QOIN_OWNER_PORTFOLIO_RISK_LOCK_ENABLED") {
         Ok(value) => parse_owner_portfolio_risk_lock_enabled(Some(&value)),
-        Err(std::env::VarError::NotPresent) => Ok(false),
+        Err(std::env::VarError::NotPresent) => Ok(true),
         Err(_) => Err("QOIN_OWNER_PORTFOLIO_RISK_LOCK_ENABLED is not valid UTF-8"),
     }
 }
@@ -4926,10 +4929,12 @@ mod tests {
     }
 
     #[test]
-    fn owner_portfolio_risk_lock_is_configurable_and_disabled_by_default() {
-        assert_eq!(parse_owner_portfolio_risk_lock_enabled(None), Ok(false));
+    fn owner_portfolio_risk_lock_is_mandatory_and_cannot_be_disabled() {
+        assert_eq!(parse_owner_portfolio_risk_lock_enabled(None), Ok(true));
         assert_eq!(parse_owner_portfolio_risk_lock_enabled(Some("true")), Ok(true));
-        assert_eq!(parse_owner_portfolio_risk_lock_enabled(Some("0")), Ok(false));
+        assert_eq!(parse_owner_portfolio_risk_lock_enabled(Some("1")), Ok(true));
+        assert!(parse_owner_portfolio_risk_lock_enabled(Some("0")).is_err());
+        assert!(parse_owner_portfolio_risk_lock_enabled(Some("false")).is_err());
         assert!(parse_owner_portfolio_risk_lock_enabled(Some("sometimes")).is_err());
     }
 
