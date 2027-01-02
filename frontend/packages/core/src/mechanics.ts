@@ -105,10 +105,11 @@ function hierarchySnapshot(decision: MechanicsDecision) {
   return accountSnapshots[0];
 }
 
-function payloadNames(decision: MechanicsDecision): string[] {
+function payloadNames(decision: MechanicsDecision, marketProfile?: QoinMarketProfile): string[] {
   // Provider-discovered schema and persisted hierarchy dimensions are authoritative.
   if (hasAdaptiveVector(decision)) return unique(decision.feature_names ?? []);
-  if (decision.market_mechanics?.feature_names?.length) {
+  if (decision.market_mechanics?.feature_names?.length
+    && (!marketProfile || decision.market_mechanics.profile === marketProfile)) {
     return unique(decision.market_mechanics.feature_names);
   }
   const hierarchyNames = hierarchySnapshot(decision)?.mainstreams?.map(item => item.key) ?? [];
@@ -166,7 +167,7 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null, marketProf
     ? decision.market_mechanics : null;
   const names = adaptive ? unique(decision.feature_names ?? [])
     : profile ? unique(profile.feature_names)
-    : payloadNames(decision);
+    : payloadNames(decision, marketProfile);
   const fallbackPositions = deterministicPositions(names);
   const featureTrace = profile || adaptive ? [] : decision.feature_trace ?? [];
   const traces = new Map(featureTrace.map((item) => [item.name, item]));
