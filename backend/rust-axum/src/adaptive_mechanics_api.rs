@@ -683,7 +683,7 @@ pub(super) async fn observe(
                 let observation = request.snapshot.variables.iter()
                     .find(|observation| observation.key == mainstream.key)?;
                 let normalized_value = observation.value
-                    .map(|direction| ((direction.clamp(-1.0, 1.0) + 1.0) * 0.5));
+                    .map(|direction| (direction.clamp(-1.0, 1.0) + 1.0) * 0.5);
                 Some(crate::adaptive_vector_hierarchy::DirectMainstreamMeasurement {
                     key: mainstream.key.clone(),
                     normalized_value,
