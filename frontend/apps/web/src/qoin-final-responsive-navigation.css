@@ -1291,3 +1291,53 @@ html, body, #root, #app,
   #root .qoin-shell > header.topbar .header-quick-actions { gap: 2px !important; }
   #root .qoin-shell > header.topbar .header-quick-actions > .header-quick-action { font-size: 10px !important; }
 }
+
+/* Cards: keep gold as a restrained accent, not the default text colour.
+   The global midnight theme intentionally colours navigation gold; card
+   content uses readable neutral text with muted metadata and status accents. */
+#root .qoin-shell :is(
+  .instrument-card,.qoin-instrument-card,.qoin-market-chat-card,
+  .archive-swipe-card,.archive-card-face,.archive-card-live-face,
+  .archive-card-chart-face,.archive-card-backtest-face,
+  .explore-social-card,.explore-compact-card,.qoin-demo-instrument,
+  .algorithm-card,.coverage-card,.archive-broker-item
+) {
+  color: #EAECEF !important;
+}
+#root .qoin-shell :is(
+  .instrument-card,.qoin-instrument-card,.qoin-market-chat-card,
+  .archive-swipe-card,.archive-card-face,.archive-card-live-face,
+  .archive-card-chart-face,.archive-card-backtest-face,
+  .explore-social-card,.explore-compact-card,.qoin-demo-instrument,
+  .algorithm-card,.coverage-card,.archive-broker-item
+) :is(h1,h2,h3,h4,strong,b,a,button,label,p,span,small,em) {
+  color: #EAECEF;
+}
+#root .qoin-shell :is(
+  .instrument-card,.qoin-instrument-card,.qoin-market-chat-card,
+  .archive-swipe-card,.archive-card-face,.archive-card-live-face,
+  .archive-card-chart-face,.archive-card-backtest-face,
+  .explore-social-card,.explore-compact-card,.qoin-demo-instrument,
+  .algorithm-card,.coverage-card,.archive-broker-item
+) :is(.market-card-symbol,.market-card-secondary-text,.market-card-preview-label,
+     .market-card-data-label,.market-card-activity,.market-card-comment-text,
+     .market-card-comment-prompt,.market-card-footer-symbol,
+     .market-card-action small,.card-kicker,.card-meta-label,.card-meta-value,
+     .card-reason-text,.card-swipe-hint,.muted,.subtitle) {
+  color: #848E9C !important;
+}
+#root .qoin-shell :is(.instrument-card,.qoin-instrument-card,.qoin-market-chat-card) .market-card-preview-copy p,
+#root .qoin-shell :is(.instrument-card,.qoin-instrument-card,.qoin-market-chat-card) .market-card-comment-text {
+  color: #B7BDC6 !important;
+}
+#root .qoin-shell :is(.instrument-card,.qoin-instrument-card,.qoin-market-chat-card) .market-card-status.is-live,
+#root .qoin-shell :is(.instrument-card,.qoin-instrument-card,.qoin-market-chat-card) .market-card-action-value {
+  color: #0ECB81 !important;
+}
+#root .qoin-shell :is(.instrument-card,.qoin-instrument-card,.qoin-market-chat-card) .market-card-action,
+#root .qoin-shell :is(.instrument-card,.qoin-instrument-card,.qoin-market-chat-card) .market-card-action span {
+  color: #848E9C !important;
+}
+#root .qoin-shell :is(.instrument-card,.qoin-instrument-card,.qoin-market-chat-card) .market-card-avatar {
+  color: #EAECEF !important;
+}
