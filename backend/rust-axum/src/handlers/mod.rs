@@ -1320,7 +1320,9 @@ async fn claim_poke_adaptive_event(
         mongodb::options::FindOneAndUpdateOptions::builder()
             .return_document(mongodb::options::ReturnDocument::After).build(),
     ).await.map_err(|e|format!("Poke event lease acquisition failed: {e}"))?;
-    let Some(claimed)=claimed else { return Ok(None); };
+    let Some(claimed)=claimed else {
+        return Err("Poke event is still owned by an unexpired worker lease".to_owned());
+    };
     let generation=claimed.get_i64("claim_generation")
         .map_err(|_|"Poke event claim has no fencing generation".to_owned())?;
     Ok(Some(PokeEventClaim{token,generation}))
