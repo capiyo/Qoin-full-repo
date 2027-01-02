@@ -2748,6 +2748,21 @@ pub(crate) async fn get_position_operation(
                                                                     operation.get_str("volume").ok().and_then(|value|value.parse::<Decimal>().ok())
                                                                 };
                                                                 if let Some(requested)=requested {
+                                                                    crate::handlers::persist_broker_execution_reports(
+                                                                        &state.database, &owner_uid, &receipt, &reports, requested,
+                                                                    ).await.map_err(|error| format!(
+                                                                        "provider close execution events could not be durably recorded: {error}"
+                                                                    ))?;
+                                                                    let closing_side = match pre_close_position.side {
+                                                                        crate::broker_contract::OrderSide::Buy => crate::broker_contract::OrderSide::Sell,
+                                                                        crate::broker_contract::OrderSide::Sell => crate::broker_contract::OrderSide::Buy,
+                                                                    };
+                                                                    persist_scoped_live_execution_accounting(
+                                                                        &state, adapter.as_ref(), &owner_uid, &receipt,
+                                                                        &pre_close_position.instrument_id, closing_side, &reports,
+                                                                    ).await.map_err(|error| format!(
+                                                                        "provider close fills could not be reconciled into scoped FIFO accounting: {error}"
+                                                                    ))?;
                                                                     let position_converged=close_inventory_quantity_converged(
                                                                         pre_close_position.quantity,
                                                                         filled,
