@@ -181,8 +181,26 @@ pub(crate) async fn ensure_live_entry_recovery_ready(
     {
         return Err("Live entry blocked: provider account recovery snapshot is stale or belongs to another account".into());
     }
-    if account.pending_orders != 0 {
-        return Err("Live entry blocked: provider reports pending orders; complete order-level reconciliation is required".into());
+    let pending_orders = adapter.pending_order_inventory(owner_uid, account_id).await
+        .map_err(|error| format!("Live startup recovery pending-order inventory unavailable: {error}"))?;
+    if pending_orders.len() != account.pending_orders {
+        return Err("Live entry blocked: provider pending-order inventory is incomplete or inconsistent with the account snapshot".into());
+    }
+    let mut pending_order_documents = Vec::with_capacity(pending_orders.len());
+    for order in pending_orders {
+        order.validate(broker_id, account_id)
+            .map_err(|error| format!("Live startup recovery pending order is invalid: {error}"))?;
+        if order.observed_at_ms > now_ms || now_ms.saturating_sub(order.observed_at_ms) > 30_000 {
+            return Err("Live entry blocked: provider pending-order inventory is stale".into());
+        }
+        pending_order_documents.push(mongodb::bson::to_document(&order)
+            .map_err(|error| format!("Live recovery pending-order serialization failed: {error}"))?);
+    }
+    // Do not infer that a working/partially-filled order is safe merely because
+    // it appears in inventory. It must first be reconciled against immutable
+    // execution history by the dedicated settlement lifecycle.
+    if !pending_order_documents.is_empty() {
+        return Err("Live entry blocked: provider has working or partially-filled orders requiring order/execution reconciliation".into());
     }
     let positions = adapter.open_positions(owner_uid, account_id).await
         .map_err(|error| format!("Live startup recovery position inventory unavailable: {error}"))?;
