@@ -4,6 +4,126 @@ use crate::handlers::*;
 use rust_decimal::Decimal;
 use std::str::FromStr;
 
+const MARKET_VECTOR_TTL_REPAIR_BATCH_SIZE: i64 = 500;
+
+/// Match absent, null, and wrongly typed legacy values. MongoDB TTL indexes
+/// only operate on BSON Date values, so integer timestamps are not sufficient.
+fn market_vector_ttl_repair_filter() -> Document {
+    doc! { "stored_at": { "$not": { "$type": "date" } } }
+}
+
+/// Repair at most one bounded batch. The conditional update prevents this
+/// migration from overwriting a valid timestamp written concurrently by the
+/// current ingestion path. Legacy rows are given the migration time, not their
+/// market event time, because their original persistence time is unknowable.
+async fn repair_market_vector_ttl_timestamps_once(
+    collection: &Collection<Document>,
+) -> mongodb::error::Result<u64> {
+    let options = FindOptions::builder()
+        .sort(doc! { "_id": 1 })
+        .projection(doc! { "_id": 1 })
+        .limit(MARKET_VECTOR_TTL_REPAIR_BATCH_SIZE)
+        .build();
+    let mut cursor = collection
+        .find(market_vector_ttl_repair_filter(), Some(options))
+        .await?;
+    let mut ids = Vec::with_capacity(MARKET_VECTOR_TTL_REPAIR_BATCH_SIZE as usize);
+    while let Some(document) = cursor.try_next().await? {
+        if let Some(id) = document.get("_id") {
+            ids.push(id.clone());
+        }
+    }
+    if ids.is_empty() {
+        return Ok(0);
+    }
+
+    let result = collection
+        .update_many(
+            doc! {
+                "_id": { "$in": ids },
+                "stored_at": { "$not": { "$type": "date" } }
+            },
+            doc! {
+                "$set": {
+                    "stored_at": mongodb::bson::DateTime::now()
+                }
+            },
+            None,
+        )
+        .await?;
+    Ok(result.modified_count)
+}
+
+/// Run one repair batch during startup. If the batch was full, continue in
+/// background batches with a pause between them; never scan or update the
+/// entire legacy collection in one startup operation.
+async fn start_market_vector_ttl_repair(collection: Collection<Document>) {
+    match repair_market_vector_ttl_timestamps_once(&collection).await {
+        Ok(repaired) => {
+            tracing::info!(
+                repaired,
+                batch_limit = MARKET_VECTOR_TTL_REPAIR_BATCH_SIZE,
+                "repaired legacy market-vector TTL timestamps"
+            );
+            if repaired < MARKET_VECTOR_TTL_REPAIR_BATCH_SIZE as u64 {
+                return;
+            }
+        }
+        Err(error) => {
+            tracing::error!(
+                error = %error,
+                "initial legacy market-vector TTL timestamp repair failed"
+            );
+            return;
+        }
+    }
+
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            match repair_market_vector_ttl_timestamps_once(&collection).await {
+                Ok(repaired) => {
+                    tracing::info!(
+                        repaired,
+                        batch_limit = MARKET_VECTOR_TTL_REPAIR_BATCH_SIZE,
+                        "repaired legacy market-vector TTL timestamps"
+                    );
+                    if repaired < MARKET_VECTOR_TTL_REPAIR_BATCH_SIZE as u64 {
+                        break;
+                    }
+                }
+                Err(error) => {
+                    tracing::error!(
+                        error = %error,
+                        "legacy market-vector TTL timestamp repair paused after failure"
+                    );
+                    break;
+                }
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod market_vector_ttl_repair_tests {
+    use super::{
+        market_vector_ttl_repair_filter, MARKET_VECTOR_TTL_REPAIR_BATCH_SIZE,
+    };
+
+    #[test]
+    fn repair_filter_matches_missing_and_non_date_values_only() {
+        let filter = market_vector_ttl_repair_filter();
+        let stored_at = filter.get_document("stored_at").unwrap();
+        let not = stored_at.get_document("$not").unwrap();
+        assert_eq!(not.get_str("$type").unwrap(), "date");
+    }
+
+    #[test]
+    fn repair_batches_are_bounded() {
+        assert_eq!(MARKET_VECTOR_TTL_REPAIR_BATCH_SIZE, 500);
+    }
+}
+
 #[cfg(test)]
 fn is_legacy_checkpoint_ttl_index(index: &Document) -> bool {
     index.get_document("key").ok()
@@ -1973,6 +2093,9 @@ pub(crate) async fn run(){
             .build(),
         None,
     ).await.expect("24-hour market vector retention TTL index");
+    // Legacy documents may predate the BSON DateTime field. Repair them in
+    // bounded batches before the TTL monitor can be relied upon to expire them.
+    start_market_vector_ttl_repair(market_vectors.clone()).await;
     let instrument_weight_states:Collection<Document>=db.collection("instrument_weight_states");
     let scanner_controls:Collection<Document>=db.collection("scanner_controls");
     let purpose_account_selections:Collection<Document>=db.collection("broker_account_purpose_selections");
