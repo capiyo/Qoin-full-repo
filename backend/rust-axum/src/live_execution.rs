@@ -223,7 +223,7 @@ pub(crate) async fn ensure_live_entry_recovery_ready(
         "positions_observed_at_ms": now_ms,
         "position_count": position_documents.len() as i64,
         "pending_order_count": account.pending_orders as i64,
-        "positions": position_documents,
+        "positions": position_documents.clone(),
         "status": "ready",
         "updated_at_ms": now_ms,
     };
