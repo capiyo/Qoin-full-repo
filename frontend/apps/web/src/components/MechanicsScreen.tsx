@@ -679,11 +679,10 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
           // Other mainstream variables remain in the market field and metrics,
           // but are not exposed as feeder modals.
           feeders: key === "funding_pressure"
-            ? (known?.feeders ?? []).slice(0, 6)
+            ? observed.map(feeder => feeder.key).slice(0, 6)
             : [],
         };
-      })
-    : baseDomains;
+      });
   const domains = visibleDomains;
   const [accountExecutionAttempts, setAccountExecutionAttempts] = useState<Record<string, QoinDecisionExecutionAttempt[]>>({});
   const accountDecisionIds = accountDecisions.map(item => item.decision_record_id).filter((id): id is string => !!id);
