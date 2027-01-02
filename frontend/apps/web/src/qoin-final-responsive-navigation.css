@@ -1529,3 +1529,9 @@ html, body, #root, #app,
     color: #F0B90B !important;
   }
 }
+
+
+/* Sample labels use the same Qoin yellow accent across every card surface. */
+#root .qoin-shell :is(.instrument-card,.qoin-instrument-card,.qoin-market-chat-card) .market-card-status.is-sample {
+  color: #F0B90B !important;
+}
