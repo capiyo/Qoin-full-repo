@@ -223,14 +223,12 @@ impl PositionBook {
 
 /// Outcome of an immutable execution-journal append.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg(test)]
 pub enum JournalAppendOutcome { Inserted, ExactReplay }
 
 /// Append one verified broker execution to MongoDB. The execution identity is
 /// unique per account. Replays with identical economics are harmless; reuse of
 /// an execution ID with changed economics is rejected. The journal is the
 /// durable source of truth; positions are rebuilt from its ordered events.
-#[cfg(test)]
 pub async fn persist_verified_fill(
     collection: &mongodb::Collection<mongodb::bson::Document>,
     fill: &VerifiedFill,
@@ -292,9 +290,79 @@ pub async fn persist_verified_fill(
     }
 }
 
+/// Append a verified fill to the production Live journal using the full
+/// tenant/broker/account execution identity. The canonical BSON document is
+/// compared on replay; a reused execution ID with changed economics is fatal.
+pub async fn persist_scoped_verified_fill(
+    collection: &mongodb::Collection<mongodb::bson::Document>,
+    owner_uid: &str,
+    broker_id: &str,
+    fill: &VerifiedFill,
+) -> Result<JournalAppendOutcome, AccountingError> {
+    use mongodb::bson::{doc, to_document};
+    use mongodb::options::IndexOptions;
+    use mongodb::IndexModel;
+
+    if owner_uid.trim().is_empty() || broker_id.trim().is_empty()
+        || fill.account_id.trim().is_empty() || fill.execution_id.trim().is_empty()
+    {
+        return Err(AccountingError::InvalidIdentity);
+    }
+    let mut validation = PositionBook::default();
+    validation.apply_fill(fill)?;
+    let index = IndexModel::builder()
+        .keys(doc! {
+            "owner_uid": 1, "broker_id": 1, "account_id": 1, "execution_id": 1
+        })
+        .options(IndexOptions::builder().unique(true)
+            .name(Some("uq_live_execution_owner_broker_account_id".to_string())).build())
+        .build();
+    collection.create_index(index, None).await
+        .map_err(|error| AccountingError::Persistence(error.to_string()))?;
+
+    let mut document = to_document(fill).map_err(|_| AccountingError::InvalidFill)?;
+    document.insert("owner_uid", owner_uid);
+    document.insert("broker_id", broker_id);
+    document.insert("journal_version", 1_i32);
+    let identity = format!("{}|{}|{}|{}", owner_uid, broker_id, fill.account_id, fill.execution_id);
+    let filter = doc! {
+        "owner_uid": owner_uid,
+        "broker_id": broker_id,
+        "account_id": &fill.account_id,
+        "execution_id": &fill.execution_id,
+    };
+    if let Some(mut existing) = collection.find_one(filter.clone(), None).await
+        .map_err(|error| AccountingError::Persistence(error.to_string()))? {
+        existing.remove("_id");
+        let mut expected = document.clone();
+        expected.remove("_id");
+        return if existing == expected { Ok(JournalAppendOutcome::ExactReplay) }
+            else { Err(AccountingError::DuplicateExecution) };
+    }
+    document.insert("_id", identity);
+    match collection.insert_one(document.clone(), None).await {
+        Ok(_) => Ok(JournalAppendOutcome::Inserted),
+        Err(error) => {
+            let existing = collection.find_one(filter, None).await
+                .map_err(|read_error| AccountingError::Persistence(read_error.to_string()))?;
+            match existing {
+                Some(mut existing) => {
+                    existing.remove("_id");
+                    let mut expected = document;
+                    expected.remove("_id");
+                    if existing == expected { Ok(JournalAppendOutcome::ExactReplay) }
+                    else { Err(AccountingError::DuplicateExecution) }
+                }
+                None => Err(AccountingError::Persistence(format!(
+                    "execution journal insert failed and durable replay could not be resolved: {error}"
+                ))),
+            }
+        }
+    }
+}
+
 /// Rebuild an account/instrument FIFO position from the immutable execution
 /// journal. Stable ordering makes recovery deterministic across restarts.
-#[cfg(test)]
 pub async fn rebuild_position_from_journal(
     collection: &mongodb::Collection<mongodb::bson::Document>,
     account_id: &str,
