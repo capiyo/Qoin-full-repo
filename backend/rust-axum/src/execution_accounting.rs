@@ -550,8 +550,8 @@ async fn reconstruct_scoped_daily_loss_internal(
                     && evidence.provider_position_id.trim().len() > 0
                     && evidence.fee_currency.eq_ignore_ascii_case(&fee.currency)
                     && evidence.account_currency.eq_ignore_ascii_case(&normalized_currency)
-                    && fill.fee_conversion_rate == Some(evidence.rate)
-                    && fill.fee_conversion_observed_at_ms == Some(evidence.observed_at_ms)
+                    && fee.to_account_rate == evidence.rate
+                    && fee.conversion_observed_at_ms == evidence.observed_at_ms
                     && evidence.source_id != "same_currency_identity"
             }),
             None => false,
