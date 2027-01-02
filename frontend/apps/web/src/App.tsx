@@ -1990,7 +1990,6 @@ export default function App() {
             </div>
           </section>
         </> : <>
-        </> : <>
 
           <section className="account-page-card"><p className="eyebrow">PAYMENTS</p><h2>M-Pesa wallet</h2><p>Your wallet balance and Safaricom deposit/withdrawal history are linked to this signed-in Qoin account.</p><button className="secondary-button" onClick={()=>openAccountPage("payments")}>Open wallet and M-Pesa</button></section>
           <BrokerCollectionPanel />
