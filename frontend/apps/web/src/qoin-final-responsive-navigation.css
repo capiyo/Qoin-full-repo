@@ -1341,3 +1341,40 @@ html, body, #root, #app,
 #root .qoin-shell :is(.instrument-card,.qoin-instrument-card,.qoin-market-chat-card) .market-card-avatar {
   color: #EAECEF !important;
 }
+
+/* Navigation and app-header controls: yellow labels/icons, no button chrome. */
+#root .qoin-shell > header.topbar .header-quick-actions > .header-quick-action,
+#root .qoin-shell > header.topbar .topbar-main-row > .header-broker-access,
+#root .qoin-shell .floating-navigation .floating-nav-item {
+  color: #F0B90B !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  outline-color: transparent;
+}
+#root .qoin-shell > header.topbar .header-quick-actions > .header-quick-action:hover,
+#root .qoin-shell > header.topbar .header-quick-actions > .header-quick-action:focus-visible,
+#root .qoin-shell > header.topbar .header-quick-actions > .header-quick-action.is-current,
+#root .qoin-shell .floating-navigation .floating-nav-item:hover,
+#root .qoin-shell .floating-navigation .floating-nav-item:focus-visible,
+#root .qoin-shell .floating-navigation .floating-nav-item.active {
+  color: #F0B90B !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .floating-navigation {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+#root .qoin-shell .floating-nav-icon,
+#root .qoin-shell .floating-nav-item.active .floating-nav-icon {
+  color: #F0B90B !important;
+}
+#root .qoin-shell > header.topbar .header-quick-actions > .header-quick-action {
+  padding: 0 3px !important;
+  border-radius: 0 !important;
+  text-decoration: none !important;
+}
