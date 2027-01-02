@@ -8,6 +8,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const WEB_DIR = join(ROOT, "frontend", "apps", "web");
 const DIST_DIR = join(WEB_DIR, "dist");
 const PNPM = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
+// Fixed production-site link: Qoin's existing Netlify project.
+const NETLIFY_SITE_ID = "6b38e8ba-7997-47ab-afb7-c49c686ec535";
 
 function run(command, args, options = {}) {
   console.log(`==> ${command} ${args.join(" ")}`);
@@ -22,45 +24,6 @@ function run(command, args, options = {}) {
   if (result.status !== 0) {
     throw new Error(`Command failed (${result.status ?? "terminated"}): ${command}`);
   }
-}
-
-function resolveSiteId() {
-  if (process.env.NETLIFY_SITE_ID?.trim()) return process.env.NETLIFY_SITE_ID.trim();
-
-  const stateFiles = [
-    join(WEB_DIR, ".netlify", "state.json"),
-    join(ROOT, ".netlify", "state.json"),
-  ];
-  for (const file of stateFiles) {
-    if (!existsSync(file)) continue;
-    try {
-      const state = JSON.parse(readFileSync(file, "utf8"));
-      if (typeof state.siteId === "string" && state.siteId.trim()) {
-        console.log(`==> Netlify site resolved from ${file}`);
-        return state.siteId.trim();
-      }
-    } catch {
-      throw new Error(`Netlify link file is invalid JSON: ${file}`);
-    }
-  }
-  return null;
-}
-
-function ensureSiteId() {
-  const existingSiteId = resolveSiteId();
-  if (existingSiteId) return existingSiteId;
-
-  console.log("==> No saved Netlify site link found. Link this repository to its existing production site now.");
-  run(PNPM, ["--package=netlify-cli", "dlx", "netlify", "link"]);
-
-  const linkedSiteId = resolveSiteId();
-  if (!linkedSiteId) {
-    throw new Error(
-      "Netlify linking completed without saving a site ID. Link the existing Qoin production site and retry."
-    );
-  }
-  console.log("==> Netlify site link saved locally for future deployments.");
-  return linkedSiteId;
 }
 
 try {
@@ -79,7 +42,6 @@ try {
     throw new Error(`Refusing production deployment from "${currentBranch || "detached HEAD"}". Check out master first.`);
   }
 
-  const siteId = ensureSiteId();
   const apiUrl = (
     process.env.VITE_QOIN_API_URL || "https://qoin-full-repo.onrender.com"
   ).replace(/\/$/, "");
@@ -100,7 +62,7 @@ try {
   process.env.VITE_QOIN_API_URL = apiUrl;
 
   console.log(`==> Deploying branch: ${currentBranch}`);
-  console.log(`==> Netlify site ID: ${siteId}`);
+  console.log(`==> Netlify site ID: ${NETLIFY_SITE_ID}`);
   console.log(`==> Using Qoin API: ${process.env.VITE_QOIN_API_URL}`);
 
   run(PNPM, ["--version"]);
@@ -122,7 +84,7 @@ try {
   writeFileSync(redirectsPath, redirects, "utf8");
   console.log(`==> Production build verified: ${DIST_DIR}`);
 
-  run(PNPM, ["--package=netlify-cli", "dlx", "netlify", "deploy", "--prod", "--dir", DIST_DIR, "--site", siteId]);
+  run(PNPM, ["--package=netlify-cli", "dlx", "netlify", "deploy", "--prod", "--dir", DIST_DIR, "--site", NETLIFY_SITE_ID]);
   console.log("==> Netlify production deployment completed.");
 } catch (error) {
   console.error(`ERROR: ${error.message}`);
