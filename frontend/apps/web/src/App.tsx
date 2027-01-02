@@ -85,6 +85,15 @@ type Instrument = {
 
 
 
+const DEMO_ARCHIVE_INSTRUMENTS: Instrument[] = [
+  { symbol: "EURUSD", name: "EUR/USD", market: "FX", engineSymbol: "EURUSD", description: "Sample archive instrument · Forex mechanics preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, color: "#F0B90B", demo: true, demoPrice: 1.0842 },
+  { symbol: "GBPUSD", name: "GBP/USD", market: "FX", engineSymbol: "GBPUSD", description: "Sample archive instrument · Forex mechanics preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, color: "#F0B90B", demo: true, demoPrice: 1.2715 },
+  { symbol: "AAPL", name: "Apple", market: "Equities", engineSymbol: "AAPL", description: "Sample archive instrument · stock mechanics preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, color: "#F0B90B", demo: true, demoPrice: 245.0 },
+  { symbol: "MSFT", name: "Microsoft", market: "Equities", engineSymbol: "MSFT", description: "Sample archive instrument · stock mechanics preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, color: "#F0B90B", demo: true, demoPrice: 430.0 },
+  { symbol: "XAUUSD", name: "Gold", market: "Derivatives", engineSymbol: "XAUUSD", description: "Sample archive instrument · commodity mechanics preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, color: "#F0B90B", demo: true, demoPrice: 2650.0 },
+  { symbol: "NAS100", name: "Nasdaq 100", market: "Derivatives", engineSymbol: "NAS100", description: "Sample archive instrument · index mechanics preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, color: "#F0B90B", demo: true, demoPrice: 21000.0 },
+];
+
 type Tab = "Archive" | "Explore";
 type ExploreComment = { id:string; author:string; body:string; createdAt:number };
 type ExploreSocialState = { liked:boolean; likes:number; comments:ExploreComment[] };
@@ -1684,55 +1693,44 @@ export default function App() {
       );
       const detail = `Validated ${opportunity.decision} · gross ${opportunity.gross_edge_bps.toFixed(2)} bps · spread ${opportunity.spread_cost_bps.toFixed(2)} · commission ${opportunity.commission_cost_bps.toFixed(2)} · slippage ${opportunity.slippage_cost_bps.toFixed(2)} · net ${opportunity.net_edge_bps.toFixed(2)} bps.`;
       if (instrument) return {
-        ...instrument,
-        archived: true,
-        description: detail,
-        validatedDecision: opportunity.decision,
-        validatedNetEdgeBps: opportunity.net_edge_bps,
-        signalSnapshotId: opportunity.signal_snapshot_id,
-        savedDecision: opportunity.saved_decision,
+        ...instrument, archived: true, description: detail,
+        validatedDecision: opportunity.decision, validatedNetEdgeBps: opportunity.net_edge_bps,
+        signalSnapshotId: opportunity.signal_snapshot_id, savedDecision: opportunity.saved_decision,
         validationEvidenceId: opportunity.validation_evidence_id,
         validationEvidenceObservedAtMs: opportunity.validation_evidence_observed_at_ms,
         validationEvidenceExpiresAtMs: opportunity.validation_evidence_expires_at_ms,
         portfolioRiskSnapshotId: opportunity.portfolio_risk_snapshot_id,
         liveTimingEligible: opportunity.live_timing_eligible === true,
-        entryTimingState: opportunity.entry_timing_state,
-        exitTimingState: opportunity.exit_timing_state,
+        entryTimingState: opportunity.entry_timing_state, exitTimingState: opportunity.exit_timing_state,
       };
       return {
-        symbol: opportunity.native_symbol,
-        name: opportunity.native_symbol,
+        symbol: opportunity.native_symbol, name: opportunity.native_symbol,
         market: (opportunity.market_class || "Unknown") as QoinInstrument["asset_class"],
-        engineSymbol: opportunity.native_symbol,
-        description: detail,
-        venue: opportunity.venue_id,
-        engineVenue: opportunity.venue_id,
-        provider: opportunity.venue_id,
-        providerStatus: "Validated scanner opportunity",
-        archived: true,
-        color: "#F0B90B",
-        demo: false,
-        validatedDecision: opportunity.decision,
-        validatedNetEdgeBps: opportunity.net_edge_bps,
-        signalSnapshotId: opportunity.signal_snapshot_id,
-        savedDecision: opportunity.saved_decision,
+        engineSymbol: opportunity.native_symbol, description: detail,
+        venue: opportunity.venue_id, engineVenue: opportunity.venue_id, provider: opportunity.venue_id,
+        providerStatus: "Validated scanner opportunity", archived: true, color: "#F0B90B", demo: false,
+        validatedDecision: opportunity.decision, validatedNetEdgeBps: opportunity.net_edge_bps,
+        signalSnapshotId: opportunity.signal_snapshot_id, savedDecision: opportunity.saved_decision,
         validationEvidenceId: opportunity.validation_evidence_id,
         validationEvidenceObservedAtMs: opportunity.validation_evidence_observed_at_ms,
         validationEvidenceExpiresAtMs: opportunity.validation_evidence_expires_at_ms,
         portfolioRiskSnapshotId: opportunity.portfolio_risk_snapshot_id,
         liveTimingEligible: opportunity.live_timing_eligible === true,
-        entryTimingState: opportunity.entry_timing_state,
-        exitTimingState: opportunity.exit_timing_state,
+        entryTimingState: opportunity.entry_timing_state, exitTimingState: opportunity.exit_timing_state,
       } satisfies Instrument;
     });
-    // The guest Archive is the public instrument catalogue, never a fabricated
-    // sample watchlist. Overlay validated opportunities when they are available.
-    const publicArchive = instruments
-      .filter((item) => !item.demo)
-      .map((item) => ({ ...item, archived: true }));
+    // The Archive starts with clearly marked frontend samples. They are preview
+    // cards only: sample prices are never presented as provider quotes or fills.
+    const ordered = [
+      ...DEMO_ARCHIVE_INSTRUMENTS,
+      ...instruments.filter((item) => !item.demo).map((item) => ({ ...item, archived: true })),
+      ...validated,
+    ];
     const merged = new Map<string, Instrument>();
-    publicArchive.forEach((item) => merged.set(item.engineVenue + ":" + item.engineSymbol.toUpperCase(), item));
-    validated.forEach((item) => merged.set(item.engineVenue + ":" + item.engineSymbol.toUpperCase(), item));
+    ordered.forEach((item) => {
+      const key = item.engineVenue + ":" + item.engineSymbol.toUpperCase();
+      if (!merged.has(key) || item.validatedDecision) merged.set(key, item);
+    });
     return Array.from(merged.values());
   }, [instruments, validatedOpportunities]);
   const filteredArchived = useMemo(() => instrumentSearch.trim() ? archived.filter(searchMatches) : archived, [archived, instrumentSearch]);
