@@ -16,7 +16,7 @@ import { createPortal } from "react-dom";
 import { clearQoinPrivateCache } from "@qoin/cache";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinCostScheduleRows, getQoinAlgorithmDecision, getQoinAlgorithmSelections, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinBrokerAccountInstruments, getQoinBrokerAccountPurposeSelections, putQoinBrokerAccountPurposeSelection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinPokeConfig, saveQoinPokeConfig, startQoinPoke, pauseQoinPoke, resumeQoinPoke, stopQoinPoke, getQoinPokeSession, getQoinPokeSessionHistory, getQoinInstrumentPoke, startQoinInstrumentPoke, pauseQoinInstrumentPoke, resumeQoinInstrumentPoke, stopQoinInstrumentPoke, type QoinInstrumentPokeSnapshot, type QoinPokeSessionSnapshot, getQoinScannerState, getQoinGlobalScannerStatus, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinGlobalScannerStatus, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, type QoinPaperAccountConfig, type QoinCostField, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences, type QoinBrokerAccountPurpose } from "@qoin/core";
+import { getQoinCostScheduleRows, getQoinAlgorithmDecision, getQoinAlgorithmSelections, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinBrokerAccountInstruments, getQoinBrokerAccountPurposeSelections, putQoinBrokerAccountPurposeSelection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinPokeConfig, saveQoinPokeConfig, startQoinPoke, pauseQoinPoke, resumeQoinPoke, stopQoinPoke, getQoinPokeSession, getQoinPokeSessionHistory, getQoinInstrumentPoke, startQoinInstrumentPoke, pauseQoinInstrumentPoke, resumeQoinInstrumentPoke, stopQoinInstrumentPoke, type QoinInstrumentPokeSnapshot, type QoinPokeSessionSnapshot, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, type QoinPaperAccountConfig, type QoinCostField, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences, type QoinBrokerAccountPurpose } from "@qoin/core";
 
 function getModalOwnerStyle(zone: "archive" | "mechanics"): Record<string, string> {
   if (typeof window === "undefined" || window.innerWidth < 1100) return {};
@@ -1121,7 +1121,6 @@ export default function App() {
   const [, setRawEvents] = useState<QoinMarketEvent[]>([]);
   const [liveBySymbol, setLiveBySymbol] = useState<Record<string, { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"]; updatedAtMs?: number }>>({});
   const [scannerSnapshot, setScannerSnapshot] = useState<QoinScannerSnapshot | null>(null);
-  const [globalScannerStatus, setGlobalScannerStatus] = useState<QoinGlobalScannerStatus | null>(null);
   const [validatedOpportunities, setValidatedOpportunities] = useState<QoinValidatedOpportunity[]>([]);
   const [scannerActionBusy, setScannerActionBusy] = useState(false);
   const [scannerActionError, setScannerActionError] = useState("");
@@ -1215,21 +1214,6 @@ export default function App() {
     };
     void refreshScanner();
     const poll = window.setInterval(() => { void refreshScanner(); }, 5_000);
-    return () => { active = false; window.clearInterval(poll); };
-  }, [qoinUser?.uid]);
-  useEffect(() => {
-    if (!qoinUser) { setGlobalScannerStatus(null); return; }
-    let active = true;
-    const refreshGlobalScanner = async () => {
-      try {
-        const snapshot = await getQoinGlobalScannerStatus();
-        if (active) setGlobalScannerStatus(snapshot);
-      } catch {
-        // Keep the last confirmed scanner-owned instance inventory visible during outages.
-      }
-    };
-    void refreshGlobalScanner();
-    const poll = window.setInterval(() => { void refreshGlobalScanner(); }, 5_000);
     return () => { active = false; window.clearInterval(poll); };
   }, [qoinUser?.uid]);
   useEffect(() => {
