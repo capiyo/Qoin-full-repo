@@ -860,10 +860,7 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
         ? <FieldCanvas mode="main" domainIndex={0} onSelect={index => {
             if (visibleDomains[index]?.key === "funding_pressure") setSelectedDomain(index);
           }} decision={visibleDecision} domains={visibleDomains} marketProfile={mechanicsMarket} />
-        : <div className="qoin-engine-variables-empty" role="status">
-            <strong>NO BACKEND MEASUREMENTS</strong>
-            <p>The provider has not supplied a discovered Mechanics schema and measured observations for this instrument yet. No placeholder variables or synthetic readings are shown.</p>
-          </div>}
+        : <FieldCanvas mode="main" domainIndex={0} onSelect={() => undefined} decision={visibleDecision} domains={[]} marketProfile={mechanicsMarket} />}
     </section>
 
     <section className="qoin-mechanics-report-preview" aria-label="Engine variables and metrics">
