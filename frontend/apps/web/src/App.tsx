@@ -1876,10 +1876,6 @@ export default function App() {
         </nav>
           <nav className="header-quick-actions" aria-label="primary navigation and actions">
             <button type="button" className="header-quick-action mobile-brokers-trigger" aria-expanded={mobileBrokerListOpen} onClick={() => setMobileBrokerListOpen(value => !value)}>brokers</button>
-            <button type="button" className={"header-quick-action mobile-secondary-market-action " + (tab === "Archive" ? "is-current" : "")} aria-current={tab === "Archive" ? "page" : undefined} onClick={() => { setAccountPage(null); goToHomeSlide("Archive"); closeInstrument(); }}>archive</button>
-            <button type="button" className={"header-quick-action mobile-secondary-market-action " + (tab === "Explore" && mobileMarketTab === "Forex" ? "is-current" : "")} aria-current={tab === "Explore" && mobileMarketTab === "Forex" ? "page" : undefined} onClick={() => { setAccountPage(null); setMobileMarketTab("Forex"); goToHomeSlide("Explore"); closeInstrument(); }}>forex</button>
-            <button type="button" className={"header-quick-action mobile-secondary-market-action " + (tab === "Explore" && mobileMarketTab === "Derivatives" ? "is-current" : "")} aria-current={tab === "Explore" && mobileMarketTab === "Derivatives" ? "page" : undefined} onClick={() => { setAccountPage(null); setMobileMarketTab("Derivatives"); goToHomeSlide("Explore"); closeInstrument(); }}>derivatives</button>
-            <button type="button" className={"header-quick-action mobile-secondary-market-action " + (tab === "Explore" && mobileMarketTab === "Stocks" ? "is-current" : "")} aria-current={tab === "Explore" && mobileMarketTab === "Stocks" ? "page" : undefined} onClick={() => { setAccountPage(null); setMobileMarketTab("Stocks"); goToHomeSlide("Explore"); closeInstrument(); }}>stocks</button>
             <button type="button" className="header-quick-action mobile-primary-poke" onClick={() => void (pokeSession?.paused ? resumePokeFromHeader() : startPokeFromHeader())} disabled={pokeBusy || Boolean(pokeSession?.active && !pokeSession?.paused)}>{pokeBusy?"working…":pokeSession?.paused?"resume poke":pokeSession?.active?"poke active":"poke"}</button>
             <button type="button" className="header-quick-action mobile-primary-live" onClick={() => openAccountPage("settings")}>live</button>
             <button type="button" className="header-quick-action mobile-primary-scanner" onClick={() => openAccountPage("scanner")}>scanner</button>
@@ -2180,9 +2176,28 @@ export default function App() {
       </div>
 
 
-      {/* Primary navigation now lives in the top navbar on web and desktop. */}
+      {/* Mobile web market destinations live only in the bottom floating dock. Desktop uses its main workspace navigation. */}
 
 
+
+      <nav className="floating-navigation" aria-label="Market navigation">
+        <button type="button" className={"floating-nav-item " + (tab === "Archive" ? "active" : "")} aria-label="Archive" aria-current={tab === "Archive" ? "page" : undefined} onClick={() => { setAccountPage(null); goToHomeSlide("Archive"); closeInstrument(); }}>
+          <svg className="floating-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7h18v13H3z"/><path d="M2 4h20v3H2z"/><path d="M9 11h6"/></svg>
+          <span className="floating-nav-label">Archive</span>
+        </button>
+        <button type="button" className={"floating-nav-item " + (tab === "Explore" && mobileMarketTab === "Forex" ? "active" : "")} aria-label="Forex" aria-current={tab === "Explore" && mobileMarketTab === "Forex" ? "page" : undefined} onClick={() => { setAccountPage(null); setMobileMarketTab("Forex"); goToHomeSlide("Explore"); closeInstrument(); }}>
+          <svg className="floating-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 8h15"/><path d="m15 4 4 4-4 4"/><path d="M20 16H5"/><path d="m9 12-4 4 4 4"/></svg>
+          <span className="floating-nav-label">Forex</span>
+        </button>
+        <button type="button" className={"floating-nav-item " + (tab === "Explore" && mobileMarketTab === "Stocks" ? "active" : "")} aria-label="Stocks" aria-current={tab === "Explore" && mobileMarketTab === "Stocks" ? "page" : undefined} onClick={() => { setAccountPage(null); setMobileMarketTab("Stocks"); goToHomeSlide("Explore"); closeInstrument(); }}>
+          <svg className="floating-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 20V4"/><path d="M3 20h18"/><path d="m6 15 4-4 3 2 5-7"/></svg>
+          <span className="floating-nav-label">Stocks</span>
+        </button>
+        <button type="button" className={"floating-nav-item " + (tab === "Explore" && mobileMarketTab === "Derivatives" ? "active" : "")} aria-label="Derivatives" aria-current={tab === "Explore" && mobileMarketTab === "Derivatives" ? "page" : undefined} onClick={() => { setAccountPage(null); setMobileMarketTab("Derivatives"); goToHomeSlide("Explore"); closeInstrument(); }}>
+          <svg className="floating-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></svg>
+          <span className="floating-nav-label">Derivatives</span>
+        </button>
+      </nav>
 
       {selected && !window.matchMedia("(min-width: 1100px)").matches ? <MechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} symbol={selected.symbol} instrumentId={selected.engineSymbol} market={selected.market} name={selected.name} demo={selected.demo} demoPrice={selected.demoPrice} onBack={closeInstrument} /> : null}
 
