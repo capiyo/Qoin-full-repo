@@ -114,6 +114,63 @@ pub(crate) fn requires_live_entry_session(reduce_only: bool) -> bool {
     !reduce_only
 }
 
+/// Account-scoped startup/restart recovery barrier. Only authoritative terminal
+/// reconciliation can remove these records; reduce-only paths do not call it.
+pub(crate) async fn ensure_live_entry_recovery_ready(
+    state: &AppState,
+    owner_uid: &str,
+    broker_id: &str,
+    account_id: &str,
+) -> Result<(), String> {
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let queue = state.database.collection::<Document>("live_order_intent_queue");
+    let unresolved_queue = queue.find_one(doc! {
+        "owner_uid": owner_uid,
+        "submission.broker_id": broker_id,
+        "submission.order.account_id": account_id,
+        "status": { "$in": ["processing", "reconciliation_required", "unknown"] },
+    }, None).await.map_err(|error| format!("Live queue recovery barrier unavailable: {error}"))?;
+    if unresolved_queue.is_some() {
+        return Err("Live entry blocked: this broker account has an unresolved queue intent".into());
+    }
+    let alerts = state.database.collection::<Document>("live_session_alerts");
+    let active_alert = alerts.find_one(doc! {
+        "owner_uid": owner_uid,
+        "status": "active",
+        "$or": [
+            { "account_id": account_id, "broker_id": broker_id },
+            { "account_id": { "$exists": false }, "broker_id": { "$exists": false } }
+        ]
+    }, None).await.map_err(|error| format!("Live alert recovery barrier unavailable: {error}"))?;
+    if active_alert.is_some() {
+        return Err("Live entry blocked: an active account or owner-level recovery alert requires authoritative resolution".into());
+    }
+    let operations = state.database.collection::<Document>("broker_position_operations");
+    let unresolved_operation = operations.find_one(doc! {
+        "owner_uid": owner_uid,
+        "broker_id": broker_id,
+        "account_id": account_id,
+        "status": { "$in": ["dispatching", "unknown", "reconciliation_required", "accounting_pending", "awaiting_execution_reports", "protection_pending"] },
+    }, None).await.map_err(|error| format!("Live position recovery barrier unavailable: {error}"))?;
+    if unresolved_operation.is_some() {
+        return Err("Live entry blocked: a position close or protective-stop operation is unresolved".into());
+    }
+    let orders = state.orders.find_one(doc! {
+        "owner_uid": owner_uid,
+        "broker_id": broker_id,
+        "account_id": account_id,
+        "$or": [
+            { "reconciliation_required": true },
+            { "status": { "$in": ["unknown", "submitting", "partially_filled", "cancel_pending"] } }
+        ],
+    }, None).await.map_err(|error| format!("Live order recovery barrier unavailable: {error}"))?;
+    if orders.is_some() {
+        return Err("Live entry blocked: pending or ambiguous broker orders require reconciliation".into());
+    }
+    let _ = now_ms;
+    Ok(())
+}
+
 /// Atomically revalidate the exact durable queue claim immediately before the
 /// broker adapter boundary. This is an additional fence, not a replacement for
 /// the lease heartbeat or the queue's fenced completion update.
