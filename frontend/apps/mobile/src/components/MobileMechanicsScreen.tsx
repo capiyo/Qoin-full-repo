@@ -531,10 +531,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
             <VectorCanvas frame={displayFrame} selectedId={selection.selectedId} onSelect={name=>setSelection(s=>selectMechanicsVector(s,name))} width={width} height={Math.max(260,Math.min(height-245,width*0.72))} replayPositions={replayFrame?.mechanics_3d} outcome={decisionAction}/>
             <Text style={{color:"#848E9C",fontSize:8,textAlign:"center",marginTop:2}}>BACKEND MEASUREMENTS {measuredVariableCount}/{frame.vectors.length}{measuredVariableCount===0?" · SCHEMA ONLY, NO CURRENT READINGS":""}</Text>
           </View>
-        : <View style={{height:Math.max(260,Math.min(height-245,width*0.72)),alignItems:"center",justifyContent:"center",paddingHorizontal:28}}>
-            <Text style={{color:"#F0B90B",fontSize:11,fontWeight:"800",letterSpacing:1}}>NO BACKEND MEASUREMENTS</Text>
-            <Text style={{color:"#848E9C",fontSize:10,textAlign:"center",lineHeight:16,marginTop:9}}>The provider has not supplied a discovered Mechanics schema and measured observations for this instrument yet. No placeholder variables or synthetic readings are shown.</Text>
-          </View>}
+        : <View style={{height:Math.max(260,Math.min(height-245,width*0.72))}}/>}
     </View>
     <View style={{paddingHorizontal:16,paddingVertical:8,gap:4}}>
       <Text style={{color:"#F0B90B",fontSize:11,fontWeight:"800"}}>{frame.vectors.length ? (String(visibleDecision?.decision??visibleDecision?.action??"WAIT").toUpperCase().startsWith("CLOSE")?"CLOSE":String(visibleDecision?.decision??visibleDecision?.action??"WAIT").toUpperCase())+" · "+(historicalReplay?"SIMULATED EXECUTION":"BACKEND MEASUREMENTS") : "WAITING FOR PROVIDER-BACKED MEASUREMENTS"}</Text>
