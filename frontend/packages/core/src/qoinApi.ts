@@ -2384,9 +2384,36 @@ export type QoinLiveAccountExecutionSession = {
   updated_at_ms?: number;
 };
 
+export type QoinLiveQueueItem = {
+  _id?: string;
+  status?: string;
+  reconciliation_state?: string;
+  reconciliation_reason?: string;
+  last_reconciliation_error?: string;
+  updated_at_ms?: number;
+  reduce_only?: boolean;
+};
+export type QoinLiveSessionAlert = {
+  _id?: string;
+  alert_type?: string;
+  severity?: string;
+  message?: string;
+  status?: string;
+  created_at_ms?: number;
+  updated_at_ms?: number;
+};
+export type QoinLiveWorkerHeartbeat = {
+  status?: string;
+  heartbeat_at_ms?: number;
+  lease_expires_at_ms?: number;
+};
 export type QoinTradingSessionsResponse = {
   items: QoinTradingSession[];
   account_sessions?: QoinLiveAccountExecutionSession[];
+  live_queue?: QoinLiveQueueItem[];
+  live_alerts?: QoinLiveSessionAlert[];
+  live_worker_heartbeats?: QoinLiveWorkerHeartbeat[];
+  recovery_ready?: boolean;
   server_authoritative: true;
 };
 
