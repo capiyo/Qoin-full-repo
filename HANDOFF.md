@@ -2544,3 +2544,11 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 - Commit `5ad017f32274808b7374cf5720d0c8d1abb39829` moves immutable event persistence after full-list validation so an invalid provider history is not partially appended before the response is rejected.
 - Recovery intentionally does not mark filled/partial orders resolved merely because reports exist. Those require the full position/settlement/accounting convergence path; they remain in reconciliation until that path can prove the outcome.
 - No real broker orders or deployment. Source changes only; no test or build claim is made.
+
+
+## Provider pending-order inventory implementations — 2027-01-01
+
+- Commit `aabd9d5b3805520a69d214754330e33a7cc1b874` implements Alpaca's account-wide pending-order inventory from its native `/v2/orders` endpoint. Pagination continues through 500-order pages using the final provider order ID; repeated IDs, missing identity/quantity/status fields, and unrecognized active statuses fail closed. The account snapshot and recovery inventory use the same paginated open-order source, so their counts agree. Known active statuses including pending cancel/replace, done-for-day, stopped and suspended remain classified as working.
+- Commit `bce94c68bab0360db1df539706fb42bae54d9062` implements Binance USD-M pending-order inventory from signed `/fapi/v1/openOrders`. It requests the maximum 1000 rows and returns Unsupported at the cap because the endpoint response has no cursor and completeness cannot be established. Account snapshot uses the same bounded inventory and also fails closed at the cap. Unknown order states or malformed provider identity/quantity data fail closed.
+- These implementations do not claim support for Exness, IG or cTrader pending-order inventory. Those adapters remain Unsupported until their provider APIs expose an authoritative complete current-order inventory. A provider without that capability continues to block new Live entries through the recovery barrier.
+- Commits `803bd74bbb9f442950812174142003f11b14b65e` adds conservative handling for Alpaca's known active/suspended order states.
