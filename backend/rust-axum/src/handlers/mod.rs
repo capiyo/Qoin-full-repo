@@ -1195,6 +1195,7 @@ pub(crate) async fn persist_paper_account_checkpoint(
     owner_uid: &str,
     session: &PaperSession,
     event: &MarketEvent,
+    claim: &PokeEventClaim,
 ) -> Result<(), String> {
     let cycle_id = session.cycle_id_owned()
         .ok_or_else(|| "active Poke account checkpoint has no cycle identity".to_owned())?;
@@ -1244,6 +1245,7 @@ pub(crate) async fn persist_paper_account_checkpoint(
         mongodb::bson::Bson::Document(older_watermark),
         mongodb::bson::Bson::Document(same_timestamp_sibling),
     ]));
+    renew_poke_event_claim(s, owner_uid, "active", &cycle_id, "adaptive_checkpoint", event, &claim).await?;
     let mut update = doc! {"$set": fields};
     let result = s.paper_sessions.update_one(filter, update, None).await;
     if matches!(&result, Ok(write) if write.matched_count == 1) {
@@ -1339,6 +1341,25 @@ async fn finish_poke_adaptive_event(
     if result.matched_count!=1{return Err("Poke event completion rejected: stale claim token or generation".to_owned());}
     Ok(())
 }
+async fn renew_poke_event_claim(
+    s: &AppState, owner_uid: &str, session_key: &str, cycle_id: &str,
+    stage: &str, event: &MarketEvent, claim: &PokeEventClaim,
+) -> Result<(), String> {
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let result = s.paper_session_adaptive_events.update_one(
+        doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id,
+            "stage":stage,"venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id,
+            "status":"pending","claim_token":&claim.token,"claim_generation":claim.generation,
+            "claim_expires_at_ms":{"$gt":now_ms}},
+        doc! {"$set":{"claim_expires_at_ms":now_ms.saturating_add(30_000),
+            "claim_renewed_at_ms":now_ms}}, None,
+    ).await.map_err(|error| format!("Poke event claim renewal failed: {error}"))?;
+    if result.matched_count != 1 {
+        return Err("Poke session mutation rejected: event claim is expired or fenced".to_owned());
+    }
+    Ok(())
+}
+
 pub(crate) async fn persist_poke_adaptive_checkpoint(
     s: &AppState,
     owner_uid: &str,
@@ -11279,7 +11300,7 @@ pub(crate) async fn ingest(
                     })));
                 }
             }
-            if let Err(error) = persist_paper_account_checkpoint(&s, &owner_uid, &paper, &event).await {
+            if let Err(error) = persist_paper_account_checkpoint(&s, &owner_uid, &paper, &event, &claim).await {
                 tracing::error!(error=%error,owner_uid=%owner_uid,
                     "Poke simulated account state upsert failed");
                 return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
@@ -16465,7 +16486,7 @@ async fn process_card_poke_market_event(
         }
         // Persist the owning card ledger before publishing the new cache state
         // or attaching its prediction to the exact virtual worker.
-        persist_card_poke_event_session(s, &owner, &session_key, &paper, event).await?;
+        persist_card_poke_event_session(s, &owner, &session_key, &paper, event, &claim).await?;
         finish_poke_adaptive_event(s, &owner, &session_key, &cycle_id,
             "paper_event", event, &claim, "applied").await?;
         sessions.insert(key.clone(), paper);
@@ -16564,6 +16585,7 @@ async fn persist_card_poke_adaptive_checkpoint(
         "cycle_id": &cycle_id, "active": true, "paused": session.is_paused(),
         "$or": [missing_tick, older_tick, same_tick_uncheckpointed],
     };
+    renew_poke_event_claim(s, owner_uid, session_key, &cycle_id, "adaptive_checkpoint", event, &claim).await?;
     let mut update = doc! {"$set": fields};
     let result = s.paper_sessions.update_one(filter, update, None)
         .await.map_err(|error| format!("instrument Poke adaptive checkpoint failed: {error}"))?;
@@ -16593,7 +16615,7 @@ async fn persist_card_poke_adaptive_checkpoint(
 
 async fn persist_card_poke_event_session(
     s: &AppState, owner_uid: &str, session_key: &str,
-    session: &PaperSession, event: &MarketEvent,
+    session: &PaperSession, event: &MarketEvent, claim: &PokeEventClaim,
 ) -> Result<(), String> {
     let mut document = mongodb::bson::to_document(session).map_err(|e| e.to_string())?;
     document.insert("owner_uid", owner_uid);
@@ -16620,6 +16642,8 @@ async fn persist_card_poke_event_session(
         mongodb::bson::Bson::Document(older),
         mongodb::bson::Bson::Document(sibling),
     ]));
+    renew_poke_event_claim(s, owner_uid, session_key, &session.cycle_id_owned().unwrap_or_default(),
+        "paper_event", event, claim).await?;
     let result = s.paper_sessions.replace_one(filter, document, None).await;
     if matches!(&result, Ok(write) if write.matched_count == 1) { return Ok(()); }
     // Resolve ambiguous network failures by the exact durable event identity.
