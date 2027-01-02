@@ -218,7 +218,14 @@ function isAdaptiveReplayDecision(decision:QoinVectorDecision|null):decision is 
   return attention.length===count&&attention.every(row=>row.length===count)&&learned.length===count&&learned.every(row=>row.length===count);
 }
 function getHierarchySnapshot(decision:QoinVectorDecision|null):HierarchySnapshotView|undefined{
-  return (decision as AdaptiveReplayDecision|null)?.hierarchy?.normalized_snapshot;
+  if(!decision)return undefined;
+  const root=(decision as AdaptiveReplayDecision).hierarchy?.normalized_snapshot;
+  if(root&&(root.mainstreams?.length||root.feeders?.length))return root;
+  const accountSnapshots=Object.values(decision.account_adaptive_decisions??{})
+    .map(item=>item.hierarchy?.normalized_snapshot as HierarchySnapshotView|undefined)
+    .filter((item):item is HierarchySnapshotView=>!!item&&(item.mainstreams?.length??0)>0)
+    .sort((a,b)=>(b.event_time_ms??0)-(a.event_time_ms??0));
+  return accountSnapshots[0];
 }
 function FeederCanvas({feeders,width,hierarchy,mainstreamKey}:{feeders:HierarchyFeederView[];width:number;hierarchy?:HierarchySnapshotView;mainstreamKey:string}){
   // Native renderer mirrors the desktop FieldCanvas camera, sphere geometry,
