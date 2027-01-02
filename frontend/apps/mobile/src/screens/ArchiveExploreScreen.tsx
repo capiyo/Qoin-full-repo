@@ -38,7 +38,7 @@ type Instrument = {
   portfolioRiskSnapshotId?: string;
 };
 
-type Props = { mode: "Archive" | "Forex" | "Stocks" | "Derivatives"; onAuthRequested: () => void; onWalletRequested?: () => void; onSettingsRequested?: () => void; onPositionsRequested?: () => void; onHeaderVisibilityChange?: (visible: boolean) => void; onNavigateTab?: (tab: "Archive" | "Forex" | "Stocks" | "Derivatives") => void };
+type Props = { mode: "Archive" | "Forex" | "Stocks" | "Derivatives"; onAuthRequested: () => void; onWalletRequested?: () => void; onSettingsRequested?: () => void; onPositionsRequested?: () => void; onHeaderVisibilityChange?: (visible: boolean) => void; onNavigateTab?: (tab: "Archive" | "Forex" | "Stocks" | "Derivatives") => void; onNavigatePoke?: () => void };
 
 function Text(props: TextProps) {
   const flattened = StyleSheet.flatten(props.style);
@@ -869,10 +869,6 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
         <View style={styles.topline}>
           <Text style={styles.brand}>Qoin</Text>
           <View style={styles.topActions}>
-            <Pressable accessibilityRole="button" accessibilityLabel={`Notifications ${unreadNotifications} unread`} onPress={() => setNotificationsOpen(true)} style={styles.notificationButton}>
-              <Text style={styles.notificationGlyph}>🔔</Text>
-              {unreadNotifications>0?<View style={styles.notificationBadge}><Text style={styles.notificationBadgeText}>{unreadNotifications>99?"99+":unreadNotifications}</Text></View>:null}
-            </Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel="Open account menu" onPress={() => setAccountOpen(true)} style={styles.avatar}>
               <Image source={{ uri: qoinUser?.photoURL || QOIN_DEFAULT_AVATAR_URL }} style={styles.avatarImage} resizeMode="cover" />
             </Pressable>
@@ -880,7 +876,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
         </View>
         <View style={styles.mobileQuickActions}>
           <Pressable accessibilityRole="button" onPress={() => setBrokerListOpen(true)} style={styles.mobileQuickAction}><Text style={styles.mobileQuickActionText}>Brokers</Text></Pressable>
-          <Pressable accessibilityRole="button" accessibilityState={{ expanded: replayCostsOpen }} onPress={() => handleAutonomousBacktest()} style={styles.mobileQuickAction}><Text style={styles.mobileQuickActionText}>replay costs</Text></Pressable>
+          <Pressable accessibilityRole="button" onPress={() => onNavigatePoke?.()} style={styles.mobileQuickAction}><Text style={styles.mobileQuickActionText}>poke</Text></Pressable>
           <Pressable accessibilityRole="button" onPress={() => { const item=selected || filteredData[0]; if(item){setSelected(item);setViewModeBySymbol(current=>({...current,[item.symbol]:"live"}));} else Alert.alert("Live","Choose an instrument from the market list first."); }} style={styles.mobileQuickAction}><Text style={styles.mobileQuickActionText}>Live</Text></Pressable>
           <Pressable accessibilityRole="button" accessibilityState={{disabled:scannerBusy||scannerStopping}} disabled={scannerBusy||scannerStopping} onLongPress={() => setScannerDetailsOpen(true)} delayLongPress={500} onPress={() => void toggleMarketScanner()} style={[styles.mobileQuickAction,(marketScanning||scannerStarting||scannerRecovering)&&styles.mobileQuickActionActive]}>
             <Text style={[styles.mobileQuickActionText,(marketScanning||scannerStarting||scannerRecovering)&&styles.mobileQuickActionTextActive]}>{scannerSyncStatus==="offline"?"Scanner offline":scannerRecovering?"Recovering":scannerStarting?"Starting":scannerStopping?"Stopping":marketScanning?"Scanner on":"Scanner"}</Text>
@@ -1163,8 +1159,8 @@ const styles = StyleSheet.create({
 
   screen: { flex: 1, backgroundColor: "#0B0E11" },
   topActions: { flexDirection: "row", alignItems: "center", gap: 10 },
-  mobileQuickActions: { height: 32, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6, paddingHorizontal: 12 },
-  mobileQuickAction: { flex: 1, minWidth: 0, height: 32, paddingHorizontal: 2, alignItems: "center", justifyContent: "center", backgroundColor: "transparent", borderWidth: 0, borderRadius: 0 },
+  mobileQuickActions: { height: 40, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6, paddingHorizontal: 12 },
+  mobileQuickAction: { flex: 1, minWidth: 0, height: 40, paddingHorizontal: 2, alignItems: "center", justifyContent: "center", backgroundColor: "transparent", borderWidth: 0, borderRadius: 0 },
   mobileQuickActionActive: { backgroundColor: "transparent", borderWidth: 0 },
   mobileQuickActionText: { color: "#EAECEF", fontSize: 10, fontWeight: "700" },
   mobileQuickActionTextActive: { color: "#F0B90B" },
@@ -1189,9 +1185,9 @@ const styles = StyleSheet.create({
   notificationPayload: { color: "#848E9C", fontSize: 7, lineHeight: 11, marginTop: 7 },
 
   homeHeader: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 20, backgroundColor: "#0B0E11" },
-  content: { flexGrow: 1, paddingHorizontal: 12, paddingTop: 68, paddingBottom: 0 },
-  topline: { height: 36, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#0B0E11" },
-  marketStrip: { position: "absolute", top: 60, left: 0, right: 0, zIndex: 11, height: 42, justifyContent: "center", backgroundColor: "transparent" },
+  content: { flexGrow: 1, paddingHorizontal: 12, paddingTop: 96, paddingBottom: 0 },
+  topline: { height: 52, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#0B0E11" },
+  marketStrip: { position: "absolute", top: 96, left: 0, right: 0, zIndex: 11, height: 42, justifyContent: "center", backgroundColor: "transparent" },
   marketStripContent: { paddingHorizontal: 17, alignItems: "center", gap: 8 },
   marketChip: { minHeight: 30, justifyContent: "center", paddingHorizontal: 6, paddingVertical: 4, borderBottomWidth: 1.5, borderBottomColor: "transparent", borderRadius: 0, backgroundColor: "transparent" },
   marketChipActive: { borderBottomColor: "#F0B90B", backgroundColor: "transparent" },
