@@ -2741,6 +2741,43 @@ pub(crate) fn spawn_live_order_queue_worker(state: AppState) {
         loop {
             let now_ms = chrono::Utc::now().timestamp_millis();
 
+            // Persist owner-scoped heartbeat-loss alerts before converting expired
+            // processing claims to reconciliation-required. The queue lease is the
+            // per-intent authority; process heartbeats alone are only telemetry.
+            let expired = queue.find(
+                doc! {
+                    "status": "processing",
+                    "lease_expires_at_ms": { "$lte": now_ms }
+                },
+                Some(mongodb::options::FindOptions::builder().limit(500).build()),
+            ).await;
+            match expired {
+                Ok(mut cursor) => {
+                    while let Ok(Some(item)) = cursor.try_next().await {
+                        let (Some(intent_id), Some(owner_uid)) = (
+                            item.get_str("_id").ok(),
+                            item.get_str("owner_uid").ok(),
+                        ) else { continue; };
+                        let alert_id = format!("live-worker-heartbeat-loss:{intent_id}");
+                        let alerts = state.database.collection::<Document>("live_session_alerts");
+                        let _ = alerts.update_one(
+                            doc! { "_id": &alert_id, "owner_uid": owner_uid },
+                            doc! { "$set": {
+                                "alert_type": "live_worker_heartbeat_lost",
+                                "severity": "critical",
+                                "intent_id": intent_id,
+                                "message": "The Live queue worker lease expired while this intent was processing. Provider acceptance is ambiguous; reconciliation is required and no replay was attempted.",
+                                "status": "active",
+                                "updated_at_ms": now_ms,
+                            }, "$setOnInsert": { "created_at_ms": now_ms } },
+                            Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+                        ).await;
+                    }
+                }
+                Err(error) => tracing::error!(error=%error,
+                    "expired Live queue claims could not be scanned for owner alerts"),
+            }
+
             // A process may have died after the provider accepted an order but
             // before Mongo recorded the response. Such intents require broker
             // reconciliation; reclaiming them could duplicate exposure or exits.
