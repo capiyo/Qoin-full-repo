@@ -6,7 +6,7 @@
 //! attached protection, durable idempotency and full order recovery are complete.
 use crate::broker_contract::{
     AssetClass, BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities, BrokerOrderReceipt,
-    BrokerPositionSnapshot, BrokerQuote, ContractError, InstrumentSpec, NormalizedOrder, OrderSide, QuantityUnit,
+    BrokerPositionSnapshot, BrokerPendingOrderSnapshot, BrokerQuote, ContractError, InstrumentSpec, NormalizedOrder, OrderSide, QuantityUnit,
 };
 use async_trait::async_trait;
 use rust_decimal::Decimal;
@@ -634,6 +634,71 @@ impl BrokerAdapter for CTraderBrokerAdapter {
         }
         Ok(margin)
     }
+    async fn pending_order_inventory(
+        &self, owner_uid:&str, account_id:&str,
+    )->Result<Vec<BrokerPendingOrderSnapshot>,ContractError>{
+        let account_numeric=account_id.parse::<u64>()
+            .map_err(|_|ContractError::InvalidAccount("cTrader account ID must be numeric".into()))?;
+        let reconcile=self.market_request(
+            owner_uid,account_id,2124,
+            serde_json::json!({"ctidTraderAccountId":account_numeric,"returnProtectionOrders":false}),
+            2125,None,
+        ).await?;
+        if Self::unsigned(reconcile.get("ctidTraderAccountId"))!=Some(account_numeric){
+            return Err(ContractError::InvalidAccount("cTrader pending-order reconciliation response account does not match selected account".into()));
+        }
+        let rows=reconcile.get("order").and_then(serde_json::Value::as_array)
+            .ok_or_else(||ContractError::Broker("cTrader reconcile response omitted its complete pending-order list".into()))?;
+        let now_ms=chrono::Utc::now().timestamp_millis();
+        let mut seen=std::collections::HashSet::with_capacity(rows.len());
+        let mut result=Vec::with_capacity(rows.len());
+        for row in rows{
+            let order_id=Self::integer(row.get("orderId")).filter(|value|*value>0)
+                .ok_or_else(||ContractError::Broker("cTrader pending order omitted its native order ID".into()))?;
+            if !seen.insert(order_id){
+                return Err(ContractError::Broker("cTrader pending-order inventory duplicated an order ID".into()));
+            }
+            let client_order_id=row.get("clientOrderId").and_then(serde_json::Value::as_str)
+                .filter(|value|!value.trim().is_empty()&&value.len()<=50)
+                .ok_or_else(||ContractError::Unsupported("cTrader pending order omitted its stable client order identity".into()))?;
+            let trade=row.get("tradeData")
+                .ok_or_else(||ContractError::Broker("cTrader pending order omitted trade data".into()))?;
+            let symbol_id=Self::integer(trade.get("symbolId")).filter(|value|*value>0)
+                .ok_or_else(||ContractError::Broker("cTrader pending order omitted symbol identity".into()))?;
+            let raw_requested=Self::integer(trade.get("volume")).filter(|value|*value>0)
+                .ok_or_else(||ContractError::Broker("cTrader pending order omitted positive requested volume".into()))?;
+            let raw_filled=Self::integer(row.get("executedVolume")).unwrap_or(0);
+            if raw_filled<0||raw_filled>raw_requested{
+                return Err(ContractError::Broker("cTrader pending order has invalid executed volume".into()));
+            }
+            let status_code=Self::integer(row.get("orderStatus"))
+                .ok_or_else(||ContractError::Broker("cTrader pending order omitted native status".into()))?;
+            if status_code!=1{
+                return Err(ContractError::Broker(format!(
+                    "cTrader reconcile returned a non-working order status {status_code} in its pending-order list"
+                )));
+            }
+            let spec=self.instrument_spec(owner_uid,account_id,&symbol_id.to_string()).await?;
+            let lot_size=spec.contract_multiplier.checked_mul(Decimal::from(100_i64))
+                .ok_or_else(||ContractError::InvalidInstrument("cTrader lot-size arithmetic overflow".into()))?;
+            let requested_quantity=Decimal::from(raw_requested).checked_div(lot_size)
+                .filter(|value|*value>Decimal::ZERO)
+                .ok_or_else(||ContractError::Broker("cTrader requested volume cannot be normalized to lots".into()))?;
+            let filled_quantity=Decimal::from(raw_filled).checked_div(lot_size)
+                .ok_or_else(||ContractError::Broker("cTrader executed volume cannot be normalized to lots".into()))?;
+            let item=BrokerPendingOrderSnapshot{
+                broker_id:"ctrader".into(),account_id:account_id.into(),
+                broker_order_id:order_id.to_string(),client_order_id:client_order_id.into(),
+                instrument_id:symbol_id.to_string(),
+                status:if raw_filled>0{"partially_filled"}else{"pending"}.into(),
+                requested_quantity,filled_quantity,is_protective:false,observed_at_ms:now_ms,
+            };
+            item.validate("ctrader",account_id)?;
+            result.push(item);
+        }
+        Ok(result)
+    }
+
     async fn open_positions(&self,owner_uid:&str,account_id:&str)->Result<Vec<BrokerPositionSnapshot>,ContractError>{
         let account_numeric=account_id.parse::<u64>()
             .map_err(|_|ContractError::InvalidAccount("cTrader account ID must be numeric".into()))?;
