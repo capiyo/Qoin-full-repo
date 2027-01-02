@@ -516,10 +516,15 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
       <Pressable accessibilityRole="button" accessibilityLabel="Open price chart" onPress={()=>setChartOpen(true)} style={styles.chartTrigger}><Svg width={19} height={19} viewBox="0 0 24 24" fill="none" stroke="#848E9C" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><Path d="M3 19.5h18M5 16l4-4 3 2 7-7M15 7h4v4"/></Svg></Pressable>
     </View>:null}
     <View style={{flex:1,justifyContent:"center",paddingHorizontal:10,paddingTop:historicalReplay?52:52,paddingBottom:76}}>
-      <VectorCanvas frame={displayFrame} selectedId={selection.selectedId} onSelect={name=>setSelection(s=>selectMechanicsVector(s,name))} width={width} height={Math.max(260,Math.min(height-245,width*0.72))} replayPositions={replayFrame?.mechanics_3d} outcome={decisionAction}/>
+      {frame.vectors.length>0
+        ? <VectorCanvas frame={displayFrame} selectedId={selection.selectedId} onSelect={name=>setSelection(s=>selectMechanicsVector(s,name))} width={width} height={Math.max(260,Math.min(height-245,width*0.72))} replayPositions={replayFrame?.mechanics_3d} outcome={decisionAction}/>
+        : <View style={{height:Math.max(260,Math.min(height-245,width*0.72)),alignItems:"center",justifyContent:"center",paddingHorizontal:28}}>
+            <Text style={{color:"#F0B90B",fontSize:11,fontWeight:"800",letterSpacing:1}}>NO BACKEND MEASUREMENTS</Text>
+            <Text style={{color:"#848E9C",fontSize:10,textAlign:"center",lineHeight:16,marginTop:9}}>The provider has not supplied a discovered Mechanics schema and measured observations for this instrument yet. No placeholder variables or synthetic readings are shown.</Text>
+          </View>}
     </View>
     <View style={{paddingHorizontal:16,paddingVertical:8,gap:4}}>
-      <Text style={{color:"#F0B90B",fontSize:11,fontWeight:"800"}}>{(String(visibleDecision?.decision??visibleDecision?.action??"WAIT").toUpperCase().startsWith("CLOSE")?"CLOSE":String(visibleDecision?.decision??visibleDecision?.action??"WAIT").toUpperCase())+" · "+(historicalReplay?"SIMULATED EXECUTION":"SHARED MARKET DIAGNOSTIC")}</Text>
+      <Text style={{color:"#F0B90B",fontSize:11,fontWeight:"800"}}>{frame.vectors.length ? (String(visibleDecision?.decision??visibleDecision?.action??"WAIT").toUpperCase().startsWith("CLOSE")?"CLOSE":String(visibleDecision?.decision??visibleDecision?.action??"WAIT").toUpperCase())+" · "+(historicalReplay?"SIMULATED EXECUTION":"BACKEND MEASUREMENTS") : "WAITING FOR PROVIDER-BACKED MEASUREMENTS"}</Text>
       {historicalReplay ? <Text style={{color:"#EAECEF",fontSize:11}}>{formatReplayExecutionOutcome(replayExecution)}</Text>
       : executionAttempts.length ? <Text style={{color:"#EAECEF",fontSize:11}}>Legacy diagnostic attempts: {formatDecisionExecutionOutcome(executionAttempts)}</Text>
       : <Text style={{color:"#848E9C",fontSize:11}}>Non-authoritative market context; account execution is shown separately below.</Text>}
