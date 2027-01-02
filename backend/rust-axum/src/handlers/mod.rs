@@ -6895,6 +6895,20 @@ pub(crate) async fn reconcile_live_order(
                                 "reconciliation_required":true
                             })));
                         }
+                        if let Some(reports) = execution_reports.as_deref() {
+                            if let Err(error) = crate::live_execution::persist_scoped_live_execution_accounting(
+                                &s, adapter.as_ref(), &owner_uid, &updated,
+                                &submission.order.instrument_id, submission.order.side, reports,
+                            ).await {
+                                tracing::error!(error=%error, client_order_id=%client_order_id,
+                                    "provider reports could not be reconciled into scoped FIFO accounting");
+                                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+                                    "error":"provider execution events are durable but scoped FIFO accounting is incomplete; reconciliation remains required",
+                                    "client_order_id":client_order_id,
+                                    "reconciliation_required":true
+                                })));
+                            }
+                        }
                         let durable_reports = match load_persisted_broker_execution_reports(
                             &s.database, &owner_uid, &updated,
                         ).await {
