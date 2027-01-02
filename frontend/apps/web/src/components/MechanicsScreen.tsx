@@ -627,7 +627,7 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
 }
 
 function providerLogoUrl(provider?: string, venue?: string): string | undefined {
-  const identity = (provider || venue || "").toLowerCase();
+  const identity = [provider, venue].filter(Boolean).join(" ").toLowerCase();
   const domains: Array<[RegExp, string]> = [
     [/binance/, "binance.com"], [/exness/, "exness.com"], [/alpaca/, "alpaca.markets"],
     [/oanda/, "oanda.com"], [/ctrader|spotware/, "ctrader.com"], [/\big\b|ig markets/, "ig.com"],
