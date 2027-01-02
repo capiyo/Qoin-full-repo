@@ -1334,9 +1334,14 @@ html, body, #root, #app,
 #root .qoin-shell :is(.instrument-card,.qoin-instrument-card,.qoin-market-chat-card) .market-card-action-value {
   color: #0ECB81 !important;
 }
-#root .qoin-shell :is(.instrument-card,.qoin-instrument-card,.qoin-market-chat-card) .market-card-action,
-#root .qoin-shell :is(.instrument-card,.qoin-instrument-card,.qoin-market-chat-card) .market-card-action span {
+#root .qoin-shell :is(.instrument-card,.qoin-instrument-card,.qoin-market-chat-card) .market-card-action {
   color: #848E9C !important;
+}
+#root .qoin-shell :is(.instrument-card,.qoin-instrument-card,.qoin-market-chat-card) .market-card-action > span {
+  color: #F0B90B !important;
+}
+#root .qoin-shell :is(.instrument-card,.qoin-instrument-card,.qoin-market-chat-card) .market-card-action.is-liked > span {
+  color: #F0B90B !important;
 }
 #root .qoin-shell :is(.instrument-card,.qoin-instrument-card,.qoin-market-chat-card) .market-card-avatar {
   color: #EAECEF !important;
@@ -1502,4 +1507,10 @@ html, body, #root, #app,
     border-color: #2B3139 !important;
     box-shadow: none !important;
   }
+}
+
+
+/* Instrument card footer action glyphs use Qoin yellow; labels stay muted. */
+#root .qoin-shell :is(.instrument-card,.qoin-instrument-card,.qoin-market-chat-card) .market-card-actions .market-card-action > span {
+  color: #F0B90B !important;
 }
