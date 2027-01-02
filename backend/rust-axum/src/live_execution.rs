@@ -1054,8 +1054,10 @@ async fn load_owner_portfolio_snapshot(
         }
         let day_start_ms = now_ms.div_euclid(86_400_000).saturating_mul(86_400_000);
         let day_end_ms = now_ms.saturating_add(1);
-        let reconstructed = crate::execution_accounting::reconstruct_scoped_daily_loss(
+        let fee_conversion_evidence = state.database.collection::<Document>("broker_execution_fee_conversion_evidence");
+        let reconstructed = crate::execution_accounting::reconstruct_scoped_daily_loss_with_fee_conversions(
             &verified_fills,
+            &fee_conversion_evidence,
             owner_uid,
             &expected_broker_id,
             &expected_account_id,
