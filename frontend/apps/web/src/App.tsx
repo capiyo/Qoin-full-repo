@@ -7,7 +7,6 @@ import MechanicsScreen from "./components/MechanicsScreen";
 import MarketCoveragePanel from "./components/MarketCoveragePanel";
 import PaymentsPage from "./components/PaymentsPage";
 import TradingChart from "./components/TradingChart";
-import ReplayCostPanel from "./components/ReplayCostPanel";
 import BinanceSpotCredentialConnect from "./components/BinanceSpotCredentialConnect";
 import BrokerCredentialConnect from "./components/BrokerCredentialConnect";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
