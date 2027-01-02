@@ -451,6 +451,9 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
   const selectedFeeders = selected
     ? getHierarchySnapshot(visibleDecision)?.feeders.filter(feeder => feeder.mainstream_key === selected.name) ?? []
     : [];
+  const measuredVariableCount=frame.vectors.filter(vector=>
+    vector.hierarchyNormalizedValue!=null||vector.normalizedValue!=null||vector.rawValue!=null
+  ).length;
   useEffect(()=>{let active=true;AccessibilityInfo.isReduceMotionEnabled().then(v=>{if(active)setReducedMotion(v);}).catch(()=>undefined);const sub=AccessibilityInfo.addEventListener("reduceMotionChanged",setReducedMotion);return()=>{active=false;sub.remove();};},[]);
   useEffect(()=>{if(raf.current!=null)cancelAnimationFrame(raf.current);const now=clock();
     if(stale){const seeded=motion.current.to?motion.current:updateMechanicsMotion(motion.current,frame,now,0);motion.current=markMechanicsStale(seeded,now);setFrameTick(v=>v+1);return;}
@@ -524,7 +527,10 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     </View>:null}
     <View style={{flex:1,justifyContent:"center",paddingHorizontal:10,paddingTop:historicalReplay?52:52,paddingBottom:76}}>
       {frame.vectors.length>0
-        ? <VectorCanvas frame={displayFrame} selectedId={selection.selectedId} onSelect={name=>setSelection(s=>selectMechanicsVector(s,name))} width={width} height={Math.max(260,Math.min(height-245,width*0.72))} replayPositions={replayFrame?.mechanics_3d} outcome={decisionAction}/>
+        ? <View>
+            <VectorCanvas frame={displayFrame} selectedId={selection.selectedId} onSelect={name=>setSelection(s=>selectMechanicsVector(s,name))} width={width} height={Math.max(260,Math.min(height-245,width*0.72))} replayPositions={replayFrame?.mechanics_3d} outcome={decisionAction}/>
+            <Text style={{color:"#848E9C",fontSize:8,textAlign:"center",marginTop:2}}>BACKEND MEASUREMENTS {measuredVariableCount}/{frame.vectors.length}{measuredVariableCount===0?" · SCHEMA ONLY, NO CURRENT READINGS":""}</Text>
+          </View>
         : <View style={{height:Math.max(260,Math.min(height-245,width*0.72)),alignItems:"center",justifyContent:"center",paddingHorizontal:28}}>
             <Text style={{color:"#F0B90B",fontSize:11,fontWeight:"800",letterSpacing:1}}>NO BACKEND MEASUREMENTS</Text>
             <Text style={{color:"#848E9C",fontSize:10,textAlign:"center",lineHeight:16,marginTop:9}}>The provider has not supplied a discovered Mechanics schema and measured observations for this instrument yet. No placeholder variables or synthetic readings are shown.</Text>
