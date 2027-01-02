@@ -1032,3 +1032,46 @@ html, body, #root, #app,
     width: min(340px, calc(100vw - 28px)) !important;
   }
 }
+
+
+/* Mobile bottom dock: icon-only navigation. Keep accessible names on the
+   controls, but remove all visible text labels and use Qoin midnight + gold. */
+@media (max-width: 999px) {
+  #root .qoin-shell .floating-navigation {
+    background: rgba(11, 14, 17, .96) !important;
+    border: 1px solid #2B3139 !important;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, .48) !important;
+    backdrop-filter: blur(14px) !important;
+  }
+  #root .qoin-shell .floating-nav-item {
+    display: inline-flex !important;
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    width: auto !important;
+    height: 46px !important;
+    min-height: 46px !important;
+    padding: 0 !important;
+    gap: 0 !important;
+    color: #C8A93A !important;
+    background: transparent !important;
+  }
+  #root .qoin-shell .floating-nav-label {
+    display: none !important;
+    visibility: hidden !important;
+    width: 0 !important;
+    height: 0 !important;
+    overflow: hidden !important;
+  }
+  #root .qoin-shell .floating-nav-icon {
+    display: block !important;
+    width: 21px !important;
+    height: 21px !important;
+    flex: 0 0 21px !important;
+    color: currentColor !important;
+  }
+  #root .qoin-shell .floating-nav-item.active {
+    color: #F0B90B !important;
+    background: #242017 !important;
+    border-radius: 12px !important;
+  }
+}
