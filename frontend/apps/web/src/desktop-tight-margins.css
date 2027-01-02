@@ -185,3 +185,10 @@ body > [data-modal-zone="archive"] > .qoin-history-sheet > .qoin-history-sheet-c
     line-height:1!important; white-space:nowrap!important;
   }
 }
+
+@media (max-width: 650px) {
+  #root .qoin-shell .header-quick-actions .mobile-secondary-market-action:nth-of-type(2) { order:0!important; }
+  #root .qoin-shell .header-quick-actions .mobile-secondary-market-action:nth-of-type(3) { order:1!important; }
+  #root .qoin-shell .header-quick-actions .mobile-secondary-market-action:nth-of-type(4) { order:3!important; }
+  #root .qoin-shell .header-quick-actions .mobile-secondary-market-action:nth-of-type(5) { order:2!important; }
+}
