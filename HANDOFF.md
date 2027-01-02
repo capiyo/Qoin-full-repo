@@ -2513,3 +2513,13 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 
 - Follow-up commit `3463f8c542786c8088db628bf9d902959a5a4e1a` fixes ownership of the serialized checkpoint position vector so the fingerprint document and durable upsert can both use the complete snapshot.
 - Exact current master HEAD at handoff: `3463f8c542786c8088db628bf9d902959a5a4e1a`. The exact-HEAD push workflow lookup returned no runs; this is not a passing CI result.
+
+
+## Pending-order inventory contract and entry barrier — 2027-01-01
+
+- Commit `300b16290165f46b544e6aa100e599133ef84b60` adds `BrokerPendingOrderSnapshot` and the broker-neutral `pending_order_inventory(owner, account)` adapter method. The default is explicitly Unsupported; absence of provider evidence is never interpreted as an empty order book.
+- Pending-order snapshots validate exact broker/account identity, broker/client order IDs, instrument, positive requested quantity, bounded filled quantity, current working/partially-filled state and observation timestamp.
+- Commit `bb5260f41f775645fdffe1b078622c1b381166c1` wires the method into the Live entry recovery gate. It requires the provider inventory count to equal the account snapshot's pending-order count, validates freshness and identity, persists the returned order evidence in the account checkpoint, and blocks entries whenever working or partially-filled orders exist until execution reconciliation is implemented.
+- This is deliberately fail-closed. No provider-specific adapter has been certified as returning a complete account-wide pending-order inventory in this stage; providers using the default method will block new Live entries. This contract does not claim that accepted/rejected/cancelled orders have been reconciled from complete historical order data.
+- Production execution accounting remains incomplete. `persist_verified_fill` and `rebuild_position_from_journal` remain test-only and the current journal key is account/execution scoped rather than owner/broker/account scoped. Fee conversion source provenance is not yet fully bound to immutable provider FX evidence. No daily-loss reconstruction is connected to Live entry authorization.
+- No new MongoDB lifecycle tests were run or added in this stage. Exact-HEAD Actions, Rust fmt/check/Clippy/tests, frontend/mobile checks/builds and Android build have not been run. Treat all changes as UNTESTED source changes; no real broker orders or deployment.
