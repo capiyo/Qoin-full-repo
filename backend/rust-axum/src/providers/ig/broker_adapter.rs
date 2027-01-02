@@ -4,7 +4,7 @@
 //! OAuth grant. Execution remains fail-closed.
 use crate::broker_contract::{
     AssetClass, BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities, BrokerOrderReceipt,
-    BrokerPositionSnapshot, BrokerExecutionReport, BrokerQuote, ContractError, InstrumentSpec, NormalizedOrder, OrderSide,
+    BrokerPositionSnapshot, BrokerPendingOrderSnapshot, BrokerExecutionReport, BrokerQuote, ContractError, InstrumentSpec, NormalizedOrder, OrderSide,
 };
 use async_trait::async_trait;
 use mongodb::bson::doc;
@@ -688,6 +688,58 @@ impl BrokerAdapter for IgBrokerAdapter {
     }
     async fn account_snapshot(&self, _owner_uid:&str, _account_id:&str) -> Result<BrokerAccountSnapshot,ContractError> {
         Err(ContractError::Unsupported("IG account equity, available margin, exposure and daily P&L are not yet normalized as one authoritative snapshot".into()))
+    }
+
+    async fn pending_order_inventory(
+        &self, owner_uid:&str, account_id:&str,
+    )->Result<Vec<BrokerPendingOrderSnapshot>,ContractError>{
+        // IG documents GET /workingorders (v2) as the complete set of open
+        // working orders for the selected account. This endpoint is account
+        // scoped by get_for_account and is not paginated.
+        let payload=self.get_for_account(owner_uid,account_id,"/workingorders","2",&[]).await?;
+        let rows=payload.get("workingOrders").and_then(serde_json::Value::as_array)
+            .ok_or_else(||ContractError::Broker("IG working-orders response omitted its complete workingOrders array".into()))?;
+        let now_ms=chrono::Utc::now().timestamp_millis();
+        let mut seen=std::collections::HashSet::with_capacity(rows.len());
+        let mut result=Vec::with_capacity(rows.len());
+        for row in rows{
+            let data=row.get("workingOrderData")
+                .ok_or_else(||ContractError::Broker("IG working-order row omitted workingOrderData".into()))?;
+            let deal_id=data.get("dealId").and_then(serde_json::Value::as_str)
+                .filter(|value|!value.trim().is_empty()&&value.len()<=128)
+                .ok_or_else(||ContractError::Broker("IG working order omitted its native deal ID".into()))?;
+            if !seen.insert(deal_id.to_owned()){
+                return Err(ContractError::Broker("IG working-order inventory duplicated a deal ID".into()));
+            }
+            let epic=data.get("epic").and_then(serde_json::Value::as_str)
+                .or_else(||row.get("marketData").and_then(|market|market.get("epic")).and_then(serde_json::Value::as_str))
+                .filter(|value|!value.trim().is_empty()&&value.len()<=30)
+                .ok_or_else(||ContractError::Broker("IG working order omitted its market epic".into()))?;
+            let order_type=data.get("orderType").and_then(serde_json::Value::as_str)
+                .ok_or_else(||ContractError::Broker("IG working order omitted its native order type".into()))?;
+            if !matches!(order_type,"LIMIT"|"STOP"){
+                return Err(ContractError::Unsupported(format!("IG working order has unknown native type {order_type}")));
+            }
+            let quantity=Self::parse_price(data.get("orderSize"))
+                .or_else(||Self::parse_price(data.get("size")))
+                .filter(|value|*value>Decimal::ZERO)
+                .ok_or_else(||ContractError::Broker("IG working order omitted a positive order size".into()))?;
+            // IG's public working-order representation exposes its dealId,
+            // not a caller-supplied client order ID. Preserve that distinction
+            // with a namespaced deterministic provider identity; it is not used
+            // as an idempotency key for submitting or retrying an order.
+            let item=BrokerPendingOrderSnapshot{
+                broker_id:"ig".into(),account_id:account_id.into(),
+                broker_order_id:deal_id.into(),
+                client_order_id:format!("ig-native:{deal_id}"),
+                instrument_id:epic.into(),status:"pending".into(),
+                requested_quantity:quantity,filled_quantity:Decimal::ZERO,
+                is_protective:false,observed_at_ms:now_ms,
+            };
+            item.validate("ig",account_id)?;
+            result.push(item);
+        }
+        Ok(result)
     }
 
     async fn open_positions(&self, owner_uid:&str, account_id:&str)
