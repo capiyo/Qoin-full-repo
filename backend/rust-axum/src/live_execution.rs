@@ -3368,6 +3368,124 @@ pub(crate) fn spawn_live_order_queue_worker(state: AppState) {
             submission.live_queue_intent_id = Some(intent_id.clone());
             submission.live_queue_worker_id = Some(worker_id.clone());
             submission.live_queue_lease_generation = Some(lease_generation);
+
+            // Persist an authoritative before-image while this worker still
+            // owns the unexpired queue fence. Recovery can then prove the
+            // provider position delta instead of guessing from post-fill state.
+            let baseline_result = async {
+                let registered = state.broker_registry.resolve(&submission.broker_id)
+                    .map_err(|error| format!("recovery baseline adapter unavailable: {error}"))?;
+                registered.authorize_account(
+                    &owner_uid, &submission.order.account_id,
+                    &state.broker_environment, &state.database,
+                ).await.map_err(|error| format!("recovery baseline account authorization failed: {error}"))?;
+                let adapter = match registered.account_scoped_adapter(
+                    &owner_uid, &submission.order.account_id, &state.database,
+                ).await.map_err(|error| format!("recovery baseline owner-scoped adapter unavailable: {error}"))? {
+                    Some(adapter) => adapter,
+                    None => registered,
+                };
+                let observed_at_ms = chrono::Utc::now().timestamp_millis();
+                let account = adapter.account_snapshot(&owner_uid, &submission.order.account_id).await
+                    .map_err(|error| format!("recovery baseline account snapshot unavailable: {error}"))?;
+                account.validate().map_err(|error| format!("recovery baseline account snapshot invalid: {error}"))?;
+                if !account.broker_id.eq_ignore_ascii_case(&submission.broker_id)
+                    || account.account_id != submission.order.account_id
+                    || account.observed_at_ms > observed_at_ms
+                    || observed_at_ms.saturating_sub(account.observed_at_ms) > 5_000
+                {
+                    return Err("recovery baseline account snapshot is stale or mismatched".to_owned());
+                }
+                let spec = adapter.instrument_spec(
+                    &owner_uid, &submission.order.account_id, &submission.order.instrument_id,
+                ).await.map_err(|error| format!("recovery baseline instrument contract unavailable: {error}"))?;
+                spec.validate().map_err(|error| format!("recovery baseline instrument contract invalid: {error}"))?;
+                if !spec.broker_id.eq_ignore_ascii_case(&submission.broker_id)
+                    || spec.instrument_id != submission.order.instrument_id
+                {
+                    return Err("recovery baseline instrument contract belongs to another broker or instrument".to_owned());
+                }
+                let positions = adapter.open_positions(&owner_uid, &submission.order.account_id).await
+                    .map_err(|error| format!("recovery baseline position inventory unavailable: {error}"))?;
+                for position in &positions {
+                    position.validate(&submission.broker_id, &submission.order.account_id)
+                        .map_err(|error| format!("recovery baseline position invalid: {error}"))?;
+                    if position.observed_at_ms > observed_at_ms
+                        || observed_at_ms.saturating_sub(position.observed_at_ms) > 5_000
+                    {
+                        return Err("recovery baseline position inventory is stale".to_owned());
+                    }
+                }
+                let pending = adapter.pending_order_inventory(&owner_uid, &submission.order.account_id).await
+                    .map_err(|error| format!("recovery baseline pending-order inventory unavailable: {error}"))?;
+                if pending.len() != account.pending_orders {
+                    return Err("recovery baseline pending-order inventory does not match account snapshot count".to_owned());
+                }
+                for order in &pending {
+                    order.validate(&submission.broker_id, &submission.order.account_id)
+                        .map_err(|error| format!("recovery baseline pending order invalid: {error}"))?;
+                    if order.observed_at_ms > observed_at_ms
+                        || observed_at_ms.saturating_sub(order.observed_at_ms) > 5_000
+                    {
+                        return Err("recovery baseline pending-order inventory is stale".to_owned());
+                    }
+                }
+                let account_doc = mongodb::bson::to_document(&account)
+                    .map_err(|error| format!("recovery baseline account serialization failed: {error}"))?;
+                let spec_doc = mongodb::bson::to_document(&spec)
+                    .map_err(|error| format!("recovery baseline instrument serialization failed: {error}"))?;
+                let position_docs = positions.iter().map(mongodb::bson::to_document)
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|error| format!("recovery baseline positions serialization failed: {error}"))?;
+                let pending_docs = pending.iter().map(mongodb::bson::to_document)
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|error| format!("recovery baseline pending orders serialization failed: {error}"))?;
+                Ok::<_, String>(doc! {
+                    "pre_dispatch_observed_at_ms": observed_at_ms,
+                    "pre_dispatch_account_snapshot": account_doc,
+                    "pre_dispatch_instrument_spec": spec_doc,
+                    "pre_dispatch_position_inventory": position_docs,
+                    "pre_dispatch_pending_order_inventory": pending_docs
+                })
+            }.await;
+            let baseline = match baseline_result {
+                Ok(value) => value,
+                Err(error) => {
+                    heartbeat.abort();
+                    let _ = queue.update_one(
+                        doc! {
+                            "_id": &intent_id, "owner_uid": &owner_uid,
+                            "lease_owner": &worker_id, "lease_generation": lease_generation,
+                            "status": "processing",
+                            "lease_expires_at_ms": { "$gt": chrono::Utc::now().timestamp_millis() }
+                        },
+                        doc! { "$set": {
+                            "status": "blocked_pre_dispatch_snapshot",
+                            "dispatch_started": false,
+                            "recovery_baseline_error": &error,
+                            "updated_at_ms": chrono::Utc::now().timestamp_millis()
+                        }, "$unset": { "lease_owner": "", "lease_expires_at_ms": "" } },
+                        None,
+                    ).await;
+                    tracing::warn!(intent_id, error=%error, "Live order was not dispatched because authoritative recovery baseline was unavailable");
+                    continue;
+                }
+            };
+            let baseline_saved = queue.update_one(
+                doc! {
+                    "_id": &intent_id, "owner_uid": &owner_uid,
+                    "lease_owner": &worker_id, "lease_generation": lease_generation,
+                    "status": "processing",
+                    "lease_expires_at_ms": { "$gt": chrono::Utc::now().timestamp_millis() }
+                },
+                doc! { "$set": baseline },
+                None,
+            ).await.map_err(|error| error.to_string());
+            if !matches!(baseline_saved, Ok(ref result) if result.matched_count == 1) {
+                heartbeat.abort();
+                tracing::error!(intent_id, "Live order was not dispatched because its recovery baseline could not be durably fenced");
+                continue;
+            }
             let response = dispatch_state_paced_order(state.clone(), owner_uid.clone(), submission).await;
             let status_code = response.status();
             let body = match axum::body::to_bytes(response.into_body(), 1_048_576).await {
