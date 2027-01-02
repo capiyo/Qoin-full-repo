@@ -426,6 +426,90 @@ pub async fn rebuild_scoped_position_from_journal(
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DailyLossReconstruction {
+    pub owner_uid: String,
+    pub broker_id: String,
+    pub account_id: String,
+    pub day_start_ms: i64,
+    pub day_end_ms: i64,
+    pub net_realized_pnl_account: Decimal,
+    pub complete: bool,
+    pub unresolved_execution_ids: Vec<String>,
+}
+
+/// Reconstruct account-wide daily realized P&L from the complete immutable
+/// execution stream. The full history is replayed to restore FIFO lots; only
+/// events in [day_start_ms, day_end_ms) contribute to the day's result.
+/// Missing fees or foreign-currency conversions without independently
+/// authenticated provenance make the result incomplete (unknown).
+pub async fn reconstruct_scoped_daily_loss(
+    collection: &mongodb::Collection<mongodb::bson::Document>,
+    owner_uid: &str,
+    broker_id: &str,
+    account_id: &str,
+    account_currency: &str,
+    day_start_ms: i64,
+    day_end_ms: i64,
+) -> Result<DailyLossReconstruction, AccountingError> {
+    use futures_util::TryStreamExt;
+    use mongodb::bson::doc;
+    use std::collections::HashMap;
+    if owner_uid.trim().is_empty() || broker_id.trim().is_empty()
+        || account_id.trim().is_empty() || account_currency.trim().is_empty()
+        || day_start_ms <= 0 || day_end_ms <= day_start_ms
+    {
+        return Err(AccountingError::InvalidIdentity);
+    }
+    let mut cursor = collection.find(doc! {
+        "owner_uid": owner_uid,
+        "broker_id": broker_id,
+        "account_id": account_id,
+        "journal_version": 1_i32,
+    }, mongodb::options::FindOptions::builder()
+        .sort(doc! { "observed_at_ms": 1, "execution_id": 1 })
+        .build()).await.map_err(|error| AccountingError::Persistence(error.to_string()))?;
+    let mut books: HashMap<String, PositionBook> = HashMap::new();
+    let mut net = Decimal::ZERO;
+    let mut complete = true;
+    let mut unresolved = Vec::new();
+    let normalized_currency = account_currency.trim().to_ascii_uppercase();
+    while let Some(document) = cursor.try_next().await
+        .map_err(|error| AccountingError::Persistence(error.to_string()))?
+    {
+        let fill: VerifiedFill = mongodb::bson::from_document(document)
+            .map_err(|_| AccountingError::InvalidFill)?;
+        let event_time = fill.observed_at_ms;
+        let in_day = event_time >= day_start_ms && event_time < day_end_ms;
+        let book = books.entry(fill.instrument_id.clone()).or_default();
+        let journal = book.apply_fill(&fill)?;
+        if !in_day { continue; }
+        let fee_is_proven = match fill.fee.as_ref() {
+            Some(fee) if fee.currency.eq_ignore_ascii_case(&normalized_currency) => true,
+            // A numeric FX rate alone is not sufficient provenance to assert
+            // an account-currency fee amount.
+            Some(_) | None => false,
+        };
+        if !fee_is_proven {
+            complete = false;
+            unresolved.push(fill.execution_id.clone());
+        } else {
+            net = net.checked_add(journal.net_realized_pnl_account)
+                .ok_or(AccountingError::Arithmetic)?;
+        }
+    }
+    Ok(DailyLossReconstruction {
+        owner_uid: owner_uid.to_string(),
+        broker_id: broker_id.to_string(),
+        account_id: account_id.to_string(),
+        day_start_ms,
+        day_end_ms,
+        net_realized_pnl_account: net,
+        complete,
+        unresolved_execution_ids: unresolved,
+    })
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PositionCloseSettlement {
     pub broker_id: String,
     pub account_id: String,
