@@ -2422,3 +2422,13 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 - The prior commit's GitHub Actions runs were still in progress when checked: `53250038903` retired-terminal-reference verification, `53250038767` engine checks, `53250038777` live workspace checks (no jobs returned yet), and `53250038851` React Native. These runs target `fd60cbe3850711b34f7a329d7019e3ab828c0f40`, not this later heartbeat commit. Inspect new exact-HEAD runs for `9ae960f96e939040d0f3ece66c5fb5678970de1d`.
 - **Not complete:** broker-backed resolution of `reconciliation_required` intents and safe exit retry; owner-facing heartbeat expiry alerts; full startup reconciliation ordering; MongoDB end-to-end tests; full web/mobile Archive UI; per-worker lifecycle provenance; and all exact-HEAD verification.
 - **UNTESTED:** no local Rust compiler or test runner was available in this execution context. No real broker order or deployment.
+
+
+## Live queue provider reconciliation — source implementation, UNTESTED
+
+- Commits: `02227c1b94025681b418372bfc8e9b6a1e6fcb1b` and `192c0645ce0b830fb75ba87482dc224a714dfd52`.
+- The durable Live queue now scans due `reconciliation_required` intents before dispatching new queued work. It resolves the provider adapter, authorizes the exact owner/account, obtains the owner-scoped adapter where supported, and looks up the persisted deterministic client-order ID.
+- Provider receipts are identity-validated by the shared broker contract and persisted with normalized accepted, pending, partially-filled, filled, rejected, cancelled, expired or unknown state. Provider lookup errors and unsupported lookup remain unresolved and are rescheduled; they are never interpreted as absence.
+- An authoritative absent-order result is followed by a fresh, validated account position inventory. The result and whether a matching instrument position remains open are persisted. No automatic retry is performed yet.
+- **Not complete:** safe exit retry with a new deterministic identity, full execution-report and position convergence/accounting, queue lease fencing at the exact provider submission boundary, restart recovery barriers, owner-scoped heartbeat-loss alerts and authenticated heartbeat/reconciliation APIs/UI, disposable-MongoDB lifecycle tests, and the requested full Rust/web/mobile/Android/CI verification remain outstanding.
+- These source changes have not been compiled or tested. Do not treat provider lookup support as universal: adapters returning Unsupported remain safely unresolved. No real orders or deployment were performed.
