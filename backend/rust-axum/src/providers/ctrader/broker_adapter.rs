@@ -641,7 +641,7 @@ impl BrokerAdapter for CTraderBrokerAdapter {
             .map_err(|_|ContractError::InvalidAccount("cTrader account ID must be numeric".into()))?;
         let reconcile=self.market_request(
             owner_uid,account_id,2124,
-            serde_json::json!({"ctidTraderAccountId":account_numeric,"returnProtectionOrders":false}),
+            serde_json::json!({"ctidTraderAccountId":account_numeric,"returnProtectionOrders":true}),
             2125,None,
         ).await?;
         if Self::unsigned(reconcile.get("ctidTraderAccountId"))!=Some(account_numeric){
@@ -658,9 +658,13 @@ impl BrokerAdapter for CTraderBrokerAdapter {
             if !seen.insert(order_id){
                 return Err(ContractError::Broker("cTrader pending-order inventory duplicated an order ID".into()));
             }
+            // ProtoOAOrder.clientOrderId is optional. Preserve a native
+            // provider identity for manually-created orders without pretending
+            // that it is a Qoin idempotency key.
             let client_order_id=row.get("clientOrderId").and_then(serde_json::Value::as_str)
                 .filter(|value|!value.trim().is_empty()&&value.len()<=50)
-                .ok_or_else(||ContractError::Unsupported("cTrader pending order omitted its stable client order identity".into()))?;
+                .map(str::to_owned)
+                .unwrap_or_else(||format!("ctrader-native:{order_id}"));
             let trade=row.get("tradeData")
                 .ok_or_else(||ContractError::Broker("cTrader pending order omitted trade data".into()))?;
             let symbol_id=Self::integer(trade.get("symbolId")).filter(|value|*value>0)
@@ -678,6 +682,11 @@ impl BrokerAdapter for CTraderBrokerAdapter {
                     "cTrader reconcile returned a non-working order status {status_code} in its pending-order list"
                 )));
             }
+            let order_type=Self::integer(row.get("orderType"))
+                .ok_or_else(||ContractError::Broker("cTrader pending order omitted native order type".into()))?;
+            if !matches!(order_type,2|3|4|6){
+                return Err(ContractError::Unsupported(format!("cTrader reconcile returned unsupported working order type {order_type}")));
+            }
             let spec=self.instrument_spec(owner_uid,account_id,&symbol_id.to_string()).await?;
             let lot_size=spec.contract_multiplier.checked_mul(Decimal::from(100_i64))
                 .ok_or_else(||ContractError::InvalidInstrument("cTrader lot-size arithmetic overflow".into()))?;
@@ -688,10 +697,10 @@ impl BrokerAdapter for CTraderBrokerAdapter {
                 .ok_or_else(||ContractError::Broker("cTrader executed volume cannot be normalized to lots".into()))?;
             let item=BrokerPendingOrderSnapshot{
                 broker_id:"ctrader".into(),account_id:account_id.into(),
-                broker_order_id:order_id.to_string(),client_order_id:client_order_id.into(),
+                broker_order_id:order_id.to_string(),client_order_id,
                 instrument_id:symbol_id.to_string(),
                 status:if raw_filled>0{"partially_filled"}else{"pending"}.into(),
-                requested_quantity,filled_quantity,is_protective:false,observed_at_ms:now_ms,
+                requested_quantity,filled_quantity,is_protective:order_type==4,observed_at_ms:now_ms,
             };
             item.validate("ctrader",account_id)?;
             result.push(item);
