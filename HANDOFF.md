@@ -2497,3 +2497,16 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 - **UNTESTED:** no Rust fmt/check/Clippy/unit/integration tests, MongoDB test run, frontend/mobile typecheck/build, Android build or exact-HEAD GitHub Actions success has been observed. No real broker orders or deployment were performed.
 
 - Follow-up compile-safety source correction: `e68e03e87145d337a81f3212d2ed7b85dc468af3` classifies broker errors by reference so the original error remains available for durable reporting after retry eligibility evaluation.
+
+
+## Live account inventory recovery gate — 2027-01-01
+
+- Commit `6d096380015d1d4686a2b6d0b17892cbbe3e8268` adds a provider-backed pre-entry recovery snapshot in `live_execution.rs`.
+- Before a non-reduce-only Live entry can pass the existing recovery barrier, the backend now requires a fresh, identity-matching account snapshot and complete open-position inventory from the broker-neutral adapter.
+- The account-reported open-position count must equal the returned inventory count; pending-order count must be zero because order-level reconciliation is not available in this gate.
+- Every returned position must validate for the exact broker/account, be fresh, and have a provider-confirmed protective stop on the safe side of its entry price. Missing, stale, inconsistent or unsupported inventory blocks entries.
+- A compact owner/broker/account-scoped checkpoint is persisted in `live_account_recovery_checkpoints`, including position snapshots, timestamps and a SHA-256 fingerprint. Persistence failure blocks entry.
+- Reduce-only exits do not call this entry barrier.
+- This is a conservative entry gate and inventory checkpoint, not complete startup reconciliation: it does not yet reconstruct pending orders, partial executions, ambiguous closes, or native stop identities/quantities. A nonzero pending-order count remains blocked pending a dedicated order-history reconciliation path.
+- No daily-loss reconstruction from immutable executions was implemented in this stage. The existing `execution_accounting.rs` Mongo persistence/rebuild helpers are still `cfg(test)`-only and are not production settlement.
+- Verification not run: Rust fmt/check/Clippy/tests, disposable MongoDB integration tests, frontend/mobile checks, Android build, and exact-HEAD Actions. Treat this commit as source-level and UNTESTED. No broker orders or deployment.
