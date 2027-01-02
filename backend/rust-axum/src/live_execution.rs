@@ -2057,10 +2057,24 @@ pub(crate) async fn close_live_position_for_owner(
                         ).as_bytes());
                         let retry_key = format!("QEXIT{}", hex::encode(&digest[..16]));
                         let retry_fingerprint = format!("{fingerprint}|retry:1");
-                        let retry_position_snapshot = mongodb::bson::to_document(&exact_position)
-                            .map_err(|error| format!("safe retry position snapshot serialization failed: {error}"))?;
-                        let retry_instrument_spec = mongodb::bson::to_document(&instrument_spec)
-                            .map_err(|error| format!("safe retry instrument specification serialization failed: {error}"))?;
+                        let retry_position_snapshot = match mongodb::bson::to_document(&exact_position) {
+                            Ok(document) => document,
+                            Err(error) => {
+                                tracing::error!(%error, "safe exit retry position snapshot serialization failed");
+                                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                    "error":"safe exit retry could not persist its exact position snapshot; no retry request was sent"
+                                }))).into_response();
+                            }
+                        };
+                        let retry_instrument_spec = match mongodb::bson::to_document(&instrument_spec) {
+                            Ok(document) => document,
+                            Err(error) => {
+                                tracing::error!(%error, "safe exit retry instrument specification serialization failed");
+                                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                    "error":"safe exit retry could not persist its instrument specification; no retry request was sent"
+                                }))).into_response();
+                            }
+                        };
                         let retry_record = doc! {
                             "_id": format!("{}|{}", owner_uid, retry_key),
                             "owner_uid": &owner_uid,
