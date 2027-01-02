@@ -1553,14 +1553,17 @@ pub(crate) async fn persist_poke_adaptive_checkpoint(
     checkpoint_older.insert(checkpoint_path.clone(), doc! {"$lt": event.ts_ms});
     let mut checkpoint_missing = Document::new();
     checkpoint_missing.insert(checkpoint_path.clone(), doc! {"$exists": false});
-    // A checkpoint at this timestamp is already authoritative. Allowing a
-    // second same-timestamp writer through this branch lets a stale in-memory
-    // learner snapshot replace the first writer's newer state. Event identity
-    // is not an ordering relation, so only a strictly older/missing durable
-    // checkpoint may be advanced here.
+    let checkpoint_event_id_path = format!("accounts.{account_key}.last_adaptive_checkpoint_event_id");
+    let mut same_timestamp_sibling = Document::new();
+    same_timestamp_sibling.insert(checkpoint_path.clone(), event.ts_ms);
+    same_timestamp_sibling.insert(checkpoint_event_id_path, doc! {"$ne": &event.event_id});
+    // Same-timestamp siblings are distinct provider events, not duplicates.
+    // The per-symbol ingestion lock and worker lease serialize their learner
+    // transitions; event-specific identity prevents replaying the same sibling.
     same_tick_uncheckpointed.insert("$or", mongodb::bson::Bson::Array(vec![
         mongodb::bson::Bson::Document(checkpoint_older),
         mongodb::bson::Bson::Document(checkpoint_missing),
+        mongodb::bson::Bson::Document(same_timestamp_sibling),
     ]));
     let mut filter = doc! {"owner_uid": owner_uid, "session_key": "active",
         "cycle_id": &cycle_id, "active": true, "paused": {"$ne": true}};
@@ -16748,14 +16751,17 @@ async fn persist_card_poke_adaptive_checkpoint(
     checkpoint_older.insert(checkpoint_path.clone(), doc! {"$lt": event.ts_ms});
     let mut checkpoint_missing = Document::new();
     checkpoint_missing.insert(checkpoint_path.clone(), doc! {"$exists": false});
-    // A checkpoint at this timestamp is already authoritative. Allowing a
-    // second same-timestamp writer through this branch lets a stale in-memory
-    // learner snapshot replace the first writer's newer state. Event identity
-    // is not an ordering relation, so only a strictly older/missing durable
-    // checkpoint may be advanced here.
+    let checkpoint_event_id_path = format!("accounts.{account_key}.last_adaptive_checkpoint_event_id");
+    let mut same_timestamp_sibling = Document::new();
+    same_timestamp_sibling.insert(checkpoint_path.clone(), event.ts_ms);
+    same_timestamp_sibling.insert(checkpoint_event_id_path, doc! {"$ne": &event.event_id});
+    // Same-timestamp siblings are distinct provider events, not duplicates.
+    // The per-symbol ingestion lock and worker lease serialize their learner
+    // transitions; event-specific identity prevents replaying the same sibling.
     same_tick_uncheckpointed.insert("$or", mongodb::bson::Bson::Array(vec![
         mongodb::bson::Bson::Document(checkpoint_older),
         mongodb::bson::Bson::Document(checkpoint_missing),
+        mongodb::bson::Bson::Document(same_timestamp_sibling),
     ]));
     let filter = doc! {
         "owner_uid": owner_uid, "session_key": session_key,
