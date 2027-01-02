@@ -187,7 +187,7 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null, marketProf
     const traceContribution = profile
       ? profile.directional_contributions?.[canonicalIndex]
       : adaptive ? decision.directional_contributions?.[canonicalIndex]
-      : marketProfile ? undefined : trace?.directional_contribution;
+      : trace?.directional_contribution;
     const adaptiveRaw = adaptive && canonicalIndex >= 0 ? decision.feature_values?.[canonicalIndex] : undefined;
     const raw = profile ? null : finite(adaptiveRaw) ? adaptiveRaw : finite(traceRaw) ? traceRaw : finite(featureRaw) ? featureRaw : finite(inputRaw) ? inputRaw : null;
     const normalized = finite(attendedValue) ? attendedValue
