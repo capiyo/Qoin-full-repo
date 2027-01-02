@@ -37,10 +37,11 @@ async fn repair_market_vector_ttl_timestamps_once(
         return Ok(0);
     }
 
+    let selected_count = ids.len() as u64;
     collection
         .update_many(
             doc! {
-                "_id": { "$in": ids },
+                "_id": { "$in": ids.clone() },
                 "stored_at": { "$not": { "$type": "date" } }
             },
             doc! {
@@ -53,7 +54,7 @@ async fn repair_market_vector_ttl_timestamps_once(
         .await?;
     // Continue according to how many candidates were selected, not modified_count:
     // a concurrent writer may repair some selected rows between find and update.
-    Ok(ids.len() as u64)
+    Ok(selected_count)
 }
 
 /// Run one repair batch during startup. If the batch was full, continue in
@@ -142,7 +143,7 @@ mod market_vector_ttl_repair_tests {
         }
         documents.push(doc! {
             "_id": "already-valid",
-            "stored_at": valid_timestamp
+            "stored_at": valid_timestamp.clone()
         });
         collection.insert_many(documents, None).await
             .expect("seed legacy and current market vector records");
