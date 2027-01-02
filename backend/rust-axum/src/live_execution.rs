@@ -114,6 +114,49 @@ pub(crate) fn requires_live_entry_session(reduce_only: bool) -> bool {
     !reduce_only
 }
 
+/// Atomically revalidate the exact durable queue claim immediately before the
+/// broker adapter boundary. This is an additional fence, not a replacement for
+/// the lease heartbeat or the queue's fenced completion update.
+pub(crate) async fn authorize_live_queue_submission(
+    state: &AppState,
+    owner_uid: &str,
+    submission: &BrokerOrderSubmission,
+) -> Result<(), String> {
+    let intent_id = submission.live_queue_intent_id.as_deref()
+        .ok_or_else(|| "durable Live queue intent proof is missing".to_owned())?;
+    let worker_id = submission.live_queue_worker_id.as_deref()
+        .ok_or_else(|| "durable Live queue worker proof is missing".to_owned())?;
+    let generation = submission.live_queue_lease_generation
+        .filter(|value| *value > 0)
+        .ok_or_else(|| "durable Live queue fencing generation is missing".to_owned())?;
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let queue = state.database.collection::<Document>("live_order_intent_queue");
+    let authorized = queue.find_one_and_update(
+        doc! {
+            "_id": intent_id,
+            "owner_uid": owner_uid,
+            "status": "processing",
+            "lease_owner": worker_id,
+            "lease_generation": generation,
+            "lease_expires_at_ms": { "$gt": now_ms },
+        },
+        doc! { "$set": {
+            "submission_boundary_authorized_at_ms": now_ms,
+            "submission_boundary_worker_id": worker_id,
+            "submission_boundary_lease_generation": generation,
+            "updated_at_ms": now_ms,
+        }},
+        Some(FindOneAndUpdateOptions::builder()
+            .return_document(ReturnDocument::After).build()),
+    ).await.map_err(|error|
+        format!("atomic Live queue submission fence lookup failed: {error}")
+    )?;
+    if authorized.is_none() {
+        return Err("Live queue claim expired or was replaced before the broker submission boundary".into());
+    }
+    Ok(())
+}
+
 /// A Live session is bound to one exact Archive START. A fresh START for a
 /// different instrument (or account outside the saved session scope) must not
 /// authorize dispatch merely because it belongs to the same owner.
@@ -2878,6 +2921,9 @@ pub(crate) fn spawn_live_order_queue_worker(state: AppState) {
             };
             submission.scanner_lease_owner = record.get_str("scanner_lease_owner").ok().map(str::to_owned);
             submission.scanner_lease_generation = record.get_i64("scanner_lease_generation").ok();
+            submission.live_queue_intent_id = Some(intent_id.clone());
+            submission.live_queue_worker_id = Some(worker_id.clone());
+            submission.live_queue_lease_generation = Some(lease_generation);
             let response = dispatch_state_paced_order(state.clone(), owner_uid.clone(), submission).await;
             let status_code = response.status();
             let body = match axum::body::to_bytes(response.into_body(), 1_048_576).await {
