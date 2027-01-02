@@ -389,6 +389,42 @@ pub async fn rebuild_position_from_journal(
 }
 
 
+/// Rebuild one tenant/broker/account/instrument FIFO book exclusively from
+/// its immutable scoped journal partition.
+pub async fn rebuild_scoped_position_from_journal(
+    collection: &mongodb::Collection<mongodb::bson::Document>,
+    owner_uid: &str,
+    broker_id: &str,
+    account_id: &str,
+    instrument_id: &str,
+) -> Result<PositionBook, AccountingError> {
+    use futures_util::TryStreamExt;
+    use mongodb::bson::doc;
+    if owner_uid.trim().is_empty() || broker_id.trim().is_empty()
+        || account_id.trim().is_empty() || instrument_id.trim().is_empty()
+    {
+        return Err(AccountingError::InvalidIdentity);
+    }
+    let mut cursor = collection.find(doc! {
+        "owner_uid": owner_uid,
+        "broker_id": broker_id,
+        "account_id": account_id,
+        "instrument_id": instrument_id,
+        "journal_version": 1_i32,
+    }, mongodb::options::FindOptions::builder()
+        .sort(doc! { "observed_at_ms": 1, "execution_id": 1 })
+        .build()).await.map_err(|error| AccountingError::Persistence(error.to_string()))?;
+    let mut book = PositionBook::default();
+    while let Some(document) = cursor.try_next().await
+        .map_err(|error| AccountingError::Persistence(error.to_string()))?
+    {
+        let fill: VerifiedFill = mongodb::bson::from_document(document)
+            .map_err(|_| AccountingError::InvalidFill)?;
+        book.apply_fill(&fill)?;
+    }
+    Ok(book)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PositionCloseSettlement {
     pub broker_id: String,
