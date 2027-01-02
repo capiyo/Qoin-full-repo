@@ -151,7 +151,14 @@ function isAdaptiveReplayDecision(decision: QoinVectorDecision | null): decision
 }
 
 function getHierarchySnapshot(decision: QoinVectorDecision | null): HierarchySnapshotView | undefined {
-  return (decision as AdaptiveReplayDecision | null)?.hierarchy?.normalized_snapshot;
+  if (!decision) return undefined;
+  const root = (decision as AdaptiveReplayDecision).hierarchy?.normalized_snapshot;
+  if (root && (root.mainstreams?.length || root.feeders?.length)) return root;
+  const accountSnapshots = Object.values(decision.account_adaptive_decisions ?? {})
+    .map(item => item.hierarchy?.normalized_snapshot as HierarchySnapshotView | undefined)
+    .filter((item): item is HierarchySnapshotView => !!item && (item.mainstreams?.length ?? 0) > 0)
+    .sort((a, b) => (b.event_time_ms ?? 0) - (a.event_time_ms ?? 0));
+  return accountSnapshots[0];
 }
 
 function resolveMechanicsMarket(market: string): keyof typeof MARKET_DOMAINS {
@@ -651,12 +658,17 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
   // Live and replay Mechanics both render the backend's discovered schema.
   // Known definitions provide explanatory feeder labels; unknown discovered
   // variables remain visible instead of being dropped by a market template.
-  const adaptiveNames = isAdaptiveReplayDecision(visibleDecision)
-    ? visibleDecision.feature_names
-    : null;
-  const hierarchyFeeders = getHierarchySnapshot(visibleDecision)?.feeders ?? [];
-  const visibleDomains = adaptiveNames
-    ? adaptiveNames.map(key => {
+  const hierarchySnapshot = getHierarchySnapshot(visibleDecision);
+  const discoveredNames = isAdaptiveReplayDecision(visibleDecision)
+    ? visibleDecision.feature_names ?? []
+    : visibleDecision?.market_mechanics?.profile === mechanicsMarket
+      ? visibleDecision.market_mechanics.feature_names
+      : hierarchySnapshot?.mainstreams?.map(item => item.key)
+        ?? visibleDecision?.feature_names
+        ?? visibleDecision?.feature_trace?.map(item => item.name)
+        ?? [];
+  const hierarchyFeeders = hierarchySnapshot?.feeders ?? [];
+  const visibleDomains = discoveredNames.map(key => {
         const known = baseDomains.find(domain => domain.key === key);
         const observed = hierarchyFeeders.filter(feeder => feeder.mainstream_key === key);
         return {
@@ -728,7 +740,7 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
     return () => { active = false; window.clearInterval(timer); };
   }, [decision?.market_mechanics?.instrument_id, decision?.venue, instrumentId]);
   const result = terminalOutcome(visibleDecision, mechanicsMarket);
-  const hierarchy = getHierarchySnapshot(visibleDecision);
+  const hierarchy = hierarchySnapshot;
   const observedMainstreams = hierarchy?.mainstreams ?? [];
   const observedFeeders = hierarchy?.feeders ?? [];
   const activeFeederLinks = (hierarchy?.feeder_relationship_states ?? []).filter(link => link.status === "active");
