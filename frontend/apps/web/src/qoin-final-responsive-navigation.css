@@ -619,3 +619,16 @@
     display: none !important;
   }
 }
+
+
+/* Desktop web and Tauri use the workspace columns, never the mobile dock.
+   Keep this selector independent of the shell's DOM nesting. */
+@media (min-width: 1000px) {
+  #root .floating-navigation,
+  html[data-qoin-platform="desktop"] .floating-navigation {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+}
