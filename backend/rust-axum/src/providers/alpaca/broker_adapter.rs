@@ -631,7 +631,7 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
             let status = match provider_status.as_str() {
                 "partially_filled" => "partially_filled",
                 "new" | "accepted" | "pending_new" | "accepted_for_bidding" => "accepted",
-                "pending_cancel" | "pending_replace" | "held" => "pending",
+                "pending_cancel" | "pending_replace" | "held" | "done_for_day" | "stopped" | "suspended" => "pending",
                 other => return Err(ContractError::Broker(format!(
                     "Alpaca returned an unrecognized open-order status {other:?}; inventory completeness is unknown"
                 ))),
