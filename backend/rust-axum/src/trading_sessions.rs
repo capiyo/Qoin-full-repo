@@ -139,7 +139,15 @@ pub(crate) async fn list(
     let record = controls.find_one(doc! { "owner_uid": &uid }, None).await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let Some(mut session) = record else {
-        return Ok(Json(serde_json::json!({ "items": [], "server_authoritative": true })));
+        return Ok(Json(serde_json::json!({
+            "items": [],
+            "account_sessions": [],
+            "live_queue": [],
+            "live_alerts": [],
+            "live_worker_heartbeats": [],
+            "recovery_ready": false,
+            "server_authoritative": true
+        })));
     };
     // Never return internal lease ownership identifiers or provider credentials.
     session.remove("lease_owner");
@@ -162,9 +170,60 @@ pub(crate) async fn list(
         item.remove("worker_fencing_generation");
         account_items.push(item);
     }
+    // Owner-scoped queue and alert visibility. Internal lease owner/generation
+    // fields and provider credentials are deliberately excluded from this API.
+    let queue = state.database.collection::<Document>("live_order_intent_queue");
+    let mut queue_cursor = queue.find(
+        doc! { "owner_uid": &uid },
+        Some(mongodb::options::FindOptions::builder()
+            .sort(doc! { "updated_at_ms": -1_i32 }).limit(100).build()),
+    ).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let mut live_queue = Vec::new();
+    while let Some(mut item) = queue_cursor.try_next().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)? {
+        item.remove("lease_owner");
+        item.remove("lease_generation");
+        item.remove("submission");
+        item.remove("dispatch_response");
+        item.remove("provider_execution_reports");
+        item.remove("provider_position_inventory");
+        live_queue.push(item);
+    }
+    let alerts = state.database.collection::<Document>("live_session_alerts");
+    let mut alert_cursor = alerts.find(
+        doc! { "owner_uid": &uid, "status": { "$in": ["active", "acknowledged"] } },
+        Some(mongodb::options::FindOptions::builder()
+            .sort(doc! { "created_at_ms": -1_i32 }).limit(100).build()),
+    ).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let mut live_alerts = Vec::new();
+    while let Some(mut item) = alert_cursor.try_next().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)? {
+        item.remove("worker_id");
+        item.remove("lease_owner");
+        live_alerts.push(item);
+    }
+    let workers = state.database.collection::<Document>("live_order_queue_workers");
+    let mut worker_cursor = workers.find(
+        doc! { "lease_expires_at_ms": { "$gt": chrono::Utc::now().timestamp_millis() } },
+        Some(mongodb::options::FindOptions::builder()
+            .sort(doc! { "heartbeat_at_ms": -1_i32 }).limit(10).build()),
+    ).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let mut live_worker_heartbeats = Vec::new();
+    while let Some(item) = worker_cursor.try_next().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)? {
+        live_worker_heartbeats.push(serde_json::json!({
+            "status": item.get_str("status").unwrap_or("unknown"),
+            "heartbeat_at_ms": item.get_i64("heartbeat_at_ms").unwrap_or_default(),
+            "lease_expires_at_ms": item.get_i64("lease_expires_at_ms").unwrap_or_default()
+        }));
+    }
+    let recovery_ready = live_queue.iter().all(|item|
+        !matches!(item.get_str("status").ok(), Some("reconciliation_required" | "processing"))
+    );
     Ok(Json(serde_json::json!({
         "items": [session],
         "account_sessions": account_items,
+        "live_queue": live_queue,
+        "live_alerts": live_alerts,
+        "live_worker_heartbeats": live_worker_heartbeats,
+        "recovery_ready": recovery_ready,
         "server_authoritative": true
     })))
 }
