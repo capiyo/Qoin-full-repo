@@ -37,7 +37,7 @@ async fn repair_market_vector_ttl_timestamps_once(
         return Ok(0);
     }
 
-    let result = collection
+    collection
         .update_many(
             doc! {
                 "_id": { "$in": ids },
@@ -51,7 +51,9 @@ async fn repair_market_vector_ttl_timestamps_once(
             None,
         )
         .await?;
-    Ok(result.modified_count)
+    // Continue according to how many candidates were selected, not modified_count:
+    // a concurrent writer may repair some selected rows between find and update.
+    Ok(ids.len() as u64)
 }
 
 /// Run one repair batch during startup. If the batch was full, continue in
@@ -61,9 +63,9 @@ async fn start_market_vector_ttl_repair(collection: Collection<Document>) {
     match repair_market_vector_ttl_timestamps_once(&collection).await {
         Ok(repaired) => {
             tracing::info!(
-                repaired,
+                processed_candidates = repaired,
                 batch_limit = MARKET_VECTOR_TTL_REPAIR_BATCH_SIZE,
-                "repaired legacy market-vector TTL timestamps"
+                "processed legacy market-vector TTL timestamp repair batch"
             );
             if repaired < MARKET_VECTOR_TTL_REPAIR_BATCH_SIZE as u64 {
                 return;
@@ -84,9 +86,9 @@ async fn start_market_vector_ttl_repair(collection: Collection<Document>) {
             match repair_market_vector_ttl_timestamps_once(&collection).await {
                 Ok(repaired) => {
                     tracing::info!(
-                        repaired,
+                        processed_candidates = repaired,
                         batch_limit = MARKET_VECTOR_TTL_REPAIR_BATCH_SIZE,
-                        "repaired legacy market-vector TTL timestamps"
+                        "processed legacy market-vector TTL timestamp repair batch"
                     );
                     if repaired < MARKET_VECTOR_TTL_REPAIR_BATCH_SIZE as u64 {
                         break;
