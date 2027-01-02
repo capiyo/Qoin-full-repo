@@ -3779,8 +3779,10 @@ html, body, #root {
   outline-offset: 1px !important;
 }
 @media (min-width: 651px) {
-  html[data-qoin-platform="desktop"] .qoin-shell > .floating-navigation {
+  .qoin-shell > .floating-navigation {
     display: none !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
   }
 }
 @media (max-width: 650px) {
