@@ -2170,9 +2170,29 @@ export default function App() {
               <span>{qoinUser?.email || "Not signed in"}</span>
             </div>
           </div>
-          {qoinUser && <div className="desktop-profile-details">
+          {qoinUser ? <div className="desktop-profile-details">
             <div><span>Account</span><strong>{qoinUser.displayName || "Qoin member"}</strong></div>
             <div><span>Email</span><strong>{qoinUser.email || "Not set"}</strong></div>
+            <div><span>Account ID</span><strong>{qoinUser.uid}</strong></div>
+            <div><span>Account type</span><strong>Registered member</strong></div>
+            <div><span>Profile</span><strong>Manage personal details</strong></div>
+          </div> : <div className="desktop-profile-details">
+            <div><span>Username</span><strong>@guest_fan</strong></div>
+            <div><span>Account status</span><strong>Guest · Browsing Qoin</strong></div>
+            <div><span>Location</span><strong>Kenya</strong></div>
+            <div><span>Community</span><strong>Arsenal · sample profile</strong></div>
+            <div><span>Occupation</span><strong>Independent market researcher · sample</strong></div>
+            <div><span>Experience</span><strong>3 years · sample</strong></div>
+            <div><span>Primary markets</span><strong>Forex · Equities · Indices · sample</strong></div>
+            <div><span>Phone / biography</span><strong>Not set / sample bio on profile</strong></div>
+            <div><span>Profile visibility</span><strong>Public preview</strong></div>
+            <div><span>Research access</span><strong>Public browsing</strong></div>
+            <div><span>Trading / paper trading</span><strong>Sign-in required</strong></div>
+            <div><span>Broker connections</span><strong>None connected</strong></div>
+            <div><span>Account creation</span><strong>No registered account</strong></div>
+            <div><span>Activity history</span><strong>Not saved for guest sessions</strong></div>
+            <div><span>Notifications / privacy</span><strong>Not saved · public preview</strong></div>
+            <button className="secondary-button" onClick={() => openAccountPage("profile")}>Open full guest profile</button>
           </div>}
         </aside>
         <aside className="desktop-archive-column" aria-label="Archive">
