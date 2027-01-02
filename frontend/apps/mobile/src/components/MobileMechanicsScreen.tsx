@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, PanResponder, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type DimensionValue } from "react-native";
+import { AccessibilityInfo, Image, PanResponder, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type DimensionValue } from "react-native";
 import { Text } from "./Typography";
 import Svg, { Circle, Defs, Ellipse, G, Line, Path, RadialGradient, Stop, Text as SvgText } from "react-native-svg";
 import {
@@ -14,7 +14,21 @@ import { CandleChart } from "./CandleChart";
 import { TradingViewChart } from "./TradingViewChart";
 
 type Tab = "Archive" | "Forex" | "Stocks" | "Derivatives";
-type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; chartMarket?: string; marketProfile?: "forex" | "stocks" | "derivatives"; mode: Tab; demo?: boolean; symbol: string; onNavigateTab: (tab: Tab) => void; historicalReplay?: boolean; replayFrames?: QoinReplayFrame[]; onBack?: () => void; title?: string; initialChartOpen?: boolean; onSwitchMode?: (mode: "live" | "backtest") => void };
+type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; chartMarket?: string; marketProfile?: "forex" | "stocks" | "derivatives"; mode: Tab; demo?: boolean; symbol: string; onNavigateTab: (tab: Tab) => void; historicalReplay?: boolean; replayFrames?: QoinReplayFrame[]; onBack?: () => void; title?: string; provider?: string; venue?: string; initialChartOpen?: boolean; onSwitchMode?: (mode: "live" | "backtest") => void };
+function mechanicsProviderLogoUrl(provider?: string, venue?: string): string | undefined {
+  const identity = (provider || venue || "").toLowerCase();
+  const domains: Array<[RegExp, string]> = [
+    [/binance/, "binance.com"], [/exness/, "exness.com"], [/alpaca/, "alpaca.markets"],
+    [/oanda/, "oanda.com"], [/ctrader|spotware/, "ctrader.com"], [/\big\b|ig markets/, "ig.com"],
+    [/kraken/, "kraken.com"], [/coinbase/, "coinbase.com"], [/bybit/, "bybit.com"],
+    [/okx/, "okx.com"], [/bitget/, "bitget.com"], [/interactive brokers|\bibkr\b/, "interactivebrokers.com"],
+    [/tradier/, "tradier.com"], [/capital\.com|capitalcom/, "capital.com"], [/pepperstone/, "pepperstone.com"],
+    [/\bxm\b/, "xm.com"], [/forex\.com/, "forex.com"], [/\bderiv\b/, "deriv.com"],
+    [/tastytrade/, "tastytrade.com"],
+  ];
+  const match = domains.find(([pattern]) => pattern.test(identity));
+  return match ? "https://www.google.com/s2/favicons?domain=" + match[1] + "&sz=128" : undefined;
+}
 const fmt = (value: number | null | undefined, digits = 5) => value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
 const clock = () => typeof performance !== "undefined" ? performance.now() : Date.now();
 
@@ -362,7 +376,7 @@ function DetailSheet({decision,vector,frame,marketProfile,feeders,onDismiss}:{de
     </View>
   </View>;
 }
-export default function MobileMechanicsScreen({decision,marketState,streamStatus,chartMarket,marketProfile:instrumentProfile,mode,demo=false,symbol,title,initialChartOpen=false,historicalReplay=false,replayFrames=[],onBack}:Props){
+export default function MobileMechanicsScreen({decision,marketState,streamStatus,chartMarket,marketProfile:instrumentProfile,mode,demo=false,symbol,title,provider,venue,initialChartOpen=false,historicalReplay=false,replayFrames=[],onBack}:Props){
   const {height,width}=useWindowDimensions(),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
   const nowMs=Date.now();
   const stale=!demo&&!historicalReplay&&(streamStatus!=="live"||!marketState?.last_event_ts_ms||marketState.last_event_ts_ms>nowMs+5_000||nowMs-marketState.last_event_ts_ms>120_000);
@@ -497,7 +511,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     </View> : null}
     {!historicalReplay?<View style={{position:"absolute",top:8,left:14,right:14,zIndex:5,height:38,flexDirection:"row",alignItems:"center",gap:14,backgroundColor:"transparent"}}>
       <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="Back" hitSlop={12}><Text style={{color:"#F0B90B",fontSize:25,fontWeight:"500"}}>‹</Text></Pressable>
-      <Text numberOfLines={1} style={{color:"#EAECEF",fontSize:14,fontWeight:"700",flex:1}}>{title || symbol}</Text>
+      <View style={{flex:1,minWidth:0,flexDirection:"row",alignItems:"center",gap:8}}>{mechanicsProviderLogoUrl(provider,venue) ? <Image source={{uri:mechanicsProviderLogoUrl(provider,venue)}} style={{width:26,height:26,borderRadius:13,backgroundColor:"#FFFFFF"}} resizeMode="contain" /> : <View style={{width:26,height:26,borderRadius:13,backgroundColor:"#181A20",alignItems:"center",justifyContent:"center"}}><Text style={{color:"#F0B90B",fontSize:11,fontWeight:"800"}}>{(provider||venue||title||symbol).slice(0,1).toUpperCase()}</Text></View>}<Text numberOfLines={1} style={{color:"#EAECEF",fontSize:14,fontWeight:"700",flex:1}}>{title || symbol}</Text></View>
       {outcome?<Text style={{color:"#F0B90B",fontSize:12,fontWeight:"800",letterSpacing:1,textTransform:"lowercase"}}>{outcome}</Text>:null}
       <Pressable accessibilityRole="button" accessibilityLabel="Open price chart" onPress={()=>setChartOpen(true)} style={styles.chartTrigger}><Svg width={19} height={19} viewBox="0 0 24 24" fill="none" stroke="#848E9C" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><Path d="M3 19.5h18M5 16l4-4 3 2 7-7M15 7h4v4"/></Svg></Pressable>
     </View>:null}
