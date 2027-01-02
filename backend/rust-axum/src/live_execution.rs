@@ -1571,13 +1571,154 @@ pub(crate) async fn close_live_position_for_owner(
             (StatusCode::OK, Json(serde_json::to_value(receipt).unwrap_or(serde_json::Value::Null))).into_response()
         }
         Err(error) => {
+            // A provider error alone never authorizes a retry. One reduce-only
+            // retry is permitted only when complete client-ID history returns
+            // an explicit terminal rejection, complete execution history is
+            // empty, and fresh exact-position inventory is unchanged.
+            if matches!(error, crate::broker_contract::ContractError::Rejected(_)) {
+                let proof_time_ms = chrono::Utc::now().timestamp_millis();
+                let proof = async {
+                    let original = crate::broker_contract::lookup_order_by_client_order_id(
+                        adapter.as_ref(), &owner_uid, &account_id, &idempotency_key,
+                    ).await.map_err(|error| format!("complete original close order history unavailable: {error}"))?
+                        .ok_or_else(|| "original close order history did not return a terminal rejection".to_owned())?;
+                    if !original.broker_id.eq_ignore_ascii_case(&broker_id)
+                        || original.account_id != account_id
+                        || original.client_order_id != idempotency_key
+                        || original.broker_order_id.trim().is_empty()
+                        || original.normalized_state() != crate::broker_contract::BrokerOrderState::Rejected
+                    {
+                        return Err("original close is not authoritatively rejected for this exact account and client order".to_owned());
+                    }
+                    let reports = adapter.execution_reports(
+                        &owner_uid, &account_id, &original.broker_order_id,
+                        pre_close_position.observed_at_ms, proof_time_ms,
+                    ).await.map_err(|error| format!("complete original close execution history unavailable: {error}"))?;
+                    if !reports.is_empty() {
+                        return Err("original close has execution reports; replacement close is prohibited".into());
+                    }
+                    let inventory = adapter.open_positions(&owner_uid, &account_id).await
+                        .map_err(|error| format!("fresh position inventory unavailable for safe retry: {error}"))?;
+                    let exact = inventory.into_iter().find(|position| position.position_id == position_id
+                        && position.instrument_id == pre_close_position.instrument_id);
+                    let exact = exact.ok_or_else(|| "exact provider position is no longer open; replacement close is prohibited".to_owned())?;
+                    if exact.validate(&broker_id, &account_id).is_err()
+                        || exact.observed_at_ms <= 0 || exact.observed_at_ms > proof_time_ms
+                        || proof_time_ms.saturating_sub(exact.observed_at_ms) > 5_000
+                        || exact.quantity != pre_close_position.quantity
+                        || exact.side != pre_close_position.side
+                    {
+                        return Err("fresh provider inventory does not prove the exact original position quantity remains open".into());
+                    }
+                    Ok((original, exact, proof_time_ms))
+                }.await;
+                match proof {
+                    Ok((original, exact_position, proven_at_ms)) => {
+                        let digest = Sha256::digest(format!(
+                            "qoin-safe-exit-retry:v1:{owner_uid}:{broker_id}:{account_id}:{position_id}:{idempotency_key}"
+                        ).as_bytes());
+                        let retry_key = format!("QEXIT{}", hex::encode(&digest[..16]));
+                        let retry_fingerprint = format!("{fingerprint}|retry:1");
+                        let retry_record = doc! {
+                            "_id": format!("{}|{}", owner_uid, retry_key),
+                            "owner_uid": &owner_uid,
+                            "idempotency_key": &retry_key,
+                            "broker_id": &broker_id,
+                            "account_id": &account_id,
+                            "position_id": &position_id,
+                            "operation": "position_close",
+                            "volume": &volume_key,
+                            "fingerprint": &retry_fingerprint,
+                            "status": "dispatching",
+                            "retry_of_idempotency_key": &idempotency_key,
+                            "retry_attempt": 1_i64,
+                            "retry_authorized_at_ms": proven_at_ms,
+                            "retry_proof": {
+                                "original_broker_order_id": &original.broker_order_id,
+                                "original_order_status": &original.status,
+                                "execution_count": 0_i64,
+                                "position_observed_at_ms": exact_position.observed_at_ms,
+                                "position_quantity": exact_position.quantity.to_string(),
+                                "position_side": format!("{:?}", exact_position.side),
+                            },
+                            "created_at_ms": proven_at_ms,
+                            "updated_at_ms": proven_at_ms,
+                        };
+                        match operations.insert_one(retry_record, None).await {
+                            Ok(_) => {
+                                let _ = operations.update_one(
+                                    doc! {"_id":&inserted,"owner_uid":&owner_uid,"idempotency_key":&idempotency_key},
+                                    doc! {"$set":{
+                                        "status":"retry_authorized",
+                                        "retry_idempotency_key":&retry_key,
+                                        "retry_authorized_at_ms":proven_at_ms,
+                                        "retry_original_broker_order_id":&original.broker_order_id,
+                                        "retry_execution_count":0_i64,
+                                        "retry_position_observed_at_ms":exact_position.observed_at_ms,
+                                        "updated_at_ms":proven_at_ms,
+                                    }},
+                                    None,
+                                ).await;
+                                match adapter.close_position(&owner_uid,&account_id,&position_id,volume,&retry_key).await {
+                                    Ok(retry_receipt) if retry_receipt.broker_id.eq_ignore_ascii_case(&broker_id)
+                                        && retry_receipt.account_id == account_id
+                                        && retry_receipt.client_order_id == retry_key
+                                        && !retry_receipt.broker_order_id.trim().is_empty() => {
+                                        let receipt_doc = mongodb::bson::to_document(&retry_receipt)
+                                            .map_err(|serialize_error| (StatusCode::INTERNAL_SERVER_ERROR,
+                                                Json(serde_json::json!({"error":serialize_error.to_string(),"retry_key":retry_key}))).into_response())?;
+                                        let _ = operations.update_one(
+                                            doc! {"owner_uid":&owner_uid,"idempotency_key":&retry_key},
+                                            doc! {"$set":{"status":"accepted","receipt":receipt_doc,"updated_at_ms":chrono::Utc::now().timestamp_millis()}},
+                                            None,
+                                        ).await;
+                                        let _ = operations.update_one(
+                                            doc! {"_id":&inserted},
+                                            doc! {"$set":{"status":"retry_submitted","retry_receipt":receipt_doc,"updated_at_ms":chrono::Utc::now().timestamp_millis()}},
+                                            None,
+                                        ).await;
+                                        return (StatusCode::OK, Json(serde_json::json!({
+                                            "receipt":retry_receipt,
+                                            "retry":true,
+                                            "retry_idempotency_key":retry_key,
+                                            "original_order_proven_rejected":true,
+                                            "original_execution_count":0,
+                                            "position_quantity_reconfirmed":exact_position.quantity.to_string()
+                                        }))).into_response();
+                                    }
+                                    Ok(_) => {
+                                        let _ = operations.update_one(doc! {"owner_uid":&owner_uid,"idempotency_key":&retry_key},
+                                            doc! {"$set":{"status":"unknown","error":"retry receipt identity mismatch","updated_at_ms":chrono::Utc::now().timestamp_millis()}},None).await;
+                                        return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"retry outcome is ambiguous; reconcile before any further close","retry_idempotency_key":retry_key}))).into_response();
+                                    }
+                                    Err(retry_error) => {
+                                        let label = if matches!(retry_error, crate::broker_contract::ContractError::Rejected(_)) {"rejected"} else {"unknown"};
+                                        let _ = operations.update_one(doc! {"owner_uid":&owner_uid,"idempotency_key":&retry_key},
+                                            doc! {"$set":{"status":label,"error":retry_error.to_string(),"updated_at_ms":chrono::Utc::now().timestamp_millis()}},None).await;
+                                        return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":retry_error.to_string(),"retry_idempotency_key":retry_key,"outcome":"reconcile_before_any_further_retry"}))).into_response();
+                                    }
+                                }
+                            }
+                            Err(insert_error) => {
+                                let _ = operations.update_one(doc! {"_id":&inserted},
+                                    doc! {"$set":{"status":"unknown","retry_reservation_error":insert_error.to_string(),"updated_at_ms":chrono::Utc::now().timestamp_millis()}},None).await;
+                                return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"safe retry identity could not be durably reserved; no retry request was sent"}))).into_response();
+                            }
+                        }
+                    }
+                    Err(proof_error) => {
+                        let _ = operations.update_one(doc! {"_id":&inserted},
+                            doc! {"$set":{"status":"reconciliation_required","retry_denied_reason":&proof_error,"updated_at_ms":chrono::Utc::now().timestamp_millis()}},None).await;
+                    }
+                }
+            }
             let (status, state_label) = match &error {
                 crate::broker_contract::ContractError::Unsupported(_) => (StatusCode::NOT_IMPLEMENTED, "unsupported"),
                 crate::broker_contract::ContractError::InvalidAccount(_) | crate::broker_contract::ContractError::InvalidOrder(_) => (StatusCode::BAD_REQUEST, "rejected"),
                 crate::broker_contract::ContractError::Rejected(_) => (StatusCode::UNPROCESSABLE_ENTITY, "rejected"),
                 _ => (StatusCode::BAD_GATEWAY, "unknown"),
             };
-            let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
+            let _ = operations.update_one(doc! {"_id":&inserted,"status":{"$ne":"retry_submitted"}}, doc! {"$set":{
                 "status":state_label,"error":error.to_string(),"updated_at_ms":chrono::Utc::now().timestamp_millis()
             }}, None).await;
             (status, Json(serde_json::json!({
