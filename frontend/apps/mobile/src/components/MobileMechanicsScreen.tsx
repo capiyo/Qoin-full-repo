@@ -16,7 +16,7 @@ import { TradingViewChart } from "./TradingViewChart";
 type Tab = "Archive" | "Forex" | "Stocks" | "Derivatives";
 type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; chartMarket?: string; marketProfile?: "forex" | "stocks" | "derivatives"; mode: Tab; demo?: boolean; symbol: string; onNavigateTab: (tab: Tab) => void; historicalReplay?: boolean; replayFrames?: QoinReplayFrame[]; onBack?: () => void; title?: string; provider?: string; venue?: string; initialChartOpen?: boolean; onSwitchMode?: (mode: "live" | "backtest") => void };
 function mechanicsProviderLogoUrl(provider?: string, venue?: string): string | undefined {
-  const identity = (provider || venue || "").toLowerCase();
+  const identity = [provider, venue].filter(Boolean).join(" ").toLowerCase();
   const domains: Array<[RegExp, string]> = [
     [/binance/, "binance.com"], [/exness/, "exness.com"], [/alpaca/, "alpaca.markets"],
     [/oanda/, "oanda.com"], [/ctrader|spotware/, "ctrader.com"], [/\big\b|ig markets/, "ig.com"],
