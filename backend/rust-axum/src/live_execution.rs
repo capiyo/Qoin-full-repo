@@ -784,7 +784,7 @@ fn build_aggregate_risk_request(
 /// Convert complete provider execution reports into the immutable, tenant-scoped
 /// FIFO accounting journal. Provider fees are never defaulted to zero: absent
 /// fees remain unknown and therefore keep daily-loss reconstruction incomplete.
-async fn persist_scoped_live_execution_accounting(
+pub(crate) async fn persist_scoped_live_execution_accounting(
     state: &AppState,
     adapter: &dyn crate::broker_contract::BrokerAdapter,
     owner_uid: &str,
