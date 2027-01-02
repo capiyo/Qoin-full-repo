@@ -19,7 +19,7 @@ import "./desktop-tight-margins.css";
 import "./qoin-final-responsive-navigation.css";
 
 const qoinDesktopRuntime = globalThis as typeof globalThis & { __TAURI_INTERNALS__?: unknown };
-const qoinDesktopViewport = window.matchMedia("(min-width: 1100px)");
+const qoinDesktopViewport = window.matchMedia("(min-width: 1000px)");
 const syncQoinPlatform = () => {
   // Tauri always uses the desktop workspace. Browser web uses the exact same
   // workspace rules at desktop widths, while tablet/mobile retain their own layout.
