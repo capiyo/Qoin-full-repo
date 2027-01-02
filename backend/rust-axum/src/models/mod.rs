@@ -211,6 +211,13 @@ pub(crate) struct BrokerOrderSubmission {
     pub(crate) scanner_lease_owner: Option<String>,
     #[serde(skip)]
     pub(crate) scanner_lease_generation: Option<i64>,
+    /// Queue claim proof is injected only by the durable Live queue consumer.
+    #[serde(skip)]
+    pub(crate) live_queue_intent_id: Option<String>,
+    #[serde(skip)]
+    pub(crate) live_queue_worker_id: Option<String>,
+    #[serde(skip)]
+    pub(crate) live_queue_lease_generation: Option<i64>,
     /// Internal account session proof, populated only after backend resolution.
     #[serde(default)]
     pub(crate) live_session_generation: Option<i64>,
