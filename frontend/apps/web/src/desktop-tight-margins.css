@@ -141,3 +141,17 @@ body > [data-modal-zone="archive"] > .qoin-history-sheet > .qoin-history-sheet-c
     color: #848E9C !important;
   }
 }
+
+/* Final mobile navbar contract: brand/avatar first row, compact primary nav second row. */
+@media (max-width: 650px) {
+  #root .qoin-shell > .topbar { display:flex!important; flex-direction:column!important; align-items:stretch!important; justify-content:flex-start!important; gap:3px!important; height:auto!important; min-height:0!important; padding:calc(env(safe-area-inset-top) + 5px) 12px 5px!important; }
+  #root .qoin-shell .topbar-main-row { display:flex!important; flex:0 0 auto!important; align-items:center!important; justify-content:space-between!important; flex-wrap:wrap!important; gap:3px 8px!important; width:100%!important; min-width:0!important; height:auto!important; }
+  #root .qoin-shell .topbar-main-row > .brand { display:inline-flex!important; order:0!important; flex:0 0 auto!important; align-items:center!important; margin:0!important; font-size:20px!important; line-height:1!important; letter-spacing:-.04em!important; text-transform:none!important; }
+  #root .qoin-shell .topbar-main-row > .header-broker-access { display:none!important; }
+  #root .qoin-shell .topbar-main-row > .header-quick-actions { order:2!important; display:flex!important; flex:0 0 100%!important; align-self:stretch!important; align-items:center!important; justify-content:space-between!important; gap:3px!important; width:100%!important; height:30px!important; min-height:30px!important; margin:0!important; overflow:hidden!important; }
+  #root .qoin-shell .header-quick-actions .mobile-secondary-market-action { display:none!important; }
+  #root .qoin-shell .header-quick-actions .header-quick-action { display:inline-flex!important; flex:1 1 0!important; align-items:center!important; justify-content:center!important; min-width:0!important; min-height:28px!important; height:28px!important; padding:0 5px!important; border-radius:7px!important; font-size:10px!important; line-height:1!important; white-space:nowrap!important; }
+  #root .qoin-shell .topbar-main-row > .topbar-right { order:1!important; display:flex!important; flex:0 0 auto!important; align-items:center!important; justify-content:flex-end!important; gap:0!important; height:34px!important; margin:0 0 0 auto!important; }
+  #root .qoin-shell .topbar-right > .header-notifications { display:none!important; }
+  #root .qoin-shell .topbar-right > .avatar { display:flex!important; flex:0 0 34px!important; width:34px!important; height:34px!important; margin:0!important; padding:0!important; overflow:hidden!important; border-radius:50%!important; }
+}
