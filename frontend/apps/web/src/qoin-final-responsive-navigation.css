@@ -829,3 +829,206 @@ html, body, #root, #app,
   background: #F0B90B !important;
   color: #0B0E11 !important;
 }
+
+
+/* Phone header: a deliberate two-row composition.
+   Row one = Qoin identity + circular account avatar.
+   Row two = four evenly spaced text actions. */
+@media (max-width: 650px) {
+  #root .qoin-shell > .topbar {
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 1200 !important;
+    display: flex !important;
+    flex: 0 0 96px !important;
+    width: 100% !important;
+    height: 96px !important;
+    min-height: 96px !important;
+    max-height: 96px !important;
+    box-sizing: border-box !important;
+    padding: max(5px, env(safe-area-inset-top)) 14px 6px !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-bottom: 1px solid #2B3139 !important;
+    background: #0B0E11 !important;
+    overflow: visible !important;
+  }
+  #root .qoin-shell .topbar-main-row {
+    position: relative !important;
+    display: grid !important;
+    flex: 1 1 auto !important;
+    grid-template-columns: minmax(0, 1fr) 40px !important;
+    grid-template-rows: 48px 34px !important;
+    grid-template-areas: "brand profile" "navigation navigation" !important;
+    align-items: center !important;
+    justify-content: stretch !important;
+    gap: 2px 10px !important;
+    width: 100% !important;
+    height: 100% !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+  }
+  #root .qoin-shell .topbar-main-row > .brand {
+    grid-area: brand !important;
+    display: inline-flex !important;
+    align-self: center !important;
+    justify-self: start !important;
+    min-width: 0 !important;
+    height: 42px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    color: #F0B90B !important;
+    font-size: 23px !important;
+    font-weight: 800 !important;
+    line-height: 1 !important;
+    letter-spacing: -.055em !important;
+    text-transform: none !important;
+    white-space: nowrap !important;
+  }
+  #root .qoin-shell .topbar-main-row > .brand .brand-word {
+    display: inline !important;
+    color: #F0B90B !important;
+    text-transform: none !important;
+  }
+  #root .qoin-shell .topbar-main-row > .header-broker-access {
+    display: none !important;
+  }
+  #root .qoin-shell .topbar-main-row > .header-quick-actions {
+    grid-area: navigation !important;
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    align-items: center !important;
+    justify-content: stretch !important;
+    gap: 6px !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 34px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+  #root .qoin-shell .header-quick-actions .header-quick-action {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: 32px !important;
+    min-height: 32px !important;
+    margin: 0 !important;
+    padding: 0 3px !important;
+    border: 1px solid transparent !important;
+    border-radius: 8px !important;
+    background: transparent !important;
+    color: #F0B90B !important;
+    font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    line-height: 1 !important;
+    letter-spacing: 0 !important;
+    text-transform: lowercase !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+  #root .qoin-shell .header-quick-actions .header-quick-action:hover,
+  #root .qoin-shell .header-quick-actions .header-quick-action:focus-visible,
+  #root .qoin-shell .header-quick-actions .header-quick-action.is-current {
+    border-color: #554515 !important;
+    background: #242017 !important;
+    color: #FFD54A !important;
+    outline: none !important;
+  }
+  #root .qoin-shell .header-quick-actions .mobile-brokers-trigger,
+  #root .qoin-shell .header-quick-actions .mobile-primary-poke,
+  #root .qoin-shell .header-quick-actions .mobile-primary-live,
+  #root .qoin-shell .header-quick-actions .mobile-primary-scanner {
+    display: inline-flex !important;
+  }
+  #root .qoin-shell .topbar-main-row > .topbar-right {
+    grid-area: profile !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    justify-self: end !important;
+    width: 40px !important;
+    height: 44px !important;
+    min-width: 40px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    gap: 0 !important;
+  }
+  #root .qoin-shell .topbar-right > .header-notifications {
+    display: none !important;
+  }
+  #root .qoin-shell .topbar-right > .avatar {
+    display: flex !important;
+    flex: 0 0 38px !important;
+    width: 38px !important;
+    height: 38px !important;
+    min-width: 38px !important;
+    min-height: 38px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 1px solid #F0B90B !important;
+    border-radius: 50% !important;
+    overflow: hidden !important;
+    background: #171D24 !important;
+  }
+  #root .qoin-shell .topbar-right > .avatar img {
+    display: block !important;
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: cover !important;
+    border-radius: 50% !important;
+  }
+  #root .qoin-shell .mobile-broker-list-popover {
+    position: absolute !important;
+    z-index: 1301 !important;
+    top: calc(100% + 3px) !important;
+    left: 0 !important;
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+    width: min(280px, calc(100vw - 28px)) !important;
+    max-height: min(65vh, 520px) !important;
+    gap: 5px !important;
+    overflow: auto !important;
+    padding: 12px !important;
+    border: 1px solid #2B3139 !important;
+    border-radius: 12px !important;
+    background: #11161C !important;
+    box-shadow: 0 12px 36px #0009 !important;
+  }
+  #root .qoin-shell .mobile-broker-list-heading {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    padding: 2px 3px 7px !important;
+    color: #F0B90B !important;
+  }
+  #root .qoin-shell .mobile-broker-list-popover > button,
+  #root .qoin-shell .mobile-broker-list-heading button {
+    display: flex !important;
+    align-items: center !important;
+    min-height: 36px !important;
+    padding: 0 9px !important;
+    border: 0 !important;
+    border-radius: 7px !important;
+    background: transparent !important;
+    color: #F0B90B !important;
+    text-align: left !important;
+  }
+  #root .qoin-shell .mobile-broker-list-popover > button.is-authenticated {
+    color: #F0B90B !important;
+  }
+  #root .qoin-shell .qoin-poke-status {
+    position: absolute !important;
+    z-index: 1302 !important;
+    top: calc(100% + 3px) !important;
+    right: 0 !important;
+    width: min(340px, calc(100vw - 28px)) !important;
+  }
+}
