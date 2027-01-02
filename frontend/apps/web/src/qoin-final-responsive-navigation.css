@@ -632,3 +632,65 @@
     pointer-events: none !important;
   }
 }
+
+
+/* Restore Qoin's dark + gold visual language across the workspace. */
+@media (min-width: 1000px) {
+  #root .qoin-workspace,
+  #root .qoin-workspace > .desktop-profile-column,
+  #root .qoin-workspace > .desktop-archive-column,
+  #root .qoin-workspace > .desktop-mechanics-dock,
+  #root .desktop-mechanics-dock > .qoin-mechanics-screen {
+    background: #0B0E11 !important;
+    color: #F0B90B !important;
+    border-color: #2B3139 !important;
+  }
+  #root .desktop-profile-column .desktop-profile-identity,
+  #root .desktop-profile-column .desktop-profile-details > div {
+    background: transparent !important;
+    border-color: #2B3139 !important;
+  }
+}
+#root .qoin-shell,
+#root .qoin-shell .qoin-workspace,
+#root .qoin-shell .desktop-profile-column,
+#root .qoin-shell .desktop-archive-column,
+#root .qoin-shell .desktop-mechanics-dock,
+#root .qoin-shell .qoin-home-lists,
+#root .qoin-shell .qoin-home-slide,
+#root .qoin-shell .qoin-mechanics-screen {
+  background-color: #0B0E11 !important;
+  color: #F0B90B !important;
+}
+#root .qoin-shell .topbar,
+#root .qoin-shell .topbar-main-row {
+  background-color: #0B0E11 !important;
+  color: #F0B90B !important;
+}
+#root .qoin-shell .topbar a,
+#root .qoin-shell .topbar button,
+#root .qoin-shell .header-quick-action,
+#root .qoin-shell .brand,
+#root .qoin-shell .brand-word,
+#root .qoin-shell .desktop-profile-column,
+#root .qoin-shell .desktop-profile-column strong,
+#root .qoin-shell .desktop-archive-column,
+#root .qoin-shell .desktop-mechanics-dock {
+  color: #F0B90B !important;
+}
+#root .qoin-shell .topbar button:hover,
+#root .qoin-shell .header-quick-action:hover,
+#root .qoin-shell .header-quick-action.is-current {
+  background: #242017 !important;
+  color: #FFD54A !important;
+}
+#root .qoin-shell .desktop-profile-copy span,
+#root .qoin-shell .desktop-profile-copy small,
+#root .qoin-shell .desktop-profile-details > div > span {
+  color: #C8A93A !important;
+}
+#root .qoin-shell .desktop-profile-column *,
+#root .qoin-shell .desktop-archive-column *,
+#root .qoin-shell .desktop-mechanics-dock * {
+  border-color: #2B3139;
+}
