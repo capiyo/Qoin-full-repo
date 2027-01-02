@@ -2740,12 +2740,30 @@ pub(crate) fn spawn_live_order_queue_worker(state: AppState) {
                         let _ = queue.update_one(
                             doc! { "_id": intent_id, "status": "reconciliation_required" },
                             doc! { "$set": {
-                                "last_reconciliation_error": error,
+                                "last_reconciliation_error": &error,
                                 "next_reconciliation_at_ms": now_ms.saturating_add(30_000),
                                 "updated_at_ms": now_ms
                             }},
                             None,
                         ).await;
+                        if let Some(owner_uid) = record.get_str("owner_uid").ok() {
+                            let alerts = state.database.collection::<Document>("live_session_alerts");
+                            let alert_id = format!("live-reconciliation:{intent_id}");
+                            let _ = alerts.update_one(
+                                doc! { "_id": &alert_id, "owner_uid": owner_uid },
+                                doc! { "$set": {
+                                    "owner_uid": owner_uid,
+                                    "alert_type": "live_order_reconciliation_required",
+                                    "severity": "critical",
+                                    "intent_id": intent_id,
+                                    "message": "A Live broker order needs authoritative reconciliation. No automatic replay was attempted.",
+                                    "last_error": &error,
+                                    "status": "active",
+                                    "updated_at_ms": now_ms
+                                }, "$setOnInsert": { "created_at_ms": now_ms } },
+                                Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+                            ).await;
+                        }
                     }
                     continue;
                 }
