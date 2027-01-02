@@ -135,7 +135,7 @@ export default function App() {
 const styles = StyleSheet.create({
   main: { flex: 1, backgroundColor: "#0B0E11" },
   screen: { flex: 1 },
-  tabBar: { position: "absolute", alignSelf: "center", bottom: 8, flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#181A20", borderWidth: 1, borderColor: "#2B3139", borderRadius: 999, padding: 4, zIndex: 20, elevation: 6, shadowColor: "#000000", shadowOpacity: 0.10, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } },
-  tabItem: { width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 999, backgroundColor: "transparent" },
-  tabItemActive: { backgroundColor: "transparent" },
+  tabBar: { position: "absolute", alignSelf: "center", bottom: 8, flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "transparent", borderWidth: 0, borderColor: "transparent", borderRadius: 0, padding: 4, zIndex: 20, elevation: 0, shadowColor: "transparent", shadowOpacity: 0, shadowRadius: 0, shadowOffset: { width: 0, height: 0 } },
+  tabItem: { width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 0, backgroundColor: "transparent", borderWidth: 0 },
+  tabItemActive: { backgroundColor: "transparent", borderWidth: 0 },
 });
