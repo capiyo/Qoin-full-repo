@@ -1632,7 +1632,7 @@ pub(crate) async fn close_live_position_for_owner(
             // retry is permitted only when complete client-ID history returns
             // an explicit terminal rejection, complete execution history is
             // empty, and fresh exact-position inventory is unchanged.
-            if matches!(error, crate::broker_contract::ContractError::Rejected(_)) {
+            if matches!(&error, crate::broker_contract::ContractError::Rejected(_)) {
                 let proof_time_ms = chrono::Utc::now().timestamp_millis();
                 let proof = async {
                     let original = crate::broker_contract::lookup_order_by_client_order_id(
@@ -1760,7 +1760,7 @@ pub(crate) async fn close_live_position_for_owner(
                                         return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"retry outcome is ambiguous; reconcile before any further close","retry_idempotency_key":retry_key}))).into_response();
                                     }
                                     Err(retry_error) => {
-                                        let label = if matches!(retry_error, crate::broker_contract::ContractError::Rejected(_)) {"rejected"} else {"unknown"};
+                                        let label = if matches!(&retry_error, crate::broker_contract::ContractError::Rejected(_)) {"rejected"} else {"unknown"};
                                         let _ = operations.update_one(doc! {"owner_uid":&owner_uid,"idempotency_key":&retry_key},
                                             doc! {"$set":{"status":label,"error":retry_error.to_string(),"updated_at_ms":chrono::Utc::now().timestamp_millis()}},None).await;
                                         return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":retry_error.to_string(),"retry_idempotency_key":retry_key,"outcome":"reconcile_before_any_further_retry"}))).into_response();
