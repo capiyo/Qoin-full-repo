@@ -1283,9 +1283,21 @@ async fn claim_poke_adaptive_event(
         "owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id,
         "stage":stage,"venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id,
     };
+    // Keep an immutable source snapshot outside the bounded paper_sessions
+    // document. Recovery can verify that a replayed identity still describes
+    // the same provider event instead of trusting a timestamp-only watermark.
+    let source_event = mongodb::bson::to_document(event)
+        .map_err(|error| format!("Poke source event snapshot serialization failed: {error}"))?;
+    let source_bytes = serde_json::to_vec(event)
+        .map_err(|error| format!("Poke source event fingerprint serialization failed: {error}"))?;
+    use sha2::Digest as _;
+    let source_event_sha256 = hex::encode(sha2::Sha256::digest(&source_bytes));
     let mut row = identity.clone();
     row.insert("status","pending");
     row.insert("event_ts_ms",event.ts_ms);
+    row.insert("source_event", source_event);
+    row.insert("source_event_sha256", source_event_sha256.clone());
+    row.insert("claim_generation", 1_i64);
     row.insert("created_at",mongodb::bson::DateTime::now());
     match s.paper_session_adaptive_events.insert_one(row,None).await {
         Ok(_) => Ok(true),
@@ -1293,6 +1305,10 @@ async fn claim_poke_adaptive_event(
             let existing = s.paper_session_adaptive_events.find_one(identity,None).await
                 .map_err(|read| format!("Poke adaptive event ledger reconciliation failed: {read}"))?
                 .ok_or_else(|| "Poke adaptive event ledger duplicate disappeared".to_owned())?;
+            if existing.get_str("source_event_sha256").ok()
+                .is_some_and(|stored| stored != source_event_sha256) {
+                return Err("Poke event identity collision: immutable source payload differs".to_owned());
+            }
             match existing.get_str("status").unwrap_or("pending") {
                 "applied" | "skipped" => Ok(false),
                 _ => Ok(true),
