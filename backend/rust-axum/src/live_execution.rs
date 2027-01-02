@@ -2977,6 +2977,25 @@ async fn reconcile_live_order_intent(
             let position_docs = positions.iter().map(mongodb::bson::to_document)
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|error| format!("provider position inventory serialization failed: {error}"))?;
+            // Position state alone cannot prove that an accepted, partially
+            // filled or terminal order has left the provider's working book.
+            // Require the same complete native inventory used by startup gates.
+            let pending_orders = adapter.pending_order_inventory(&owner_uid, &account_id).await
+                .map_err(|error| format!("authoritative pending-order inventory unavailable after order lookup: {error}"))?;
+            for pending in &pending_orders {
+                pending.validate(&broker_id, &account_id)
+                    .map_err(|error| format!("provider pending-order inventory is invalid: {error}"))?;
+                if pending.observed_at_ms > now_ms || now_ms.saturating_sub(pending.observed_at_ms) > 5_000 {
+                    return Err("provider pending-order inventory is stale after order lookup".into());
+                }
+            }
+            let pending_order_docs = pending_orders.iter().map(mongodb::bson::to_document)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|error| format!("provider pending-order inventory serialization failed: {error}"))?;
+            let matching_pending_order = pending_orders.iter().any(|pending|
+                pending.broker_order_id == receipt.broker_order_id
+                    || pending.client_order_id == client_order_id
+            );
             let reconciliation_state = match provider_state {
                 crate::broker_contract::BrokerOrderState::Accepted => "accepted",
                 crate::broker_contract::BrokerOrderState::Pending => "pending",
@@ -2998,7 +3017,8 @@ async fn reconcile_live_order_intent(
                     | crate::broker_contract::BrokerOrderState::Expired
             ) && execution_reports.is_empty()
                 && cumulative_fill_quantity.is_zero()
-                && last_fill_quantity.is_zero();
+                && last_fill_quantity.is_zero()
+                && !matching_pending_order;
             let next_queue_status = if terminal_no_fill {
                 "reconciled_no_fill"
             } else {
@@ -3015,6 +3035,7 @@ async fn reconcile_live_order_intent(
                     "provider_cumulative_fill_quantity": cumulative_fill_quantity.to_string(),
                     "provider_reported_last_fill_quantity_sum": last_fill_quantity.to_string(),
                     "provider_position_inventory": position_docs,
+                    "provider_pending_order_inventory": pending_order_docs,
                     "provider_reconciled_at_ms": now_ms,
                     "last_reconciliation_error": mongodb::bson::Bson::Null,
                     "next_reconciliation_at_ms": if terminal_no_fill { 0_i64 } else { now_ms.saturating_add(30_000) },
@@ -3055,6 +3076,21 @@ async fn reconcile_live_order_intent(
                 || now_ms.saturating_sub(position.observed_at_ms) > 5_000) {
                 return Err("provider position inventory is stale or mismatched".into());
             }
+            let pending_orders = adapter.pending_order_inventory(&owner_uid, &account_id).await
+                .map_err(|error| format!("authoritative pending-order inventory unavailable: {error}"))?;
+            for pending in &pending_orders {
+                pending.validate(&broker_id, &account_id)
+                    .map_err(|error| format!("provider pending-order inventory is invalid: {error}"))?;
+                if pending.observed_at_ms > now_ms || now_ms.saturating_sub(pending.observed_at_ms) > 5_000 {
+                    return Err("provider pending-order inventory is stale".into());
+                }
+                if pending.client_order_id == client_order_id {
+                    return Err("client-order lookup returned absent while the same client identity remains in the provider working-order inventory".into());
+                }
+            }
+            let pending_order_docs = pending_orders.iter().map(mongodb::bson::to_document)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|error| format!("provider pending-order inventory serialization failed: {error}"))?;
             let matching_instrument_open = positions.iter().any(|position|
                 position.instrument_id.eq_ignore_ascii_case(&submission.order.instrument_id));
             queue.update_one(
@@ -3062,6 +3098,7 @@ async fn reconcile_live_order_intent(
                 doc! { "$set": {
                     "reconciliation_state": "order_absent_authoritatively",
                     "provider_order_absent_confirmed": true,
+                    "provider_pending_order_inventory": pending_order_docs,
                     "provider_inventory_checked_at_ms": now_ms,
                     "matching_instrument_position_open": matching_instrument_open,
                     "next_reconciliation_at_ms": now_ms.saturating_add(30_000),
