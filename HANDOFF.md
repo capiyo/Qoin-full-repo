@@ -2413,3 +2413,12 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 - Added regression tests for expired-processing reconciliation and success-vs-ambiguous completion status.
 - **UNTESTED:** no Rust format/check/test/Clippy, MongoDB integration, frontend/mobile/Android build or exact-HEAD CI result has been observed. No real order or deployment.
 - Next: implement broker-backed reconciliation for `reconciliation_required` intents (query by deterministic client order ID and current broker position/order state, resolve confirmed accepted/rejected/absent outcomes, and only then safely requeue exits); persist Live worker heartbeat/expiry alerts; run all checks and fix every failure.
+
+
+## Live queue process heartbeat — UNTESTED
+
+- Commit `9ae960f96e939040d0f3ece66c5fb5678970de1d` persists a process-level heartbeat in `live_order_queue_workers` every 20 seconds, with an expiry timestamp and worker/process identity. Per-intent heartbeat and fencing remain separate and authoritative for dispatch ownership.
+- This heartbeat record is observability evidence only; it does not authorize dispatch and does not yet provide an authenticated owner-facing alert feed. A stale process record must be treated as worker unavailable, never as evidence that an order was submitted.
+- The prior commit's GitHub Actions runs were still in progress when checked: `53250038903` retired-terminal-reference verification, `53250038767` engine checks, `53250038777` live workspace checks (no jobs returned yet), and `53250038851` React Native. These runs target `fd60cbe3850711b34f7a329d7019e3ab828c0f40`, not this later heartbeat commit. Inspect new exact-HEAD runs for `9ae960f96e939040d0f3ece66c5fb5678970de1d`.
+- **Not complete:** broker-backed resolution of `reconciliation_required` intents and safe exit retry; owner-facing heartbeat expiry alerts; full startup reconciliation ordering; MongoDB end-to-end tests; full web/mobile Archive UI; per-worker lifecycle provenance; and all exact-HEAD verification.
+- **UNTESTED:** no local Rust compiler or test runner was available in this execution context. No real broker order or deployment.
