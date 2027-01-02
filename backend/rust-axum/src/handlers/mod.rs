@@ -741,6 +741,57 @@ async fn reconcile_poke_session_cache(s: &AppState) -> Result<(), String> {
     Ok(())
 }
 
+async fn recover_expired_poke_source_events(s: &AppState) -> Result<usize, String> {
+    use futures_util::TryStreamExt;
+    const RECOVERY_BATCH: i64 = 100;
+    let token = match env::var("QOIN_LEDGER_MAINTENANCE_TOKEN") {
+        Ok(value) if value.len() >= 32 && !value.trim().is_empty() => value,
+        _ => return Ok(0),
+    };
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let mut cursor = s.paper_session_adaptive_events.find(
+        doc! {"status":"pending","$or":[
+            {"claim_expires_at_ms":{"$lte":now_ms}},
+            {"claim_expires_at_ms":{"$exists":false}},
+        ]},
+        Some(FindOptions::builder().sort(doc! {"created_at":1}).limit(RECOVERY_BATCH).build()),
+    ).await.map_err(|error| format!("Poke pending-event recovery query failed: {error}"))?;
+    let mut recovered = 0_usize;
+    while let Some(row) = cursor.try_next().await
+        .map_err(|error| format!("Poke pending-event recovery cursor failed: {error}"))? {
+        let owner = row.get_str("owner_uid").unwrap_or_default();
+        let session_key = row.get_str("session_key").unwrap_or_default();
+        let cycle_id = row.get_str("cycle_id").unwrap_or_default();
+        if owner.is_empty() || session_key.is_empty() || cycle_id.is_empty() { continue; }
+        // Never replay into a stopped/replaced cycle. A stopped generation is
+        // archived by lifecycle recovery; its pending ledger evidence remains
+        // available for audit instead of resurrecting entries.
+        let active = s.paper_sessions.find_one(doc! {
+            "owner_uid":owner,"session_key":session_key,"cycle_id":cycle_id,
+            "active":true,
+        }, Some(FindOneOptions::builder().projection(doc! {"_id":1}).build()))
+            .await.map_err(|error| format!("Poke pending-event owner/session check failed: {error}"))?;
+        if active.is_none() { continue; }
+        let source = row.get_document("source_event")
+            .map_err(|_| "Poke pending ledger row has no immutable source_event".to_owned())?
+            .clone();
+        let event: MarketEvent = mongodb::bson::from_document(source)
+            .map_err(|error| format!("Poke pending source_event decode failed: {error}"))?;
+        let mut headers = HeaderMap::new();
+        let value = axum::http::HeaderValue::from_str(&token)
+            .map_err(|error| format!("Poke recovery maintenance token is invalid: {error}"))?;
+        headers.insert("x-qoin-ledger-maintenance-token", value);
+        let response = ingest(State(s.clone()), headers, Json(event)).await.into_response();
+        if response.status().is_success() {
+            recovered = recovered.saturating_add(1);
+        } else {
+            tracing::warn!(owner_uid=%owner,session_key,cycle_id,status=%response.status(),
+                "Poke expired source-event replay did not complete; it will be retried");
+        }
+    }
+    Ok(recovered)
+}
+
 pub(crate) fn spawn_poke_worker_reconciler(s: AppState) {
     tokio::spawn(async move {
         loop {
@@ -752,6 +803,13 @@ pub(crate) fn spawn_poke_worker_reconciler(s: AppState) {
             if let Err(error) = reconcile_card_poke_session_cache(&s).await {
                 tracing::warn!(error=%error, "instrument-card Poke authoritative session reconciliation failed");
                 continue;
+            }
+            match recover_expired_poke_source_events(&s).await {
+                Ok(recovered) if recovered > 0 => tracing::info!(recovered,
+                    "expired Poke ledger events replayed from immutable source_event"),
+                Ok(_) => {}
+                Err(error) => tracing::warn!(error=%error,
+                    "Poke expired source-event recovery will retry on the next supervisor pass"),
             }
             let sessions = s.active_paper_sessions.lock().await.iter()
                 .map(|(owner_uid, paper)| (owner_uid.clone(), paper.clone()))
@@ -16683,6 +16741,10 @@ async fn persist_card_poke_adaptive_checkpoint(
         "$or": [missing_tick, older_tick, same_tick_uncheckpointed],
     };
     renew_poke_event_claim(s, owner_uid, session_key, &cycle_id, "adaptive_checkpoint", event, &claim).await?;
+    filter.insert("poke_claims.adaptive_checkpoint.token", &claim.token);
+    filter.insert("poke_claims.adaptive_checkpoint.generation", claim.generation);
+    filter.insert("poke_claims.adaptive_checkpoint.expires_at_ms",
+        doc! {"$gt": chrono::Utc::now().timestamp_millis()});
     let mut update = doc! {"$set": fields};
     let result = s.paper_sessions.update_one(filter, update, None)
         .await.map_err(|error| format!("instrument Poke adaptive checkpoint failed: {error}"))?;
@@ -16739,9 +16801,24 @@ async fn persist_card_poke_event_session(
         mongodb::bson::Bson::Document(older),
         mongodb::bson::Bson::Document(sibling),
     ]));
-    renew_poke_event_claim(s, owner_uid, session_key, &session.cycle_id_owned().unwrap_or_default(),
+    let cycle_id_str = session.cycle_id_owned()
+        .ok_or_else(|| "instrument Poke event has no cycle identity".to_owned())?;
+    renew_poke_event_claim(s, owner_uid, session_key, &cycle_id_str,
         "paper_event", event, claim).await?;
-    let result = s.paper_sessions.replace_one(filter, document, None).await;
+    let marker_filter = doc! {
+        "owner_uid":owner_uid,"session_key":session_key,"cycle_id":&cycle_id,
+        "active":true,"paused":paused,
+        "poke_claims.paper_event.token":&claim.token,
+        "poke_claims.paper_event.generation":claim.generation,
+        "poke_claims.paper_event.expires_at_ms":{"$gt":chrono::Utc::now().timestamp_millis()},
+    };
+    let stored_before = s.paper_sessions.find_one(marker_filter.clone(), None).await
+        .map_err(|error| format!("instrument Poke event marker read failed: {error}"))?
+        .ok_or_else(|| "instrument Poke event marker was revoked before replacement".to_owned())?;
+    if let Some(markers) = stored_before.get("poke_claims") {
+        document.insert("poke_claims", markers.clone());
+    }
+    let result = s.paper_sessions.replace_one(marker_filter, document, None).await;
     if matches!(&result, Ok(write) if write.matched_count == 1) { return Ok(()); }
     // Resolve ambiguous network failures by the exact durable event identity.
     // A newer watermark is never accepted as proof that this sibling committed.
