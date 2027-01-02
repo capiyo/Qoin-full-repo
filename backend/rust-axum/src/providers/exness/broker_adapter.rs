@@ -10,7 +10,7 @@ use zeroize::Zeroize;
 use crate::{
     broker_contract::{
         AssetClass, BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities, DiscoveredBrokerAccount,
-        BrokerExecutionReport, BrokerOrderReceipt,
+        BrokerExecutionReport, BrokerOrderReceipt, BrokerPendingOrderSnapshot,
         BrokerPositionSnapshot, BrokerQuote, ContractError, InstrumentSpec,
         NormalizedOrder, OrderSide, OrderType, QuantityUnit,
     },
@@ -260,6 +260,72 @@ impl ExnessBrokerAdapter {
         Ok(reports)
     }
 
+    fn pending_orders_from_snapshot(
+        account_id: &str,
+        snapshot: &Value,
+    ) -> Result<Vec<BrokerPendingOrderSnapshot>, ContractError> {
+        let data = Self::data(snapshot);
+        let rows = data.get("pending_orders").and_then(Value::as_array)
+            .or_else(|| data.get("orders").and_then(Value::as_array))
+            .ok_or_else(|| ContractError::Unsupported(
+                "Exness snapshot does not expose a complete native pending-order array".into()
+            ))?;
+        let observed_at_ms = chrono::Utc::now().timestamp_millis();
+        let mut seen = std::collections::HashSet::with_capacity(rows.len());
+        let mut result = Vec::with_capacity(rows.len());
+        for row in rows {
+            let broker_order_id = Self::text(row, &["order_id", "orderId", "id"])
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| ContractError::Broker("Exness pending order omitted its stable native order ID".into()))?;
+            if !seen.insert(broker_order_id.clone()) {
+                return Err(ContractError::Broker("Exness pending-order snapshot duplicated a native order ID".into()));
+            }
+            let client_order_id = Self::text(row, &["client_request_id", "client_order_id", "clientOrderId"])
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| ContractError::Unsupported(
+                    "Exness pending order omitted its client request identity; complete reconciliation cannot be proven".into()
+                ))?;
+            let instrument_id = Self::text(row, &["instrument", "symbol", "instrument_id"])
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| ContractError::Broker("Exness pending order omitted its instrument".into()))?;
+            let raw_status = Self::text(row, &["status", "order_status"])
+                .ok_or_else(|| ContractError::Broker("Exness pending order omitted native status".into()))?;
+            let status = match raw_status.trim().to_ascii_lowercase().as_str() {
+                "accepted" => "accepted",
+                "pending" | "processing" | "in_progress" => "pending",
+                "partially_filled" | "partial" | "partiallyfilled" => "partially_filled",
+                _ => return Err(ContractError::Unsupported(format!(
+                    "Exness pending-order inventory contains unrecognized or terminal state {raw_status}"
+                ))),
+            };
+            let requested_quantity = Self::decimal(row, &["volume", "quantity", "requested_volume", "original_volume"])
+                .filter(|value| *value > Decimal::ZERO)
+                .ok_or_else(|| ContractError::Broker("Exness pending order omitted positive requested volume".into()))?;
+            let filled_quantity = Self::decimal(row, &["executed_volume", "filled_volume", "filled_quantity"])
+                .unwrap_or(Decimal::ZERO);
+            let order_type = Self::text(row, &["order_type", "type", "orderType"])
+                .unwrap_or_default().to_ascii_lowercase();
+            let is_protective = matches!(order_type.as_str(),
+                "stop_loss" | "take_profit" | "sltp" | "stoploss" | "takeprofit"
+            ) || row.get("is_protective").and_then(Value::as_bool) == Some(true);
+            let item = BrokerPendingOrderSnapshot {
+                broker_id: "exness".into(),
+                account_id: account_id.into(),
+                broker_order_id,
+                client_order_id,
+                instrument_id,
+                status: status.into(),
+                requested_quantity,
+                filled_quantity,
+                is_protective,
+                observed_at_ms,
+            };
+            item.validate("exness", account_id)?;
+            result.push(item);
+        }
+        Ok(result)
+    }
+
     async fn operation_by_client_id(
         &self, owner_uid: &str, account_id: &str, client_order_id: &str,
     ) -> Result<Option<Document>, ContractError> {
@@ -420,11 +486,10 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             .ok_or_else(|| ContractError::Broker("Exness available margin is unavailable".into()))?;
         let gross_exposure = Self::decimal(data, &["gross_exposure", "gross_exposure_amount"])
             .ok_or_else(|| ContractError::Broker("Exness gross exposure is unavailable; account risk snapshot is incomplete".into()))?;
-        let pending_orders = data.get("pending_orders").and_then(Value::as_array)
-            .or_else(|| data.get("orders").and_then(Value::as_array))
-            .map(Vec::len)
-            .or_else(|| Self::decimal(data, &["pending_orders_count"]).and_then(|value| usize::try_from(value.round().to_string().parse::<i64>().ok()?).ok()))
-            .ok_or_else(|| ContractError::Broker("Exness pending-order inventory is unavailable".into()))?;
+        // The account risk snapshot and recovery inventory must be based on
+        // the same complete provider array. A count-only field is not proof
+        // that all active or protective orders have been enumerated.
+        let pending_orders = Self::pending_orders_from_snapshot(account_id, &snapshot)?.len();
         let now = chrono::Utc::now().timestamp_millis();
         let midnight = chrono::Utc::now().date_naive().and_hms_opt(0, 0, 0)
             .ok_or_else(|| ContractError::Broker("UTC day boundary could not be calculated".into()))?
@@ -651,6 +716,14 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         let ack = client.modify_active_order(broker_order_id, Value::Object(body), idempotency_key)
             .await.map_err(ContractError::ExistingOrder)?;
         self.operation_receipt(&client, account_id, idempotency_key, ack).await
+    }
+
+    async fn pending_order_inventory(
+        &self, owner_uid: &str, account_id: &str,
+    ) -> Result<Vec<BrokerPendingOrderSnapshot>, ContractError> {
+        let client = self.client(owner_uid, account_id).await?;
+        let snapshot = client.get_snapshot().await.map_err(ContractError::Broker)?;
+        Self::pending_orders_from_snapshot(account_id, &snapshot)
     }
 
     async fn open_positions(&self, owner_uid: &str, account_id: &str)
