@@ -25,6 +25,8 @@ type Props = {
   instrumentId?: string;
   market: string;
   name: string;
+  provider?: string;
+  venue?: string;
   demo?: boolean;
   demoPrice?: number;
   onBack: () => void;
@@ -624,7 +626,22 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
   </div>;
 }
 
-export default function MechanicsScreen({ decision, symbol, instrumentId, market, name, onBack }: Props) {
+function providerLogoUrl(provider?: string, venue?: string): string | undefined {
+  const identity = (provider || venue || "").toLowerCase();
+  const domains: Array<[RegExp, string]> = [
+    [/binance/, "binance.com"], [/exness/, "exness.com"], [/alpaca/, "alpaca.markets"],
+    [/oanda/, "oanda.com"], [/ctrader|spotware/, "ctrader.com"], [/\big\b|ig markets/, "ig.com"],
+    [/kraken/, "kraken.com"], [/coinbase/, "coinbase.com"], [/bybit/, "bybit.com"],
+    [/okx/, "okx.com"], [/bitget/, "bitget.com"], [/interactive brokers|\bibkr\b/, "interactivebrokers.com"],
+    [/tradier/, "tradier.com"], [/capital\.com|capitalcom/, "capital.com"], [/pepperstone/, "pepperstone.com"],
+    [/\bxm\b/, "xm.com"], [/forex\.com/, "forex.com"], [/\bderiv\b/, "deriv.com"],
+    [/tastytrade/, "tastytrade.com"],
+  ];
+  const match = domains.find(([pattern]) => pattern.test(identity));
+  return match ? "https://www.google.com/s2/favicons?domain=" + match[1] + "&sz=128" : undefined;
+}
+
+export default function MechanicsScreen({ decision, symbol, instrumentId, market, name, provider, venue, onBack }: Props) {
   const mechanicsMarket = resolveMechanicsMarket(market);
   const baseDomains = MARKET_DOMAINS[mechanicsMarket];
   const [selectedDomain, setSelectedDomain] = useState<number | null>(null);
@@ -756,6 +773,7 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
   return <main className="qoin-mechanics-screen qoin-vector-field-screen" aria-label="Instrument vector mechanics">
     <header className="qoin-vector-field-header">
       <button type="button" className="qoin-vector-back" onClick={onBack} aria-label="Back to instruments">←</button>
+      {providerLogoUrl(provider, venue) ? <img className="qoin-provider-avatar" src={providerLogoUrl(provider, venue)} alt={provider || venue || "Exchange"} title={provider || venue} loading="lazy" /> : <span className="qoin-provider-avatar qoin-provider-avatar-fallback" aria-hidden="true">{(provider || venue || name).slice(0, 1).toUpperCase()}</span>}
       <div className="qoin-vector-title"><strong>{name}</strong><span>LIVE MECHANICS · {mechanicsMarket} · {visibleDomains.length} market variables</span></div>
       {result ? <span className={"qoin-vector-header-outcome " + result.toLowerCase()}>{result.toLowerCase()}</span> : null}
       <button type="button" className="qoin-vector-chart-trigger" onClick={() => setChartOpen(true)} aria-label="Open market chart">
