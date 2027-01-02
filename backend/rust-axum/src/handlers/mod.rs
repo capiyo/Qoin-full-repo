@@ -5770,6 +5770,33 @@ pub(crate) async fn submit_live_order_for_owner(
         }
     };
     let _ = dispatch_update;
+    // Queue identity is required for every Live order, including reduce-only
+    // exits. Recheck atomically after preflight and immediately before crossing
+    // the provider boundary so a stale/taken-over consumer cannot submit.
+    if let Err(error) = crate::live_execution::authorize_live_queue_submission(
+        &s, &owner_uid, &submission,
+    ).await {
+        let _ = s.orders.update_one(
+            doc! {
+                "client_order_id": &submission.order.client_order_id,
+                "owner_uid": &owner_uid,
+                "status": "submitting",
+                "dispatch_started": false,
+            },
+            doc! { "$set": {
+                "status": "rejected_preflight",
+                "dispatch_started": false,
+                "execution_error": &error,
+                "updated_at": mongodb::bson::DateTime::now(),
+            }},
+            None,
+        ).await;
+        return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error": error,
+            "dispatch_started": false,
+            "reconciliation_required": false
+        })));
+    }
     let result = broker_contract::submit_prepared_order(
         adapter.as_ref(),
         &owner_uid,
