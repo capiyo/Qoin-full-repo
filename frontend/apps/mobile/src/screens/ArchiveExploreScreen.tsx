@@ -10,6 +10,21 @@ import { MarketCoveragePanel } from "../components/MarketCoveragePanel";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { subscribeQoinAuth, signOutQoinUser, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerAccountPurposeSelections, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinInstrumentPoke, getQoinInstrumentPokeSessions, startQoinInstrumentPoke, pauseQoinInstrumentPoke, resumeQoinInstrumentPoke, stopQoinInstrumentPoke, type QoinInstrumentPokeSnapshot, getQoinScannerState, getQoinValidatedOpportunities, getQoinMarketDataCoverage, getQoinMarketProviderHealth, type QoinMarketDataCoverage, type QoinMarketProviderHealth, type QoinScannerSnapshot, startQoinScanner, stopQoinScanner, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
 
+function providerLogoUrl(provider?: string, venue?: string): string | undefined {
+  const identity = (provider || venue || "").toLowerCase();
+  const domains: Array<[RegExp, string]> = [
+    [/binance/, "binance.com"], [/exness/, "exness.com"], [/alpaca/, "alpaca.markets"],
+    [/oanda/, "oanda.com"], [/ctrader|spotware/, "ctrader.com"], [/\big\b|ig markets/, "ig.com"],
+    [/kraken/, "kraken.com"], [/coinbase/, "coinbase.com"], [/bybit/, "bybit.com"],
+    [/okx/, "okx.com"], [/bitget/, "bitget.com"], [/interactive brokers|\bibkr\b/, "interactivebrokers.com"],
+    [/tradier/, "tradier.com"], [/capital\.com|capitalcom/, "capital.com"], [/pepperstone/, "pepperstone.com"],
+    [/\bxm\b/, "xm.com"], [/forex\.com/, "forex.com"], [/\bderiv\b/, "deriv.com"],
+    [/tastytrade/, "tastytrade.com"],
+  ];
+  const match = domains.find(([pattern]) => pattern.test(identity));
+  return match ? "https://www.google.com/s2/favicons?domain=" + match[1] + "&sz=128" : undefined;
+}
+
 type Market = QoinInstrument["asset_class"];
 
 const QOIN_DEFAULT_AVATAR_URL = "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=160&h=160&fit=crop&crop=faces&auto=format";
@@ -907,7 +922,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
               <Pressable android_ripple={{ color: "transparent" }} accessibilityRole="button" accessibilityLabel={"Open " + item.name + " mechanics"} onPress={() => openInstrument(item)} style={styles.marketCardContent}>
                 <View style={styles.marketCardMeta}>
                   <View style={styles.marketCardIdentity}>
-                    <View style={styles.marketCardAvatar}><Text style={styles.marketCardAvatarText}>{item.symbol.slice(0,1)}</Text></View>
+                    <View style={styles.marketCardAvatar}><Text style={styles.marketCardAvatarText}>{item.symbol.slice(0,1)}</Text>{providerLogoUrl(item.provider, item.venue) ? <Image source={{uri:providerLogoUrl(item.provider, item.venue)}} style={styles.marketCardAvatarImage} resizeMode="contain" /> : null}</View>
                     <View style={styles.marketCardName}>
                       <Text numberOfLines={1} style={styles.marketCardNameText}>{item.name}</Text>
                       <Text style={styles.marketCardSymbol}>{item.symbol}</Text>
@@ -1112,14 +1127,14 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
         </View></View>
       </Modal>
       {selected ? <View style={{flex:1,minHeight:0,backgroundColor:"#0B0E11"}}>
-        {selectedMode === "live" ? <MobileMechanicsScreen initialChartOpen={openChartOnSelect} decision={vector} marketState={marketState} streamStatus={streamStatus} chartMarket={selected.market} marketProfile={selected.market === "FX" ? "forex" : selected.market === "Equities" || selected.market === "Indices" ? "stocks" : "derivatives"} mode={mode} demo={Boolean(selected.demo)} symbol={selected.engineSymbol} title={selected.name} onBack={() => { setSelected(null); setOpenChartOnSelect(false); }} onSwitchMode={(nextMode) => switchInstrumentMode(selected, nextMode)} onNavigateTab={(nextTab) => { setSelected(null); onNavigateTab?.(nextTab); }} /> : <View style={{flex:1,minHeight:0,paddingTop:insets.top+12,paddingHorizontal:16,paddingBottom:Math.max(16,insets.bottom+12)}}>
+        {selectedMode === "live" ? <MobileMechanicsScreen initialChartOpen={openChartOnSelect} decision={vector} marketState={marketState} streamStatus={streamStatus} chartMarket={selected.market} marketProfile={selected.market === "FX" ? "forex" : selected.market === "Equities" || selected.market === "Indices" ? "stocks" : "derivatives"} mode={mode} demo={Boolean(selected.demo)} symbol={selected.engineSymbol} title={selected.name} provider={selected.provider} venue={selected.venue} onBack={() => { setSelected(null); setOpenChartOnSelect(false); }} onSwitchMode={(nextMode) => switchInstrumentMode(selected, nextMode)} onNavigateTab={(nextTab) => { setSelected(null); onNavigateTab?.(nextTab); }} /> : <View style={{flex:1,minHeight:0,paddingTop:insets.top+12,paddingHorizontal:16,paddingBottom:Math.max(16,insets.bottom+12)}}>
           <View style={styles.modalHeader}><View><Text style={styles.kicker}>POKE · LIVE MARKET DATA</Text><Text style={styles.modalTitle}>{selected.name}</Text><Text style={styles.assetMeta}>{selected.symbol}</Text></View><View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}><View style={{ flexDirection: "row", gap: 4, padding: 3, borderRadius: 20, backgroundColor: "transparent" }}><Pressable accessibilityRole="button" onPress={() => switchInstrumentMode(selected, "live")} style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>Live</Text></Pressable><View style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>Poke</Text></View></View><Pressable onPress={() => setSelected(null)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View></View>
           <PokeScreen onAuthRequested={() => requireAuthentication("Sign in to configure and start Poke.")} initialInstrument={{ symbol: selected.engineSymbol, venue: selected.engineVenue, quote_currency: selected.quoteCurrency }} />
         </View>}
       </View> : null}
       <Modal visible={replayMechanicsOpen && !!selected && !!replayDecisionForMechanics} transparent={false} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setReplayMechanicsOpen(false)}>
         {selected && replayDecisionForMechanics ? <SafeAreaView style={styles.modalShade}>
-          <MobileMechanicsScreen decision={replayDecisionForMechanics} marketState={null} streamStatus="historical" chartMarket={selected.market} marketProfile={selected.market === "FX" ? "forex" : selected.market === "Equities" || selected.market === "Indices" ? "stocks" : "derivatives"} mode={mode} demo={false} historicalReplay symbol={selected.engineSymbol} title={selected.name} onBack={() => setReplayMechanicsOpen(false)} onNavigateTab={(nextTab) => { setReplayMechanicsOpen(false); setSelected(null); onNavigateTab?.(nextTab); }} />
+          <MobileMechanicsScreen decision={replayDecisionForMechanics} marketState={null} streamStatus="historical" chartMarket={selected.market} marketProfile={selected.market === "FX" ? "forex" : selected.market === "Equities" || selected.market === "Indices" ? "stocks" : "derivatives"} mode={mode} demo={false} historicalReplay symbol={selected.engineSymbol} title={selected.name} provider={selected.provider} venue={selected.venue} onBack={() => setReplayMechanicsOpen(false)} onNavigateTab={(nextTab) => { setReplayMechanicsOpen(false); setSelected(null); onNavigateTab?.(nextTab); }} />
         </SafeAreaView> : null}
       </Modal>
     </SafeAreaView>
@@ -1372,6 +1387,7 @@ const styles = StyleSheet.create({
   marketCardIdentity: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 7 },
   marketCardAvatar: { width: 24, height: 24, flexBasis: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(240,185,11,0.10)" },
   marketCardAvatarText: { color: "#EAECEF", fontSize: 10, fontWeight: "800" },
+  marketCardAvatarImage: { position: "absolute", left: 0, top: 0, width: 24, height: 24, borderRadius: 12, backgroundColor: "#FFFFFF" },
   marketCardName: { flex: 1, minWidth: 0, gap: 1 },
   marketCardNameText: { color: "#EAECEF", fontSize: 14, fontWeight: "700" },
   marketCardSymbol: { color: "#848E9C", fontSize: 9, lineHeight: 12 },
