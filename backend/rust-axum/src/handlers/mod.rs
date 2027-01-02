@@ -16671,11 +16671,30 @@ async fn persist_card_poke_session(
     document.insert("owner_uid", owner_uid);
     document.insert("session_key", session_key);
     let cycle_id = document.get("cycle_id").cloned().unwrap_or(mongodb::bson::Bson::Null);
-    let result = s.paper_sessions.replace_one(
-        doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id.clone(),"active":true,"paused":expected_paused},
-        document,
-        None,
-    ).await.map_err(|e| format!("instrument Poke session persistence failed: {e}"))?;
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    // Lifecycle transitions must not replace a card session while an event
+    // worker owns any stage lease. The replacement carries forward the marker
+    // document so a completed event's fencing evidence is never erased.
+    let lifecycle_filter = doc! {
+        "owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id.clone(),
+        "active":true,"paused":expected_paused,
+        "$and":[
+            {"$or":[{"poke_claims.adaptive_checkpoint.expires_at_ms":{"$lte":now_ms}},
+                {"poke_claims.adaptive_checkpoint.expires_at_ms":{"$exists":false}}]},
+            {"$or":[{"poke_claims.paper_event.expires_at_ms":{"$lte":now_ms}},
+                {"poke_claims.paper_event.expires_at_ms":{"$exists":false}}]},
+            {"$or":[{"poke_claims.paper_account_checkpoint.expires_at_ms":{"$lte":now_ms}},
+                {"poke_claims.paper_account_checkpoint.expires_at_ms":{"$exists":false}}]},
+        ],
+    };
+    let current = s.paper_sessions.find_one(lifecycle_filter.clone(), None).await
+        .map_err(|e| format!("instrument Poke lifecycle marker lookup failed: {e}"))?
+        .ok_or_else(|| "instrument Poke lifecycle transition is waiting for active event claims".to_owned())?;
+    if let Some(markers) = current.get("poke_claims") {
+        document.insert("poke_claims", markers.clone());
+    }
+    let result = s.paper_sessions.replace_one(lifecycle_filter, document, None)
+        .await.map_err(|e| format!("instrument Poke session persistence failed: {e}"))?;
     if result.matched_count != 1 {
         return Err("instrument Poke session generation was fenced".to_owned());
     }
