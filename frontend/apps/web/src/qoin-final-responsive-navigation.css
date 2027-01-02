@@ -694,3 +694,43 @@
 #root .qoin-shell .desktop-mechanics-dock * {
   border-color: #2B3139;
 }
+
+
+/* Profile route must use the same midnight canvas as the Qoin workspace.
+   The previous desktop-only override missed the standalone account page and
+   its nested cards, which left the guest Profile screen white. */
+#root,
+#root .qoin-shell,
+#root .qoin-shell .workspace,
+#root .qoin-shell .qoin-workspace,
+#root .qoin-shell .qoin-account-page,
+#root .qoin-shell .qoin-profile-page {
+  background: #0B0E11 !important;
+  background-color: #0B0E11 !important;
+  color: #F0B90B !important;
+}
+#root .qoin-shell .qoin-account-page :is(
+  .account-page-card,
+  .qoin-profile-hero,
+  .qoin-profile-card,
+  .qoin-profile-guest-note,
+  .qoin-profile-grid,
+  .account-page-heading
+) {
+  background: #11161C !important;
+  background-color: #11161C !important;
+  color: #F0B90B !important;
+  border-color: #2B3139 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .qoin-account-page :is(h1,h2,h3,h4,strong,b,label,a,button) {
+  color: #F0B90B;
+}
+#root .qoin-shell .qoin-account-page :is(p,span,small,.eyebrow) {
+  color: #C8A93A;
+}
+#root .qoin-shell .qoin-account-page :is(input,select,textarea) {
+  background: #0B0E11 !important;
+  color: #F0B90B !important;
+  border-color: #2B3139 !important;
+}
