@@ -928,7 +928,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
                       <Text style={styles.marketCardSymbol}>{item.symbol}</Text>
                     </View>
                   </View>
-                  <Text style={[styles.marketCardStatus, !item.demo && marketStatus === "Live" && styles.marketCardStatusActive]}>{marketStatus}</Text>
+                  <Text style={[styles.marketCardStatus, item.demo && styles.marketCardStatusSample, !item.demo && marketStatus === "Live" && styles.marketCardStatusActive]}>{marketStatus}</Text>
                 </View>
 
                 <View style={styles.marketCardSecondary}>
@@ -1392,6 +1392,7 @@ const styles = StyleSheet.create({
   marketCardNameText: { color: "#EAECEF", fontSize: 14, fontWeight: "700" },
   marketCardSymbol: { color: "#848E9C", fontSize: 9, lineHeight: 12 },
   marketCardStatus: { flexShrink: 0, color: "#848E9C", fontSize: 11, fontWeight: "700" },
+  marketCardStatusSample: { color: "#F0B90B" },
   marketCardStatusActive: { color: "#0ECB81" },
   marketCardSecondary: { flexDirection: "row", flexWrap: "wrap", gap: 4, marginLeft: 31, marginTop: 3 },
   marketCardSecondaryText: { color: "#848E9C", fontSize: 11, lineHeight: 14 },
