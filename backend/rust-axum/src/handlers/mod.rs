@@ -4870,7 +4870,7 @@ pub(crate) fn spawn_live_timing_exit_supervisor(state: AppState) {
     });
 }
 
-async fn persist_broker_execution_reports(
+pub(crate) async fn persist_broker_execution_reports(
     database: &mongodb::Database,
     owner_uid: &str,
     receipt: &broker_contract::BrokerOrderReceipt,
