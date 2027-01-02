@@ -1245,8 +1245,12 @@ pub(crate) async fn persist_paper_account_checkpoint(
         mongodb::bson::Bson::Document(older_watermark),
         mongodb::bson::Bson::Document(same_timestamp_sibling),
     ]));
-    renew_poke_event_claim(s, owner_uid, "active", &cycle_id, "adaptive_checkpoint", event, &claim).await?;
-    let mut update = doc! {"$set": fields};
+    renew_poke_event_claim(s, owner_uid, "active", &cycle_id, "paper_account_checkpoint", event, &claim).await?;
+    filter.insert("poke_claims.paper_account_checkpoint.token", &claim.token);
+    filter.insert("poke_claims.paper_account_checkpoint.generation", claim.generation);
+    filter.insert("poke_claims.paper_account_checkpoint.expires_at_ms",
+        doc! {"$gt": chrono::Utc::now().timestamp_millis()});
+    let update = doc! {"$set": fields};
     let result = s.paper_sessions.update_one(filter, update, None).await;
     if matches!(&result, Ok(write) if write.matched_count == 1) {
         return Ok(());
@@ -1415,6 +1419,28 @@ async fn renew_poke_event_claim(
     if result.matched_count != 1 {
         return Err("Poke session mutation rejected: event claim is expired or fenced".to_owned());
     }
+    let marker_path = format!("poke_claims.{stage}");
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let mut marker_filter = doc! {"owner_uid":owner_uid,"session_key":session_key,
+        "cycle_id":cycle_id,"active":true};
+    marker_filter.insert("$or", mongodb::bson::Bson::Array(vec![
+        mongodb::bson::Bson::Document(doc! {format!("{marker_path}.generation"): {"$lt": claim.generation}}),
+        mongodb::bson::Bson::Document(doc! {format!("{marker_path}.expires_at_ms"): {"$lte": now_ms}}),
+        mongodb::bson::Bson::Document(doc! {format!("{marker_path}.token"): &claim.token}),
+        mongodb::bson::Bson::Document(doc! {format!("{marker_path}.generation"): {"$exists": false}}),
+    ]));
+    let marker_update = s.paper_sessions.update_one(
+        marker_filter,
+        doc! {"$set": {
+            format!("{marker_path}.token"): &claim.token,
+            format!("{marker_path}.generation"): claim.generation,
+            format!("{marker_path}.expires_at_ms"): now_ms.saturating_add(30_000),
+            format!("{marker_path}.event_id"): &event.event_id,
+        }}, None,
+    ).await.map_err(|error| format!("Poke session claim-marker persistence failed: {error}"))?;
+    if marker_update.matched_count != 1 {
+        return Err("Poke session mutation rejected: a newer claim marker owns the session".to_owned());
+    }
     Ok(())
 }
 
@@ -1478,7 +1504,13 @@ pub(crate) async fn persist_poke_adaptive_checkpoint(
         mongodb::bson::Bson::Document(older_tick),
         mongodb::bson::Bson::Document(same_tick_uncheckpointed),
     ]));
-    let mut update = doc! {"$set": fields};
+    renew_poke_event_claim(s, owner_uid, "active", &cycle_id,
+        "adaptive_checkpoint", event, &claim).await?;
+    filter.insert("poke_claims.adaptive_checkpoint.token", &claim.token);
+    filter.insert("poke_claims.adaptive_checkpoint.generation", claim.generation);
+    filter.insert("poke_claims.adaptive_checkpoint.expires_at_ms",
+        doc! {"$gt": chrono::Utc::now().timestamp_millis()});
+    let update = doc! {"$set": fields};
     let result = s.paper_sessions.update_one(filter, update, None).await;
     if matches!(&result, Ok(write) if write.matched_count == 1) {
         finish_poke_adaptive_event(s, owner_uid, "active", &cycle_id, "adaptive_checkpoint", event, &claim, "applied").await?;
