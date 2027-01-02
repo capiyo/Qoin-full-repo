@@ -5425,6 +5425,17 @@ pub(crate) async fn submit_live_order_for_owner(
             })));
         }
     };
+    if crate::live_execution::requires_live_entry_session(submission.order.reduce_only) {
+        if let Err(error) = crate::live_execution::ensure_live_entry_recovery_ready(
+            &s, &owner_uid, &broker_id, &submission.order.account_id,
+        ).await {
+            return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error":error,
+                "dispatch_started":false,
+                "recovery_required":true
+            })));
+        }
+    }
     match crate::broker_account_management::account_is_selected_for_purpose(
         &s.database, &owner_uid, "live_trading", &broker_id, &submission.order.account_id,
     ).await {
