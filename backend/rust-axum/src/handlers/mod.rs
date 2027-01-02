@@ -11212,9 +11212,27 @@ pub(crate) async fn ingest(
                     ).map(|draft| (worker_key.clone(), draft))
                 }));
 
+            let cycle_id = paper.cycle_id_owned().ok_or_else(||
+                "active Poke event has no cycle identity".to_owned()).unwrap_or_default();
+            match claim_poke_adaptive_event(&s, &owner_uid, "active", &cycle_id,
+                "paper_event", &event).await {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(error) => {
+                    tracing::error!(error=%error, owner_uid=%owner_uid,
+                        "Poke ordinary event ledger claim failed");
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"Poke ordinary event ledger claim failed","retryable":true
+                    })));
+                }
+            }
             let Some((decision, trade)) = paper.process_event_with_scanner_decision(
                 &owner_uid, &event, scanner_decision.as_ref(),
-            ) else { continue; };
+            ) else {
+                let _ = finish_poke_adaptive_event(&s, &owner_uid, "active",
+                    &cycle_id, "paper_event", &event, "skipped").await;
+                continue;
+            };
             if let Err(error) = persist_poke_decision_once(&s, &owner_uid, &decision).await {
                 tracing::error!(error=%error,owner_uid=%owner_uid,event_id=%decision.event_id,
                     "Poke decision history persistence failed");
@@ -11236,6 +11254,14 @@ pub(crate) async fn ingest(
                     "Poke simulated account state upsert failed");
                 return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
                     "error":"Poke simulated account state persistence failed","retryable":true
+                })));
+            }
+            if let Err(error) = finish_poke_adaptive_event(&s, &owner_uid, "active",
+                &cycle_id, "paper_event", &event, "applied").await {
+                tracing::error!(error=%error, owner_uid=%owner_uid,
+                    "Poke ordinary event ledger completion failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"Poke ordinary event ledger completion failed","retryable":true
                 })));
             }
             sessions.insert(owner_uid.clone(), paper.clone());
@@ -16387,21 +16413,33 @@ async fn process_card_poke_market_event(
                     .map(|draft| ((*worker_key).clone(), draft))
             })
         });
-        let Some((decision, trade)) = paper.process_event_with_scanner_decision(
-            &owner, event, scanner_decision.as_ref(),
-        ) else { continue; };
-        persist_poke_decision_once(s, &owner, &decision).await?;
-        if let Some(trade) = trade.as_ref() {
-            persist_poke_trade_once(s, &owner, trade).await?;
-        }
         let suffix = key.splitn(2, '|').nth(1).unwrap_or_default();
         let mut parts = suffix.splitn(2, '|');
         let venue = parts.next().unwrap_or_default();
         let symbol = parts.next().unwrap_or_default();
         let session_key = format!("card:{venue}:{symbol}");
+        let cycle_id = paper.cycle_id_owned().ok_or_else(||
+            "instrument-card Poke event has no cycle identity".to_owned())?;
+        if !claim_poke_adaptive_event(s, &owner, &session_key, &cycle_id,
+            "paper_event", event).await? {
+            continue;
+        }
+        let Some((decision, trade)) = paper.process_event_with_scanner_decision(
+            &owner, event, scanner_decision.as_ref(),
+        ) else {
+            finish_poke_adaptive_event(s, &owner, &session_key, &cycle_id,
+                "paper_event", event, "skipped").await?;
+            continue;
+        };
+        persist_poke_decision_once(s, &owner, &decision).await?;
+        if let Some(trade) = trade.as_ref() {
+            persist_poke_trade_once(s, &owner, trade).await?;
+        }
         // Persist the owning card ledger before publishing the new cache state
         // or attaching its prediction to the exact virtual worker.
         persist_card_poke_event_session(s, &owner, &session_key, &paper, event).await?;
+        finish_poke_adaptive_event(s, &owner, &session_key, &cycle_id,
+            "paper_event", event, "applied").await?;
         sessions.insert(key.clone(), paper);
         drop(sessions);
         if let Some((worker_key, draft)) = timing_draft {
