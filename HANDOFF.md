@@ -2441,3 +2441,13 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 - Commit `1ca6dd8864be2227e9203e10a7d5e4f46e1d53eb` persists an owner-scoped critical alert for each unresolved reconciliation intent, without replaying it.
 - **Still incomplete:** safe exit retry is intentionally not implemented; accepted/partial/filled receipts are persisted but not yet settled into complete position-close and realized-P&L accounting; exact queue fencing is not carried to the final broker adapter call; startup recovery is not a complete entry barrier; process heartbeat-loss alerts and web/mobile rendering are not complete; disposable-MongoDB tests and all requested build/CI checks remain unverified.
 - No formatter, compiler, Clippy, test, web/mobile build, Android build or exact-HEAD CI result has been observed for these changes. No real order or deployment was performed.
+
+
+## Latest Live queue stage — UNTESTED
+
+- Commits on `master`: `571177e80308c737e73e3209260db94d137583ec` (provider execution and position evidence), `fba56d3b45895ee6f4498e4bb2a5a64821901815` (authenticated session status response), `1ca6dd8864be2227e9203e10a7d5e4f46e1d53eb` (owner-scoped unresolved-reconciliation alerts), and `2574c9423ae0da45432db341436b69b583f26639` (frontend response types).
+- Provider reconciliation now persists validated execution reports and fresh account position inventory alongside normalized order receipts. Any unsupported or failed order-history, execution-history or position-inventory operation leaves the intent unresolved.
+- The authenticated `GET /internal/trading/sessions` response now exposes owner-filtered queue records, active owner alerts, sanitized live worker heartbeat timestamps and a conservative recovery readiness flag. The frontend core API types describe these fields.
+- A critical owner-scoped alert is upserted when an intent cannot be authoritatively reconciled. It explicitly states that no automatic replay was attempted.
+- **Not complete:** these changes do not yet implement safe deterministic exit retry, provider fill-to-position settlement and daily-loss accounting, a queue-fence proof at the final broker adapter call, complete startup recovery gating, heartbeat-loss alert creation, rendered web/mobile status UI, or disposable MongoDB integration coverage.
+- **Verification:** no local build/test toolchain was available in this session. No Rust formatting/check/Clippy/unit/integration tests, frontend/mobile typecheck/build, Android build, or exact-HEAD GitHub Actions result has been verified. Do not treat the feature as complete. No real broker orders or deployment.
