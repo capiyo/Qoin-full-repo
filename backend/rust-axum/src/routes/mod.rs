@@ -107,8 +107,72 @@ async fn start_market_vector_ttl_repair(collection: Collection<Document>) {
 #[cfg(test)]
 mod market_vector_ttl_repair_tests {
     use super::{
-        market_vector_ttl_repair_filter, MARKET_VECTOR_TTL_REPAIR_BATCH_SIZE,
+        market_vector_ttl_repair_filter, repair_market_vector_ttl_timestamps_once,
+        MARKET_VECTOR_TTL_REPAIR_BATCH_SIZE,
     };
+    use mongodb::{
+        bson::{doc, DateTime, Document},
+        Client,
+    };
+
+    #[tokio::test]
+    async fn repairs_legacy_documents_in_bounded_batches() {
+        let Ok(uri) = std::env::var("QOIN_TEST_MONGODB_URI") else {
+            eprintln!("skipping MongoDB integration test: QOIN_TEST_MONGODB_URI is not set");
+            return;
+        };
+        let client = Client::with_uri_str(&uri)
+            .await
+            .expect("connect to dedicated MongoDB test service");
+        let database_name = format!("qoin_ttl_repair_test_{}", std::process::id());
+        let database = client.database(&database_name);
+        let collection_name = "market_vector_ttl_repair";
+        let collection: mongodb::Collection<Document> = database.collection(collection_name);
+
+        let valid_timestamp = DateTime::from_millis(1_700_000_000_000);
+        let mut documents = Vec::with_capacity(504);
+        documents.push(doc! { "_id": "legacy-missing" });
+        for index in 0..502 {
+            documents.push(doc! {
+                "_id": format!("legacy-integer-{index}"),
+                "stored_at": 1_700_000_000_000_i64
+            });
+        }
+        documents.push(doc! {
+            "_id": "already-valid",
+            "stored_at": valid_timestamp
+        });
+        collection.insert_many(documents, None).await
+            .expect("seed legacy and current market vector records");
+
+        let first_batch = repair_market_vector_ttl_timestamps_once(&collection).await
+            .expect("repair first bounded batch");
+        assert_eq!(first_batch, MARKET_VECTOR_TTL_REPAIR_BATCH_SIZE as u64);
+        assert_eq!(
+            collection.count_documents(market_vector_ttl_repair_filter(), None).await.unwrap(),
+            3,
+            "one pass must leave the three excess legacy records for the next batch"
+        );
+
+        let second_batch = repair_market_vector_ttl_timestamps_once(&collection).await
+            .expect("repair second bounded batch");
+        assert_eq!(second_batch, 3);
+        assert_eq!(
+            collection.count_documents(market_vector_ttl_repair_filter(), None).await.unwrap(),
+            0,
+            "all legacy records must now have BSON DateTime TTL timestamps"
+        );
+
+        let preserved = collection.find_one(doc! { "_id": "already-valid" }, None).await
+            .unwrap().expect("valid record remains present");
+        assert_eq!(
+            preserved.get_datetime("stored_at").unwrap(),
+            &valid_timestamp,
+            "migration must not reset a valid timestamp"
+        );
+        let _ = collection.drop(None).await;
+        let _ = database.drop(None).await;
+    }
 
     #[test]
     fn repair_filter_matches_missing_and_non_date_values_only() {
