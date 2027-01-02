@@ -1514,3 +1514,18 @@ html, body, #root, #app,
 #root .qoin-shell :is(.instrument-card,.qoin-instrument-card,.qoin-market-chat-card) .market-card-actions .market-card-action > span {
   color: #F0B90B !important;
 }
+
+/* Desktop broker directory: every provider label is Qoin yellow by default,
+   regardless of connection state. Connection state remains conveyed by its
+   existing status/interaction treatment, not by dimming the provider name. */
+@media (min-width: 1000px) {
+  html[data-qoin-platform="desktop"] #root .qoin-shell > header.topbar .header-broker-access .header-broker-names > button,
+  html[data-qoin-platform="desktop"] #root .qoin-shell > header.topbar .header-broker-access .header-broker-names > button.is-authenticated,
+  html[data-qoin-platform="desktop"] #root .qoin-shell > header.topbar .header-broker-access .header-broker-names > button.is-unauthenticated {
+    color: #F0B90B !important;
+  }
+  html[data-qoin-platform="desktop"] #root .qoin-shell > header.topbar .header-broker-access .header-broker-names > button:hover,
+  html[data-qoin-platform="desktop"] #root .qoin-shell > header.topbar .header-broker-access .header-broker-names > button:focus-visible {
+    color: #F0B90B !important;
+  }
+}
