@@ -526,3 +526,25 @@
     transition: none !important;
   }
 }
+
+/* Account pages take the complete desktop canvas; the research side columns are hidden. */
+@media (min-width: 1000px) {
+  #root .qoin-workspace:has(> .qoin-account-page) {
+    display: block !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+  }
+  #root .qoin-workspace:has(> .qoin-account-page) > .qoin-account-page {
+    display: block !important;
+    width: min(100%, 1180px) !important;
+    min-height: 100% !important;
+    margin: 0 auto !important;
+    padding: 28px clamp(20px, 3vw, 42px) 48px !important;
+    box-sizing: border-box !important;
+  }
+  #root .qoin-workspace:has(> .qoin-account-page) > .desktop-profile-column,
+  #root .qoin-workspace:has(> .qoin-account-page) > .desktop-archive-column,
+  #root .qoin-workspace:has(> .qoin-account-page) > .desktop-mechanics-dock {
+    display: none !important;
+  }
+}
