@@ -186,7 +186,37 @@ try {
         $GradlePropertiesPath = Join-Path $AndroidDir "gradle.properties"
         if (-not (Test-Path $GradlePropertiesPath)) { Stop-Build "Generated Gradle properties are missing: $GradlePropertiesPath" }
         $GradlePropertiesContent = [System.IO.File]::ReadAllText($GradlePropertiesPath)
-        if ($GradlePropertiesContent -match '(?m)^org\.gradle\.jvmargs=.*
+        # Balance Node and Gradle memory on constrained Windows build machines.
+        $GradlePropertiesPath = Join-Path $AndroidDir "gradle.properties"
+        if (-not (Test-Path $GradlePropertiesPath)) { Stop-Build "Generated Gradle properties are missing: $GradlePropertiesPath" }
+        $GradlePropertiesContent = [System.IO.File]::ReadAllText($GradlePropertiesPath)
+        $GradleLines = [System.Collections.Generic.List[string]]::new()
+        $HasGradleHeap = $false
+        $HasJetifier = $false
+        foreach ($GradleLine in ($GradlePropertiesContent -split "`r?`n")) {
+            if ($GradleLine -match '^org\.gradle\.jvmargs=') {
+                $GradleLines.Add("org.gradle.jvmargs=-Xmx768m -XX:MaxMetaspaceSize=384m -Dfile.encoding=UTF-8")
+                $HasGradleHeap = $true
+            } elseif ($GradleLine -match '^android\.enableJetifier=') {
+                $GradleLines.Add("android.enableJetifier=false")
+                $HasJetifier = $true
+            } elseif ($GradleLine -match '^(org\.gradle\.workers\.max|org\.gradle\.parallel|kotlin\.daemon\.jvmargs|kotlin\.compiler\.execution\.strategy|kotlin\.incremental|org\.gradle\.vfs\.watch)=') {
+                continue
+            } else {
+                $GradleLines.Add($GradleLine)
+            }
+        }
+        if (-not $HasGradleHeap) { $GradleLines.Add("org.gradle.jvmargs=-Xmx768m -XX:MaxMetaspaceSize=384m -Dfile.encoding=UTF-8") }
+        if (-not $HasJetifier) { $GradleLines.Add("android.enableJetifier=false") }
+        $GradleLines.Add("org.gradle.workers.max=1")
+        $GradleLines.Add("org.gradle.parallel=false")
+        $GradleLines.Add("kotlin.compiler.execution.strategy=in-process")
+        $GradleLines.Add("kotlin.incremental=false")
+        $GradleLines.Add("org.gradle.vfs.watch=false")
+        [System.IO.File]::WriteAllLines($GradlePropertiesPath, $GradleLines, ([System.Text.UTF8Encoding]::new($false)))
+        Write-Host "Configured Node heap=1536 MB; Gradle heap=768 MB; one Gradle worker." -ForegroundColor DarkGray
+
+        
         # Resolve the installed React Native Gradle plugin from this app's Node
         # resolution context, then canonicalize pnpm's symlink to its real path.
         # Gradle composite builds must include the actual package build directory.
