@@ -648,28 +648,12 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
       })
     : baseDomains;
   const domains = visibleDomains;
-  const [executionAttempts, setExecutionAttempts] = useState<QoinDecisionExecutionAttempt[]>([]);
   const [accountExecutionAttempts, setAccountExecutionAttempts] = useState<Record<string, QoinDecisionExecutionAttempt[]>>({});
   const accountDecisionIds = accountDecisions.map(item => item.decision_record_id).filter((id): id is string => !!id);
   const accountDecisionIdsKey = accountDecisionIds.join("|");
   const [temporalHistory, setTemporalHistory] = useState<QoinAdaptiveTemporalEvent[]>([]);
   const [edgeHistory, setEdgeHistory] = useState<QoinEdgeLifecycleObservation[]>([]);
   const [temporalCalibration, setTemporalCalibration] = useState<QoinTemporalCalibration | null>(null);
-  useEffect(() => {
-    let active = true;
-    if (!visibleDecision?.decision_id) {
-      setExecutionAttempts([]);
-      return () => { active = false; };
-    }
-    const loadExecutionAttempts = () => {
-      getQoinDecisionExecutionAttempts(visibleDecision.decision_id!)
-        .then(response => { if (active) setExecutionAttempts(response.items ?? []); })
-        .catch(() => { if (active) setExecutionAttempts([]); });
-    };
-    loadExecutionAttempts();
-    const timer = window.setInterval(loadExecutionAttempts, 5000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, [visibleDecision?.decision_id]);
   useEffect(() => {
     let active = true;
     const ids = accountDecisionIdsKey ? accountDecisionIdsKey.split("|") : [];
@@ -719,6 +703,25 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
     return () => { active = false; window.clearInterval(timer); };
   }, [decision?.market_mechanics?.instrument_id, decision?.venue, instrumentId]);
   const result = terminalOutcome(visibleDecision, mechanicsMarket);
+  const hierarchy = getHierarchySnapshot(visibleDecision);
+  const observedMainstreams = hierarchy?.mainstreams ?? [];
+  const observedFeeders = hierarchy?.feeders ?? [];
+  const activeFeederLinks = (hierarchy?.feeder_relationship_states ?? []).filter(link => link.status === "active");
+  const activeMainstreamLinks = (hierarchy?.mainstream_relationship_states ?? []).filter(link => link.status === "active");
+  const measuredVariables = domains.map(domain => {
+    const mainstream = observedMainstreams.find(item => item.key === domain.key);
+    const index = featureIndex(visibleDecision, domain.key, mechanicsMarket);
+    const fallback = index >= 0
+      ? (isAdaptiveReplayDecision(visibleDecision) ? visibleDecision.attended_features?.[index] : visibleDecision?.market_mechanics?.attended_features?.[index])
+      : undefined;
+    return {
+      ...domain,
+      normalized: mainstream?.normalized_value ?? null,
+      directional: mainstream?.directional_value ?? (typeof fallback === "number" && Number.isFinite(fallback) ? fallback : null),
+      coverage: mainstream?.coverage ?? null,
+      feederCount: observedFeeders.filter(feeder => feeder.mainstream_key === domain.key).length,
+    };
+  });
   const activeDomainIndex = selectedDomain == null ? null : Math.min(selectedDomain, Math.max(0, visibleDomains.length - 1));
   const activeDomain = activeDomainIndex == null ? null : visibleDomains[activeDomainIndex];
   useEffect(() => {
@@ -751,12 +754,6 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19.5h18M5 16l4-4 3 2 7-7M15 7h4v4" /></svg>
       </button>
     </header>
-
-    <section className="qoin-decision-execution" aria-label="Shared market diagnostic">
-      <strong>{String(visibleDecision?.decision ?? visibleDecision?.action ?? "WAIT").toUpperCase() + " · Shared market diagnostic"}</strong>
-      <span>Non-authoritative market context; account orders require each account's own Mechanics decision and risk approval.</span>
-      {executionAttempts.length ? <span>Legacy diagnostic attempts: {formatDecisionExecutionOutcome(executionAttempts)}</span> : null}
-    </section>
 
     {accountDecisions.length ? <section className="qoin-adaptive-temporal" aria-label="Account-specific Mechanics decisions">
       <header><strong>Account-specific decisions</strong><span>Independent learned state</span></header>
@@ -825,17 +822,33 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
       <FieldCanvas mode="main" domainIndex={0} onSelect={setSelectedDomain} decision={visibleDecision} domains={visibleDomains} marketProfile={mechanicsMarket} />
     </section>
 
-    <section className="qoin-mechanics-report" aria-label="Adaptive Mechanics decision report">
-      <h2>Decision report</h2>
-      <p>{result ? `The current engine decision is ${result}. This is a research signal, not an execution authorization.` : "The current engine state does not contain a directional decision."}</p>
-      <dl>
-        <div><dt>Instrument</dt><dd>{symbol}</dd></div>
-        <div><dt>Market</dt><dd>{mechanicsMarket}</dd></div>
-        <div><dt>Decision source</dt><dd>{visibleDecision?.decision_authority ?? "Not reported"}</dd></div>
-        <div><dt>Execution authorization</dt><dd>{visibleDecision?.execution_authorized ? "Separately authorized" : "Not authorized by Mechanics"}</dd></div>
-      </dl>
+    <section className="qoin-engine-variables" aria-label="Engine variables and metrics">
+      <header className="qoin-engine-variables-heading">
+        <div><h2>Engine variables</h2><p>{symbol} · observed mainstream measurements and feeder coverage</p></div>
+        <span>{measuredVariables.length} variables</span>
+      </header>
+      <div className="qoin-engine-metrics" aria-label="Engine metrics">
+        <div><span>Market vector</span><strong>{hierarchy?.market_normalized_value == null ? "—" : formatMechanicsMeasure(hierarchy.market_normalized_value)}</strong></div>
+        <div><span>Observed feeders</span><strong>{observedFeeders.length}</strong></div>
+        <div><span>Active feeder links</span><strong>{activeFeederLinks.length}</strong></div>
+        <div><span>Active variable links</span><strong>{activeMainstreamLinks.length}</strong></div>
+        <div><span>Market direction</span><strong>{hierarchy?.market_directional_value == null ? "—" : hierarchy.market_directional_value.toFixed(4)}</strong></div>
+      </div>
+      <div className="qoin-engine-variable-grid">
+        {measuredVariables.map(variable => <article className="qoin-engine-variable" key={variable.key}>
+          <div><strong>{variable.name}</strong><span>{variable.feederCount} feeders</span></div>
+          <div className="qoin-engine-variable-meter" role="img" aria-label={variable.name + " normalized value " + (variable.normalized == null ? "unavailable" : variable.normalized.toFixed(4))}>
+            <span style={{ width: variable.normalized == null ? "0%" : Math.max(0, Math.min(1, variable.normalized)) * 100 + "%" }} />
+          </div>
+          <dl>
+            <div><dt>Normalized</dt><dd>{variable.normalized == null ? "—" : variable.normalized.toFixed(4)}</dd></div>
+            <div><dt>Directional</dt><dd>{variable.directional == null ? "—" : variable.directional.toFixed(4)}</dd></div>
+            <div><dt>Coverage</dt><dd>{variable.coverage == null ? "—" : (variable.coverage * 100).toFixed(1) + "%"}</dd></div>
+          </dl>
+        </article>)}
+      </div>
+      {!visibleDecision || (!hierarchy && !isAdaptiveReplayDecision(visibleDecision)) ? <p className="qoin-engine-variables-empty">Waiting for observed engine measurements. Unavailable values remain blank; no sample values are substituted.</p> : null}
     </section>
-
 
     {chartOpen ? createPortal(<div className="qoin-chart-sheet-backdrop" data-modal-zone="mechanics" style={getMechanicsModalOwnerStyle() as CSSProperties} role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setChartOpen(false); }}>
       <section className="qoin-chart-sheet" role="dialog" aria-modal="true" aria-label={name + " price chart"}>
