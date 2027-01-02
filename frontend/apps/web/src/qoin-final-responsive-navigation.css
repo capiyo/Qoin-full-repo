@@ -1079,7 +1079,7 @@ html, body, #root, #app,
 
 /* Mobile modal contract: every dialog opens as a bottom sheet, initially
    occupying half the viewport. Long content scrolls inside the sheet. */
-@media (max-width: 650px) {
+@media (max-width: 999px) {
   body > .modal-backdrop:not(.instrument-route-backdrop),
   body > .auth-overlay,
   body > .qoin-chart-sheet-backdrop,
