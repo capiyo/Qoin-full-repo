@@ -37,7 +37,7 @@ function WalletRoute({ navigation }: WalletProps) {
 function TabBar({ current, onChange, visible, bottomInset }: { current: MainTab; onChange: (tab: MainTab) => void; visible: boolean; bottomInset: number }) {
   return (
     <Animated.View pointerEvents={visible ? "auto" : "none"} style={[styles.tabBar, { bottom: bottomInset + 8, opacity: visible ? 1 : 0, transform: [{ translateY: visible ? 0 : 72 }] }]} accessibilityRole="tablist">
-      {(["Archive", "Forex", "Derivatives", "Stocks", "Poke"] as MainTab[]).map((tab) => {
+      {(["Archive", "Forex", "Stocks", "Derivatives"] as MainTab[]).map((tab) => {
         const active = current === tab;
         return (
           <Pressable key={tab} accessibilityRole="tab" accessibilityLabel={tab} accessibilityState={{ selected: active }} onPress={() => onChange(tab)} style={[styles.tabItem, active && styles.tabItemActive]}>
@@ -75,7 +75,8 @@ function MainTabs({ navigation }: MainTabsProps) {
             onSettingsRequested={() => navigation.navigate("Settings")}
             onPositionsRequested={() => navigation.navigate("Positions")}
             onHeaderVisibilityChange={setChromeVisible}
-            onNavigateTab={(nextTab) => { setChromeVisible(true); setTab(nextTab); }} />
+            onNavigateTab={(nextTab) => { setChromeVisible(true); setTab(nextTab); }}
+            onNavigatePoke={() => { setChromeVisible(true); setTab("Poke"); }} />
         )}
       </View>
       <TabBar bottomInset={insets.bottom} current={tab} onChange={(nextTab) => { setChromeVisible(true); setTab(nextTab); }} visible={chromeVisible} />
