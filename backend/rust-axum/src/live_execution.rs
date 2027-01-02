@@ -2935,24 +2935,33 @@ async fn reconcile_live_order_intent(
             let mut execution_ids = std::collections::HashSet::new();
             let mut cumulative_fill_quantity = Decimal::ZERO;
             let mut last_fill_quantity = Decimal::ZERO;
+            let mut previous_event_time_ms = created_at_ms;
             for report in &execution_reports {
+                let next_cumulative = cumulative_fill_quantity
+                    .checked_add(report.last_fill_quantity)
+                    .ok_or_else(|| "provider execution quantity arithmetic overflow".to_string())?;
                 if !report.broker_id.eq_ignore_ascii_case(&broker_id)
                     || report.account_id != account_id
                     || report.broker_order_id != receipt.broker_order_id
                     || report.execution_id.trim().is_empty()
                     || report.cumulative_quantity <= Decimal::ZERO
-                    || report.last_fill_quantity < Decimal::ZERO
+                    || report.last_fill_quantity <= Decimal::ZERO
                     || report.last_fill_price <= Decimal::ZERO
+                    || report.event_time_ms < previous_event_time_ms
                     || report.event_time_ms < created_at_ms
                     || report.event_time_ms > now_ms
+                    || report.cumulative_quantity != next_cumulative
                     || !execution_ids.insert(report.execution_id.clone())
                 {
-                    return Err("provider execution history contains a mismatched, duplicate or invalid fill report".into());
+                    return Err("provider execution history contains a mismatched, duplicate, out-of-order or cumulative-inconsistent fill report".into());
                 }
-                if report.cumulative_quantity > cumulative_fill_quantity {
-                    cumulative_fill_quantity = report.cumulative_quantity;
-                }
-                last_fill_quantity += report.last_fill_quantity;
+                cumulative_fill_quantity = next_cumulative;
+                last_fill_quantity = last_fill_quantity.checked_add(report.last_fill_quantity)
+                    .ok_or_else(|| "provider execution quantity arithmetic overflow".to_string())?;
+                previous_event_time_ms = report.event_time_ms;
+            }
+            if cumulative_fill_quantity != last_fill_quantity {
+                return Err("provider execution history cumulative quantity does not equal its immutable fill sum".into());
             }
             let execution_docs = execution_reports.iter()
                 .map(mongodb::bson::to_document)
