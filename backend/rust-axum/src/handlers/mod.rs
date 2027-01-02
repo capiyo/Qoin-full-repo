@@ -2907,6 +2907,50 @@ async fn owner_account_mechanics_decisions(
     serde_json::to_value(decisions).map_err(|error| format!("account Mechanics decision map serialization failed: {error}"))
 }
 
+async fn attach_latest_shared_live_hierarchy(
+    state: &AppState,
+    payload: &mut serde_json::Value,
+    symbol: &str,
+    venue: Option<&str>,
+) {
+    if payload.get("hierarchy")
+        .and_then(|hierarchy| hierarchy.get("normalized_snapshot"))
+        .is_some_and(serde_json::Value::is_object) {
+        return;
+    }
+    let Some(venue) = venue.filter(|value| !value.trim().is_empty())
+        .or_else(|| payload.get("venue").and_then(serde_json::Value::as_str)) else {
+        return;
+    };
+    let Some(instrument_pattern) = canonical_account_instrument_regex(symbol) else {
+        return;
+    };
+    // The live workflow checkpoint is the authoritative provider-reduced
+    // mainstream/feeder snapshot. Never substitute an account-specific Poke
+    // or scanner workflow into the shared public market vector.
+    let checkpoints = state.database.collection::<Document>("adaptive_vector_hierarchy_checkpoints");
+    let checkpoint = match checkpoints.find_one(
+        doc! {
+            "venue_id": venue,
+            "instrument_id": { "$regex": instrument_pattern, "$options": "i" },
+            "workflow_id": { "$regex": "^live:" },
+        },
+        FindOneOptions::builder().sort(doc! { "last_event_ts_ms": -1_i32 }).build(),
+    ).await {
+        Ok(Some(document)) => document,
+        _ => return,
+    };
+    let Ok(snapshot) = checkpoint.get_document("latest_snapshot") else { return; };
+    let Ok(snapshot_value) = mongodb::bson::from_document::<serde_json::Value>(snapshot.clone()) else { return; };
+    if let Some(object) = payload.as_object_mut() {
+        object.insert("hierarchy".to_owned(), serde_json::json!({
+            "normalized_snapshot": snapshot_value,
+            "source": "provider_reduced_live_hierarchy_checkpoint",
+            "persisted": true
+        }));
+    }
+}
+
 pub(crate) async fn get_algorithm_decision(
     State(s): State<AppState>,
     headers: HeaderMap,
@@ -2971,6 +3015,9 @@ pub(crate) async fn get_algorithm_decision(
                             object.insert("decision_id".into(), serde_json::json!(authoritative_id));
                         }
                         let venue_id = authoritative_venue.as_str();
+                        attach_latest_shared_live_hierarchy(
+                            &s, &mut value, &symbol, Some(venue_id),
+                        ).await;
                         // The shared market diagnostic may come from another
                         // venue; it must never filter the owner's independent
                         // account decisions or hide the selected account's edge.
@@ -11767,7 +11814,18 @@ pub(crate) async fn get_vector(State(s):State<AppState>,Query(q):Query<SymbolQue
     let mut filter=doc!{"symbol":&symbol,"strategy_key":"qoin-vector-baseline"};
     if let Some(venue)=q.venue.as_deref(){filter.insert("venue",venue);}
     match s.state_paced_decisions.find_one(filter,FindOneOptions::builder().sort(doc!{"window_end_ms":-1}).build()).await{
-        Ok(Some(mut d))=>{d.remove("_id");(StatusCode::OK,Json(mongodb::bson::from_document::<serde_json::Value>(d).unwrap_or_default()))},
+        Ok(Some(document))=>{
+            match state_paced_decision_payload(document,"qoin-vector-baseline","edge-map-v1") {
+                Ok(mut payload)=>{
+                    attach_latest_shared_live_hierarchy(&s,&mut payload,&symbol,q.venue.as_deref()).await;
+                    (StatusCode::OK,Json(payload))
+                }
+                Err(error)=>{
+                    tracing::warn!(error=%error,symbol=%symbol,"shared vector payload normalization failed");
+                    (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"decision payload unavailable"})))
+                }
+            }
+        },
         Ok(None)=>(StatusCode::OK,Json(serde_json::json!({"symbol":symbol,"venue":q.venue,"strategy_key":"qoin-vector-baseline","model_version":"qoin-seven-force-vector-v1","decision":"WAIT","action":"wait","reason":"no state-paced decision available yet"}))),
         Err(_)=>(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"decision storage unavailable"})))
     }
