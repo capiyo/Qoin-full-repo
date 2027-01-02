@@ -5187,3 +5187,98 @@ html, body, #root, #root * {
 .poke-config-controls select{width:100%;min-width:0;min-height:40px;padding:9px 10px;border:1px solid var(--qoin-divider);border-radius:9px;background:var(--qoin-surface);color:var(--qoin-text);font:inherit}
 .poke-config-controls .poke-checkbox{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:8px;min-height:40px}
 .poke-config-controls .poke-checkbox input{width:16px;min-height:16px;accent-color:var(--qoin-blue)}
+
+
+/* Mobile header: Qoin + circular account avatar on row one; four compact
+   primary actions on row two. Secondary market tabs stay in their content
+   controls rather than competing with the primary navigation. */
+@media (max-width: 650px) {
+  #root .qoin-shell > .topbar {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    gap: 3px !important;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: calc(env(safe-area-inset-top) + 5px) 12px 5px !important;
+  }
+  #root .qoin-shell .topbar-main-row {
+    display: flex !important;
+    flex: 0 0 36px !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    flex-wrap: nowrap !important;
+    gap: 8px !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 36px !important;
+  }
+  #root .qoin-shell .topbar-main-row > .brand {
+    display: inline-flex !important;
+    flex: 0 0 auto !important;
+    align-items: center !important;
+    margin: 0 !important;
+    font-size: 20px !important;
+    line-height: 1 !important;
+    letter-spacing: -.04em !important;
+    text-transform: none !important;
+  }
+  #root .qoin-shell .topbar-main-row > .header-broker-access {
+    display: none !important;
+  }
+  #root .qoin-shell .topbar-main-row > .header-quick-actions {
+    order: 2 !important;
+    display: flex !important;
+    flex: 0 0 100% !important;
+    align-self: stretch !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 3px !important;
+    width: 100% !important;
+    height: 32px !important;
+    min-height: 32px !important;
+    margin: 0 !important;
+    overflow: hidden !important;
+  }
+  #root .qoin-shell .header-quick-actions .mobile-secondary-market-action {
+    display: none !important;
+  }
+  #root .qoin-shell .header-quick-actions .header-quick-action {
+    display: inline-flex !important;
+    flex: 1 1 0 !important;
+    align-items: center !important;
+    justify-content: center !important;
+    min-width: 0 !important;
+    min-height: 29px !important;
+    height: 29px !important;
+    padding: 0 5px !important;
+    border-radius: 7px !important;
+    font-size: 10px !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+  }
+  #root .qoin-shell .topbar-main-row > .topbar-right {
+    order: 1 !important;
+    display: flex !important;
+    flex: 0 0 auto !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    gap: 0 !important;
+    height: 36px !important;
+    margin: 0 0 0 auto !important;
+  }
+  #root .qoin-shell .topbar-right > .header-notifications {
+    display: none !important;
+  }
+  #root .qoin-shell .topbar-right > .avatar {
+    display: flex !important;
+    flex: 0 0 34px !important;
+    width: 34px !important;
+    height: 34px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    border-radius: 50% !important;
+  }
+}
