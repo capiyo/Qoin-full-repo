@@ -2966,9 +2966,27 @@ async fn reconcile_live_order_intent(
                 crate::broker_contract::BrokerOrderState::Expired => "expired",
                 crate::broker_contract::BrokerOrderState::Unknown => "unknown",
             };
-            queue.update_one(
+            // A terminal no-fill order is the only state this recovery worker
+            // can conclusively close without a position-delta accounting pass.
+            // A receipt alone is insufficient: the provider's complete execution
+            // history must also be available and empty.
+            let terminal_no_fill = matches!(
+                provider_state,
+                crate::broker_contract::BrokerOrderState::Rejected
+                    | crate::broker_contract::BrokerOrderState::Cancelled
+                    | crate::broker_contract::BrokerOrderState::Expired
+            ) && execution_reports.is_empty()
+                && cumulative_fill_quantity.is_zero()
+                && last_fill_quantity.is_zero();
+            let next_queue_status = if terminal_no_fill {
+                "reconciled_no_fill"
+            } else {
+                "reconciliation_required"
+            };
+            let update = queue.update_one(
                 doc! { "_id": &intent_id, "status": "reconciliation_required" },
                 doc! { "$set": {
+                    "status": next_queue_status,
                     "reconciliation_state": reconciliation_state,
                     "provider_receipt": receipt_doc,
                     "provider_order_id": &receipt.broker_order_id,
@@ -2978,11 +2996,35 @@ async fn reconcile_live_order_intent(
                     "provider_position_inventory": position_docs,
                     "provider_reconciled_at_ms": now_ms,
                     "last_reconciliation_error": mongodb::bson::Bson::Null,
-                    "next_reconciliation_at_ms": now_ms.saturating_add(30_000),
+                    "next_reconciliation_at_ms": if terminal_no_fill { 0_i64 } else { now_ms.saturating_add(30_000) },
                     "updated_at_ms": now_ms
                 }},
                 None,
             ).await.map_err(|error| format!("provider reconciliation persistence failed: {error}"))?;
+            if update.matched_count != 1 {
+                return Err("queue intent was fenced or changed before reconciliation could be committed".into());
+            }
+            if terminal_no_fill {
+                // Clear only alerts for this exact owner/intent after the
+                // terminal provider status and empty complete execution history
+                // have both been durably recorded.
+                let alerts = state.database.collection::<Document>("live_session_alerts");
+                alerts.update_many(
+                    doc! {
+                        "owner_uid": &owner_uid,
+                        "intent_id": &intent_id,
+                        "status": "active",
+                        "alert_type": { "$in": ["live_worker_heartbeat_lost", "live_order_reconciliation_required"] }
+                    },
+                    doc! { "$set": {
+                        "status": "resolved",
+                        "resolution": "provider_terminal_no_fill_confirmed",
+                        "resolved_at_ms": now_ms,
+                        "updated_at_ms": now_ms
+                    }},
+                    None,
+                ).await.map_err(|error| format!("resolved Live alert lifecycle persistence failed: {error}"))?;
+            }
         }
         Ok(None) => {
             let positions = adapter.open_positions(&owner_uid, &account_id).await
