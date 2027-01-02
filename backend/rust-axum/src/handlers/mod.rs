@@ -6709,6 +6709,28 @@ fn spawn_broker_position_operation_recovery_worker(state: AppState) {
                             if durable.len() != reports.len() {
                                 return Err("position-close execution evidence is not fully durable".into());
                             }
+                            // Recovery must complete the same immutable accounting path as
+                            // the synchronous close handler. Persisting provider reports alone
+                            // is not settlement and must never release the entry barrier.
+                            let pre_close_document = record.get_document("pre_close_position")
+                                .map_err(|_| "durable pre-close position snapshot is missing".to_owned())?
+                                .clone();
+                            let pre_close_position = mongodb::bson::from_document::<broker_contract::BrokerPositionSnapshot>(pre_close_document)
+                                .map_err(|error| format!("durable pre-close position snapshot is invalid: {error}"))?;
+                            if pre_close_position.position_id != position_id
+                                || pre_close_position.account_id != account_id
+                                || !pre_close_position.broker_id.eq_ignore_ascii_case(&broker_id)
+                            {
+                                return Err("durable pre-close position identity does not match the recovery operation".into());
+                            }
+                            let close_side = match pre_close_position.side {
+                                broker_contract::OrderSide::Buy => broker_contract::OrderSide::Sell,
+                                broker_contract::OrderSide::Sell => broker_contract::OrderSide::Buy,
+                            };
+                            crate::live_execution::persist_scoped_live_execution_accounting(
+                                &state, adapter.as_ref(), &owner_uid, &receipt,
+                                &pre_close_position.instrument_id, close_side, &durable,
+                            ).await?;
                             let filled = durable.last().map(|report| report.cumulative_quantity)
                                 .unwrap_or(rust_decimal::Decimal::ZERO);
                             let close_complete = filled == requested;
