@@ -2533,3 +2533,14 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 - These are production-callable accounting primitives, not yet wired into the Live fill-ingestion path or entry authorization. The legacy unscoped append/rebuild functions remain available for compatibility; new production callers must use the scoped APIs. The daily result is not yet a complete total account loss calculation because unrealized loss, financing, funding, non-trading cash flows and fully authenticated FX provenance are not included.
 - No provider adapter is yet proven to return complete pending-order history. The Live entry gate intentionally blocks when that inventory is unsupported or contains working/partially-filled orders.
 - No real broker orders or deployment. This stage is source implementation only; compile/runtime verification has not been performed.
+
+
+## Live recovery execution evidence and alert lifecycle — 2027-01-01
+
+- Commit `61eb63cff869cd76803582e08a8ea5b8c99f0376` changes the recovery worker so a heartbeat-loss/reconciliation alert is resolved only after an authoritative provider terminal state (rejected, cancelled or expired) and a successfully retrieved, empty execution history have both been persisted. The queue intent transitions from `reconciliation_required` to `reconciled_no_fill`; alert resolution is owner- and intent-scoped. Filled, partially filled, accepted, pending, unknown, missing-history and provider-error states remain unresolved and continue to block replay.
+- Commit `4ef7e10701b8272e7d1bee94769e5e3c16afcc44` exposes the existing immutable broker execution-event append function to the Live recovery worker.
+- Commit `0dd7f4978c3dd20533ea706d0b9200bd073d9ee9` makes recovery persist execution history to the same immutable `broker_execution_events` ledger used by synchronous reconciliation.
+- Commit `e36fe50362fdadeea47990208775b9075e359213` validates recovery fills as strictly positive, unique, chronological events whose cumulative quantity equals the exact running sum; arithmetic overflow and mismatched history fail closed.
+- Commit `5ad017f32274808b7374cf5720d0c8d1abb39829` moves immutable event persistence after full-list validation so an invalid provider history is not partially appended before the response is rejected.
+- Recovery intentionally does not mark filled/partial orders resolved merely because reports exist. Those require the full position/settlement/accounting convergence path; they remain in reconciliation until that path can prove the outcome.
+- No real broker orders or deployment. Source changes only; no test or build claim is made.
