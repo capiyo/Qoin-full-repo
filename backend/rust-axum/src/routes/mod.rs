@@ -2463,6 +2463,13 @@ pub(crate) async fn run(){
     // name. createIndexes then fails with IndexOptionsConflict (85) even when
     // the existing unique index already enforces insert-once identity.
     let poke_decision_keys = doc!{"owner_uid":1,"cycle_id":1,"venue":1,"symbol":1,"event_id":1};
+    let poke_decision_partial = doc!{
+        "owner_uid":{"$type":"string"},
+        "cycle_id":{"$type":"string"},
+        "venue":{"$type":"string"},
+        "symbol":{"$type":"string"},
+        "event_id":{"$type":"string"}
+    };
     let mut existing_poke_indexes = paper_session_decisions
         .list_indexes(None)
         .await
@@ -2474,7 +2481,11 @@ pub(crate) async fn run(){
         .expect("read existing Poke decision history indexes")
     {
         if existing_index.get_document("key").ok() == Some(&poke_decision_keys) {
-            if existing_index.get_bool("unique").unwrap_or(false) {
+            let partial_is_compatible = existing_index
+                .get_document("partialFilterExpression")
+                .map(|partial| partial == &poke_decision_partial)
+                .unwrap_or(true); // No partial filter is stricter and remains safe.
+            if existing_index.get_bool("unique").unwrap_or(false) && partial_is_compatible {
                 compatible_poke_index_found = true;
                 tracing::info!(
                     index_name = existing_index.get_str("name").unwrap_or("<unnamed>"),
