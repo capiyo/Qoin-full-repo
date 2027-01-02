@@ -2466,3 +2466,18 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 - **UNTESTED:** no local Rust formatter/compiler/Clippy/test runner, disposable MongoDB, frontend/mobile/Android build or exact-HEAD GitHub Actions success has been observed. No real broker order or deployment was performed.
 
 - Follow-up source consistency fix: `c5c3eafc69c20e6a341f42503bcdeb679db82e4b` initializes the new runtime-only queue proof fields in the Scanner-created submission constructor; scanner-originated submissions leave these fields empty until the Live queue consumer claims the durable intent.
+
+
+## Live recovery continuation — heartbeat alerts, status UI and MongoDB lease test (UNTESTED)
+
+- Starting HEAD for this continuation was `0150c84cbaf68ed78fbd1fc7d4aa5fc3de79f783`, fetched and confirmed before edits.
+- Direct-to-`master` commits in this stage:
+  - `df0a0c525e54b516c37c85090967f89705739d69`: the durable Live queue worker now scans expired `processing` claims and upserts a critical owner-scoped `live_worker_heartbeat_lost` alert keyed to the exact queue intent before converting expired claims to reconciliation-required. It explicitly records that provider acceptance is ambiguous and no replay was attempted.
+  - `74646aa52507e95a9b6dafb8c5a97788640b9d7d`: web Live panel polls authenticated trading-session status and renders recovery readiness, queue count, unresolved intent count, worker heartbeat and owner alerts.
+  - `ddf923c11d75f43baa436020815e4fd25c9860c2`: mobile Positions screen now renders the same server-provided recovery, queue, heartbeat and alert status.
+  - `fbcf6599f258d93bb23e92466d6112413a95c642`: authenticated session API now includes expired worker heartbeat records and reports heartbeat activity. Recovery readiness is conservative: queue must have no unresolved processing/reconciliation/unknown intents, there must be no active owner alerts, and a live queue worker heartbeat must be active.
+  - `8c5e68d557da44fb27ea30f92fd3c2e32c0ec903`: adds the heartbeat health field to the shared frontend API response type.
+  - `d961fef6daebae0dc94c40adeeaea513a4338b62`: adds an opt-in disposable MongoDB integration test for atomic concurrent queue claim, stale-worker fence rejection, owner mismatch, lease expiry during preflight and heartbeat-expiry rejection. Set `QOIN_TEST_MONGODB_URI` to a dedicated disposable MongoDB deployment to execute it; the test creates and drops a uniquely named database.
+- The existing provider reconciliation behavior remains conservative. An absent order result is not automatically retried. **Safe deterministic exit retry is still not implemented** because the queue submission model does not yet persist an exact broker position ID and the code does not yet have an end-to-end proof combining terminal complete order history, no executions, and an exact remaining position before creating a replacement close intent.
+- **Still incomplete:** production execution-report settlement into immutable account/instrument position books, realized P&L/fees and daily-loss reconstruction; full startup recovery barrier for positions, pending orders and protective stops; safe deterministic exit retry; integration tests for accepted/partial/filled/rejected orders, restart, protective stops, settlement and Poke isolation; broader web/mobile status detail and all requested build/CI checks.
+- **UNTESTED:** no Rust formatter/compiler/Clippy/test runner, MongoDB URI, frontend/mobile typecheck/build, Android build or exact-HEAD GitHub Actions success was available/observed for this stage. The Mongo integration test was added but not run. No real broker orders or deployment were performed.
