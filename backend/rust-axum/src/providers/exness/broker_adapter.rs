@@ -797,7 +797,7 @@ mod tests {
             "10001", "operation-1", vec![serde_json::json!({
                 "operation_id":"operation-1", "deal_id":"deal-1",
                 "position_id":"position-77", "volume":"0.2", "price":"1.08",
-                "event_time":1_700_000_000_000
+                "event_time":1_700_000_000_000_i64
             })],
         ).unwrap();
         assert_eq!(linked.len(), 1);
@@ -806,7 +806,7 @@ mod tests {
         let unlinked = ExnessBrokerAdapter::reports_from_deals(
             "10001", "operation-1", vec![serde_json::json!({
                 "operation_id":"operation-1", "deal_id":"deal-2",
-                "volume":"0.2", "price":"1.08", "event_time":1_700_000_000_001
+                "volume":"0.2", "price":"1.08", "event_time":1_700_000_000_001_i64
             })],
         ).unwrap();
         assert_eq!(unlinked.len(), 1);

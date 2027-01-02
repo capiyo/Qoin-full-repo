@@ -9,51 +9,56 @@ const MARKET_VECTOR_TTL_REPAIR_BATCH_SIZE: i64 = 500;
 /// Match absent, null, and wrongly typed legacy values. MongoDB TTL indexes
 /// only operate on BSON Date values, so integer timestamps are not sufficient.
 fn market_vector_ttl_repair_filter() -> Document {
-    doc! { "stored_at": { "$not": { "$type": "date" } } }
+    doc! { "stored_at": { "$not": { "$type": "date" } }, "ttl_age_unknown": { "$ne": true } }
+}
+
+/// The original persistence time, only when the legacy value establishes it:
+/// epoch milliseconds or RFC 3339 text, between 2000-01-01 and now.
+fn legacy_stored_at_ms(value: Option<&mongodb::bson::Bson>) -> Option<i64> {
+    use mongodb::bson::Bson;
+    let millis = match value? {
+        Bson::Int64(value) => *value,
+        Bson::Double(value) if value.is_finite() => *value as i64,
+        Bson::String(text) => chrono::DateTime::parse_from_rfc3339(text).ok()?.timestamp_millis(),
+        _ => return None,
+    };
+    (946_684_800_000..=chrono::Utc::now().timestamp_millis())
+        .contains(&millis)
+        .then_some(millis)
 }
 
 /// Repair at most one bounded batch. The conditional update prevents this
 /// migration from overwriting a valid timestamp written concurrently by the
-/// current ingestion path. Legacy rows are given the migration time, not their
-/// market event time, because their original persistence time is unknowable.
+/// current ingestion path. Rows with a readable original time keep that time.
+/// Rows without one are marked and left undated, so TTL never deletes them.
 async fn repair_market_vector_ttl_timestamps_once(
     collection: &Collection<Document>,
 ) -> mongodb::error::Result<u64> {
     let options = FindOptions::builder()
         .sort(doc! { "_id": 1 })
-        .projection(doc! { "_id": 1 })
+        .projection(doc! { "_id": 1, "stored_at": 1 })
         .limit(MARKET_VECTOR_TTL_REPAIR_BATCH_SIZE)
         .build();
     let mut cursor = collection
         .find(market_vector_ttl_repair_filter(), Some(options))
         .await?;
-    let mut ids = Vec::with_capacity(MARKET_VECTOR_TTL_REPAIR_BATCH_SIZE as usize);
+    let mut selected_count = 0_u64;
     while let Some(document) = cursor.try_next().await? {
-        if let Some(id) = document.get("_id") {
-            ids.push(id.clone());
-        }
+        let Some(id) = document.get("_id") else { continue };
+        selected_count += 1;
+        let change = match legacy_stored_at_ms(document.get("stored_at")) {
+            Some(millis) => doc! { "stored_at": mongodb::bson::DateTime::from_millis(millis) },
+            None => doc! { "ttl_age_unknown": true },
+        };
+        collection
+            .update_one(
+                doc! { "_id": id.clone(), "stored_at": { "$not": { "$type": "date" } } },
+                doc! { "$set": change },
+                None,
+            )
+            .await?;
     }
-    if ids.is_empty() {
-        return Ok(0);
-    }
-
-    let selected_count = ids.len() as u64;
-    collection
-        .update_many(
-            doc! {
-                "_id": { "$in": ids.clone() },
-                "stored_at": { "$not": { "$type": "date" } }
-            },
-            doc! {
-                "$set": {
-                    "stored_at": mongodb::bson::DateTime::now()
-                }
-            },
-            None,
-        )
-        .await?;
-    // Continue according to how many candidates were selected, not modified_count:
-    // a concurrent writer may repair some selected rows between find and update.
+    // Selected, not modified: a concurrent writer may repair rows in between.
     Ok(selected_count)
 }
 
@@ -98,9 +103,9 @@ async fn start_market_vector_ttl_repair(collection: Collection<Document>) {
                 Err(error) => {
                     tracing::error!(
                         error = %error,
-                        "legacy market-vector TTL timestamp repair paused after failure"
+                        "legacy market-vector TTL timestamp repair failed; retrying"
                     );
-                    break;
+                    tokio::time::sleep(Duration::from_secs(30)).await;
                 }
             }
         }
@@ -165,6 +170,21 @@ mod market_vector_ttl_repair_tests {
             0,
             "all legacy records must now have BSON DateTime TTL timestamps"
         );
+
+        assert_eq!(
+            collection.count_documents(doc! { "ttl_age_unknown": true, "stored_at": { "$exists": false } }, None).await.unwrap(),
+            1,
+            "an undated record is kept and never given a date"
+        );
+        collection.insert_many(vec![
+            doc! { "_id": "legacy-null", "stored_at": mongodb::bson::Bson::Null },
+            doc! { "_id": "legacy-text", "stored_at": "2023-11-14T22:13:20Z" },
+        ], None).await.unwrap();
+        // A later run (as after a restart) picks up only what is still unrepaired.
+        assert_eq!(repair_market_vector_ttl_timestamps_once(&collection).await.unwrap(), 2);
+        assert_eq!(repair_market_vector_ttl_timestamps_once(&collection).await.unwrap(), 0);
+        let text = collection.find_one(doc! { "_id": "legacy-text" }, None).await.unwrap().unwrap();
+        assert_eq!(text.get_datetime("stored_at").unwrap(), &valid_timestamp);
 
         let preserved = collection.find_one(doc! { "_id": "already-valid" }, None).await
             .unwrap().expect("valid record remains present");

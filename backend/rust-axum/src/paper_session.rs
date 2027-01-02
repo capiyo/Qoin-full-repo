@@ -3154,7 +3154,8 @@ mod tests {
         );
         assert_eq!(record.action, "buy");
         assert_eq!(record.execution, "rejected_risk_gate");
-        assert_eq!(record.reject_reason.as_deref(), Some("max_drawdown_limit"));
+        assert_eq!(account.latest_order.as_ref().and_then(|order| order.reject_reason.as_deref()),
+            Some("max_drawdown_limit"));
         assert!(trade.is_none());
         assert!(account.position.is_none());
         assert!(account.pending.is_none());
@@ -3370,7 +3371,7 @@ mod tests {
         assert!(session.accounts["venue-a::BTCUSDT"].pending.is_some());
         session.pause();
         let account = &session.snapshot().accounts[0];
-        assert!(account.paused);
+        assert!(session.snapshot().paused);
         assert!(account.pending_action.is_none(), "pause immediately cancels pending entries");
         assert_eq!(account.latest_order.as_ref().map(|order| order.reject_reason.as_deref()),
             Some(Some("cancelled_by_session_pause")));
