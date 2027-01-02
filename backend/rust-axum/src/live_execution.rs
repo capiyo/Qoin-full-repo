@@ -868,7 +868,93 @@ async fn load_owner_portfolio_snapshot(
             .ok_or_else(|| "portfolio equity aggregation overflow".to_string())?;
         gross_exposure = gross_exposure.checked_add(snapshot.gross_exposure)
             .ok_or_else(|| "portfolio gross exposure aggregation overflow".to_string())?;
-        daily_loss = daily_loss.checked_add(snapshot.current_daily_loss().map_err(|error| error.to_string())?)
+        // A provider balance snapshot is not a substitute for the immutable
+        // execution ledger. Before authorizing any new entry, prove that every
+        // provider execution event for this exact account has a corresponding
+        // scoped FIFO journal row, then reconstruct today's net realized P&L.
+        // Missing fills, unresolved fees, or a mismatch with the provider's
+        // account-day figure fail closed; exits are handled by a separate path.
+        let execution_events = state.database.collection::<Document>("broker_execution_events");
+        let verified_fills = state.database.collection::<Document>("broker_execution_ledger");
+        let event_filter = doc! {
+            "owner_uid": owner_uid,
+            "broker_id": expected_broker_id.to_ascii_lowercase(),
+            "account_id": &expected_account_id,
+        };
+        let mut event_cursor = execution_events.find(event_filter.clone(), None).await
+            .map_err(|error| format!("account execution-event completeness lookup failed: {error}"))?;
+        let mut provider_execution_ids = HashSet::new();
+        while let Some(event) = event_cursor.try_next().await
+            .map_err(|error| format!("account execution-event completeness cursor failed: {error}"))?
+        {
+            let execution_id = event.get_str("execution_id")
+                .map_err(|_| "provider execution event is missing its immutable execution identity".to_owned())?;
+            if execution_id.trim().is_empty() || !provider_execution_ids.insert(execution_id.to_owned()) {
+                return Err("provider execution-event history contains an empty or duplicate execution identity".into());
+            }
+        }
+        let mut journal_cursor = verified_fills.find(doc! {
+            "owner_uid": owner_uid,
+            "broker_id": expected_broker_id.to_ascii_lowercase(),
+            "account_id": &expected_account_id,
+            "journal_version": 1_i32,
+        }, None).await.map_err(|error|
+            format!("account verified-fill journal completeness lookup failed: {error}")
+        )?;
+        let mut journal_execution_ids = HashSet::new();
+        while let Some(fill) = journal_cursor.try_next().await
+            .map_err(|error| format!("account verified-fill journal cursor failed: {error}"))?
+        {
+            let execution_id = fill.get_str("execution_id")
+                .map_err(|_| "verified-fill journal row is missing its immutable execution identity".to_owned())?;
+            if execution_id.trim().is_empty() || !journal_execution_ids.insert(execution_id.to_owned()) {
+                return Err("verified-fill journal contains an empty or duplicate execution identity".into());
+            }
+        }
+        if provider_execution_ids != journal_execution_ids {
+            return Err(format!(
+                "Live entry blocked: provider execution history and immutable scoped FIFO journal disagree for {}/{} (provider events: {}, journal fills: {})",
+                expected_broker_id, expected_account_id,
+                provider_execution_ids.len(), journal_execution_ids.len()
+            ));
+        }
+        let day_start_ms = now_ms.div_euclid(86_400_000).saturating_mul(86_400_000);
+        let day_end_ms = now_ms.saturating_add(1);
+        let reconstructed = crate::execution_accounting::reconstruct_scoped_daily_loss(
+            &verified_fills,
+            owner_uid,
+            &expected_broker_id,
+            &expected_account_id,
+            &snapshot.account_currency,
+            day_start_ms,
+            day_end_ms,
+        ).await.map_err(|error|
+            format!("account-wide daily realized-loss reconstruction failed: {error}")
+        )?;
+        if !reconstructed.complete || !reconstructed.unresolved_execution_ids.is_empty() {
+            return Err(format!(
+                "Live entry blocked: account-wide daily realized loss is incomplete for {}/{}; unresolved executions: {}",
+                expected_broker_id, expected_account_id,
+                reconstructed.unresolved_execution_ids.join(",")
+            ));
+        }
+        if reconstructed.net_realized_pnl_account != snapshot.daily_realized_pnl {
+            return Err(format!(
+                "Live entry blocked: immutable journal net realized P&L ({}) does not reconcile with provider account-day realized P&L ({}) for {}/{}",
+                reconstructed.net_realized_pnl_account, snapshot.daily_realized_pnl,
+                expected_broker_id, expected_account_id
+            ));
+        }
+        let reconstructed_realized_loss = if reconstructed.net_realized_pnl_account < Decimal::ZERO {
+            Decimal::ZERO.checked_sub(reconstructed.net_realized_pnl_account)
+                .ok_or_else(|| "reconstructed daily realized-loss arithmetic overflow".to_string())?
+        } else {
+            Decimal::ZERO
+        };
+        let provider_daily_loss = snapshot.current_daily_loss()
+            .map_err(|error| error.to_string())?;
+        let account_daily_loss = provider_daily_loss.max(reconstructed_realized_loss);
+        daily_loss = daily_loss.checked_add(account_daily_loss)
             .ok_or_else(|| "portfolio daily loss aggregation overflow".to_string())?;
         open_positions = open_positions.checked_add(snapshot.open_positions)
             .ok_or_else(|| "portfolio open-position aggregation overflow".to_string())?;
