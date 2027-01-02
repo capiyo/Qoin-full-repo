@@ -1281,6 +1281,13 @@ pub(crate) async fn persist_paper_account_checkpoint(
 #[derive(Clone, Debug)]
 pub(crate) struct PokeEventClaim { token: String, generation: i64 }
 
+fn poke_stage_result_id(identity: &Document) -> Result<String, String> {
+    use sha2::Digest as _;
+    let bytes = mongodb::bson::to_vec(identity)
+        .map_err(|error| format!("Poke stage-result identity encoding failed: {error}"))?;
+    Ok(hex::encode(sha2::Sha256::digest(bytes)))
+}
+
 async fn claim_poke_adaptive_event(
     s: &AppState, owner_uid: &str, session_key: &str, cycle_id: &str,
     stage: &str, event: &MarketEvent,
@@ -1316,9 +1323,8 @@ async fn claim_poke_adaptive_event(
     // was confirmed. If the process died before advancing the event ledger,
     // replay can safely reconcile the pending row from this immutable record.
     let stage_results = s.database.collection::<Document>("poke_event_stage_results");
-    let mut stage_identity = identity.clone();
-    stage_identity.insert("source_event_sha256", fingerprint.clone());
-    let stage_result = stage_results.find_one(stage_identity.clone(), None).await
+    let stage_result_id = poke_stage_result_id(&identity)?;
+    let stage_result = stage_results.find_one(doc! {"_id": &stage_result_id}, None).await
         .map_err(|e| format!("Poke durable stage-result recovery lookup failed: {e}"))?;
     if let Some(result) = stage_result {
         if result.get_str("source_event_sha256").ok() != Some(fingerprint.as_str())
@@ -1373,7 +1379,9 @@ async fn finish_poke_adaptive_event(
         .ok_or_else(|| "Poke stage-result source ledger row is missing".to_owned())?;
     let fingerprint = ledger.get_str("source_event_sha256")
         .map_err(|_| "Poke stage-result source fingerprint is missing".to_owned())?.to_owned();
+    let stage_result_id = poke_stage_result_id(&identity)?;
     let mut stage_result = identity.clone();
+    stage_result.insert("_id", stage_result_id.clone());
     stage_result.insert("source_event_sha256", fingerprint.clone());
     stage_result.insert("result_status", status);
     stage_result.insert("event_ts_ms", event.ts_ms);
@@ -1381,12 +1389,11 @@ async fn finish_poke_adaptive_event(
     stage_result.insert("persisted_at", mongodb::bson::DateTime::now());
     let stage_results = s.database.collection::<Document>("poke_event_stage_results");
     let stage_write = stage_results.update_one(
-        doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id,
-            "stage":stage,"venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id},
+        doc! {"_id": &stage_result_id},
         doc! {"$setOnInsert":stage_result},
         Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
     ).await.map_err(|e| format!("Poke durable stage-result persistence failed: {e}"))?;
-    let stored_stage = stage_results.find_one(identity.clone(), None).await
+    let stored_stage = stage_results.find_one(doc! {"_id": &stage_result_id}, None).await
         .map_err(|e| format!("Poke durable stage-result read-back failed: {e}"))?
         .ok_or_else(|| "Poke durable stage-result read-back is missing".to_owned())?;
     if stored_stage.get_str("source_event_sha256").ok() != Some(fingerprint.as_str())
