@@ -2537,9 +2537,10 @@ async fn reconcile_live_order_intent(
 ) -> Result<(), String> {
     let intent_id = record.get_str("_id").map_err(|_| "queue intent identity is missing")?.to_owned();
     let owner_uid = record.get_str("owner_uid").map_err(|_| "queue intent owner is missing")?.to_owned();
-    let submission = record.get_document("submission").map_err(|_| "queue submission is missing")
-        .and_then(|value| mongodb::bson::from_document::<BrokerOrderSubmission>(value.clone())
-            .map_err(|error| mongodb::bson::de::Error::custom(error.to_string())))?;
+    let submission_document = record.get_document("submission")
+        .map_err(|error| format!("queue submission is missing: {error}"))?;
+    let submission = mongodb::bson::from_document::<BrokerOrderSubmission>(submission_document.clone())
+        .map_err(|error| format!("queue submission is invalid: {error}"))?;
     let broker_id = submission.broker_id.trim().to_owned();
     let account_id = submission.order.account_id.trim().to_owned();
     let client_order_id = submission.order.client_order_id.trim().to_owned();
