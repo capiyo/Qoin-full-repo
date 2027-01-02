@@ -3718,6 +3718,20 @@ pub(crate) async fn submit_state_paced_live_order(
 }
 
 
+fn live_release_approved(value: Option<&str>) -> bool {
+    matches!(
+        value.map(str::trim).map(str::to_ascii_lowercase).as_deref(),
+        Some("1") | Some("true") | Some("yes") | Some("on")
+    )
+}
+
+fn live_release_approval_from_environment() -> bool {
+    std::env::var("QOIN_LIVE_EXECUTION_APPROVED")
+        .ok()
+        .as_deref()
+        .is_some_and(|value| live_release_approved(Some(value)))
+}
+
 async fn live_dispatch_kill_switch_clear(state: &AppState, owner_uid: &str) -> Result<(), String> {
     if std::env::var("QOIN_LIVE_KILL_SWITCH_ENGAGED")
         .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
@@ -3755,6 +3769,12 @@ pub(crate) async fn dispatch_state_paced_order(
     submission.account_edge_id = None;
     submission.account_edge_generation = None;
     if requires_live_entry_session(submission.order.reduce_only) {
+        if !live_release_approval_from_environment() {
+            return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error":"QOIN_LIVE_EXECUTION_APPROVED is not explicitly enabled; new real-money entries are release-blocked",
+                "dispatch_started":false
+            }))).into_response();
+        }
         if let Err(reason) = live_dispatch_kill_switch_clear(&state, &owner_uid).await {
             return (StatusCode::LOCKED, Json(serde_json::json!({"error":reason,"dispatch_started":false}))).into_response();
         }
@@ -4926,6 +4946,19 @@ mod tests {
         assert_eq!(position_operation_status_after_reconciliation("partial_close_filled"), "incomplete");
         assert_eq!(position_operation_status_after_reconciliation("protection_confirmed"), "reconciled");
         assert_eq!(position_operation_status_after_reconciliation("provider_rejected"), "rejected");
+    }
+
+    #[test]
+    fn live_release_approval_requires_an_explicit_true_value() {
+        assert!(!live_release_approved(None));
+        assert!(!live_release_approved(Some("")));
+        assert!(!live_release_approved(Some("false")));
+        assert!(!live_release_approved(Some("0")));
+        assert!(!live_release_approved(Some("enabled")));
+        assert!(live_release_approved(Some("true")));
+        assert!(live_release_approved(Some("1")));
+        assert!(live_release_approved(Some(" YES ")));
+        assert!(live_release_approved(Some("on")));
     }
 
     #[test]
