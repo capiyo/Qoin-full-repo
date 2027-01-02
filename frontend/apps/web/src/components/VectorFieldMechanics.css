@@ -1209,3 +1209,82 @@ body > .qoin-chart-sheet-backdrop .qoin-historical-chart-frame svg {
 .qoin-adaptive-temporal-scales span{font-size:10px;opacity:.65;line-height:1.45}
 .qoin-adaptive-temporal small{display:block;margin-top:10px;line-height:1.5}
 @media(max-width:640px){.qoin-adaptive-temporal-horizons{grid-template-columns:repeat(2,minmax(0,1fr))}.qoin-adaptive-temporal-scales{grid-template-columns:1fr}}
+
+
+/* Observed adaptive engine variables and their measurements beneath the 3D field. */
+.qoin-engine-variable-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+.qoin-engine-variable {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid rgba(132,142,156,.18);
+  border-radius: 7px;
+  background: rgba(255,255,255,.025);
+}
+.qoin-engine-variable > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.qoin-engine-variable > div:first-child strong {
+  overflow: hidden;
+  color: var(--mechanics-text,#eaecef);
+  font-size: 10px;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+}
+.qoin-engine-variable > div:first-child span {
+  color: var(--mechanics-muted,#848e9c);
+  font-size: 9px;
+}
+.qoin-engine-variable-meter {
+  height: 3px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: rgba(132,142,156,.18);
+}
+.qoin-engine-variable-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--mechanics-yellow,#f0b90b);
+}
+.qoin-engine-variable dl {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+.qoin-engine-variable dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+}
+.qoin-engine-variable dt {
+  color: var(--mechanics-muted,#848e9c);
+  font-size: 9px;
+}
+.qoin-engine-variable dd {
+  margin: 0;
+  color: var(--mechanics-text,#eaecef);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+.qoin-engine-variables-empty {
+  color: var(--mechanics-muted,#848e9c);
+  font-size: 10px;
+}
+@media(max-width:900px) {
+  .qoin-engine-variable-grid { grid-template-columns: repeat(4,minmax(0,1fr)); }
+}
+@media(max-width:650px) {
+  .qoin-engine-variable-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
+  .qoin-engine-variable { padding: 6px; }
+  .qoin-engine-variable > div:first-child strong { font-size: 9px; }
+}
