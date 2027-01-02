@@ -659,14 +659,21 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
   // Known definitions provide explanatory feeder labels; unknown discovered
   // variables remain visible instead of being dropped by a market template.
   const hierarchySnapshot = getHierarchySnapshot(visibleDecision);
-  const discoveredNames = isAdaptiveReplayDecision(visibleDecision)
-    ? visibleDecision.feature_names ?? []
-    : visibleDecision?.market_mechanics?.profile === mechanicsMarket
-      ? visibleDecision.market_mechanics.feature_names
-      : hierarchySnapshot?.mainstreams?.map(item => item.key)
-        ?? visibleDecision?.feature_names
-        ?? visibleDecision?.feature_trace?.map(item => item.name)
-        ?? [];
+  const persistedVectorNames = (visibleDecision as (QoinVectorDecision & {
+    vector_state?: { variables?: Array<{ name?: string }> } | null;
+  }) | null)?.vector_state?.variables
+    ?.map(item => item.name)
+    .filter((name): name is string => typeof name === "string" && name.length > 0) ?? [];
+  const discoveredNames = persistedVectorNames.length
+    ? persistedVectorNames
+    : isAdaptiveReplayDecision(visibleDecision)
+      ? visibleDecision.feature_names ?? []
+      : visibleDecision?.market_mechanics?.profile === mechanicsMarket
+        ? visibleDecision.market_mechanics.feature_names
+        : hierarchySnapshot?.mainstreams?.map(item => item.key)
+          ?? visibleDecision?.feature_names
+          ?? visibleDecision?.feature_trace?.map(item => item.name)
+          ?? [];
   const hierarchyFeeders = hierarchySnapshot?.feeders ?? [];
   const visibleDomains = discoveredNames.map(key => {
         const known = baseDomains.find(domain => domain.key === key);
