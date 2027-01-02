@@ -822,12 +822,12 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
       <FieldCanvas mode="main" domainIndex={0} onSelect={setSelectedDomain} decision={visibleDecision} domains={visibleDomains} marketProfile={mechanicsMarket} />
     </section>
 
-    <section className="qoin-engine-variables" aria-label="Engine variables and metrics">
-      <header className="qoin-engine-variables-heading">
-        <div><h2>Engine variables</h2><p>{symbol} · observed mainstream measurements and feeder coverage</p></div>
+    <section className="qoin-mechanics-report-preview" aria-label="Engine variables and metrics">
+      <header className="qoin-mechanics-report-heading">
+        <div><strong>Engine variables &amp; metrics</strong><span>{symbol} · observed mainstream measurements and feeder coverage</span></div>
         <span>{measuredVariables.length} variables</span>
       </header>
-      <div className="qoin-engine-metrics" aria-label="Engine metrics">
+      <div className="qoin-mechanics-report-metrics" aria-label="Engine metrics">
         <div><span>Market vector</span><strong>{hierarchy?.market_normalized_value == null ? "—" : formatMechanicsMeasure(hierarchy.market_normalized_value)}</strong></div>
         <div><span>Observed feeders</span><strong>{observedFeeders.length}</strong></div>
         <div><span>Active feeder links</span><strong>{activeFeederLinks.length}</strong></div>
