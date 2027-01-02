@@ -55,7 +55,7 @@ async fn cached_round_trip_commission_bps(
         key.account.len(), key.account, key.instrument.len(), key.instrument,
     );
     let collection = state.database.collection::<Document>("broker_commission_schedule_cache");
-    let mut filter = doc! { "_id": &cache_id };
+    let filter = doc! { "_id": &cache_id };
     if let Ok(Some(cached)) = collection.find_one(filter.clone(), None).await {
         let observed_at_ms = cached.get_i64("observed_at_ms").ok()?;
         let available = cached.get_bool("available").ok()?;
@@ -16763,7 +16763,7 @@ async fn persist_card_poke_adaptive_checkpoint(
         mongodb::bson::Bson::Document(checkpoint_missing),
         mongodb::bson::Bson::Document(same_timestamp_sibling),
     ]));
-    let filter = doc! {
+    let mut filter = doc! {
         "owner_uid": owner_uid, "session_key": session_key,
         "cycle_id": &cycle_id, "active": true, "paused": session.is_paused(),
         "$or": [missing_tick, older_tick, same_tick_uncheckpointed],
