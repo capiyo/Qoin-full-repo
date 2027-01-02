@@ -2563,6 +2563,49 @@ async fn reconcile_live_order_intent(
             let provider_state = receipt.normalized_state();
             let receipt_doc = mongodb::bson::to_document(&receipt)
                 .map_err(|error| format!("provider receipt serialization failed: {error}"))?;
+            let created_at_ms = record.get_i64("created_at_ms").unwrap_or(receipt.accepted_at_ms)
+                .min(now_ms).max(0);
+            let execution_reports = adapter.execution_reports(
+                &owner_uid, &account_id, &receipt.broker_order_id, created_at_ms, now_ms
+            ).await.map_err(|error|
+                format!("authoritative execution history unavailable for provider order {}: {error}", receipt.broker_order_id)
+            )?;
+            let mut execution_ids = std::collections::HashSet::new();
+            let mut cumulative_fill_quantity = Decimal::ZERO;
+            let mut last_fill_quantity = Decimal::ZERO;
+            for report in &execution_reports {
+                if !report.broker_id.eq_ignore_ascii_case(&broker_id)
+                    || report.account_id != account_id
+                    || report.broker_order_id != receipt.broker_order_id
+                    || report.execution_id.trim().is_empty()
+                    || report.cumulative_quantity <= Decimal::ZERO
+                    || report.last_fill_quantity < Decimal::ZERO
+                    || report.last_fill_price <= Decimal::ZERO
+                    || report.event_time_ms < created_at_ms
+                    || report.event_time_ms > now_ms
+                    || !execution_ids.insert(report.execution_id.clone())
+                {
+                    return Err("provider execution history contains a mismatched, duplicate or invalid fill report".into());
+                }
+                if report.cumulative_quantity > cumulative_fill_quantity {
+                    cumulative_fill_quantity = report.cumulative_quantity;
+                }
+                last_fill_quantity += report.last_fill_quantity;
+            }
+            let execution_docs = execution_reports.iter()
+                .map(mongodb::bson::to_document)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|error| format!("provider execution history serialization failed: {error}"))?;
+            let positions = adapter.open_positions(&owner_uid, &account_id).await
+                .map_err(|error| format!("authoritative position inventory unavailable after order lookup: {error}"))?;
+            if positions.iter().any(|position| position.validate(&broker_id, &account_id).is_err()
+                || position.observed_at_ms > now_ms
+                || now_ms.saturating_sub(position.observed_at_ms) > 5_000) {
+                return Err("provider position inventory is stale or mismatched after order lookup".into());
+            }
+            let position_docs = positions.iter().map(mongodb::bson::to_document)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|error| format!("provider position inventory serialization failed: {error}"))?;
             let reconciliation_state = match provider_state {
                 crate::broker_contract::BrokerOrderState::Accepted => "accepted",
                 crate::broker_contract::BrokerOrderState::Pending => "pending",
@@ -2579,6 +2622,10 @@ async fn reconcile_live_order_intent(
                     "reconciliation_state": reconciliation_state,
                     "provider_receipt": receipt_doc,
                     "provider_order_id": &receipt.broker_order_id,
+                    "provider_execution_reports": execution_docs,
+                    "provider_cumulative_fill_quantity": cumulative_fill_quantity.to_string(),
+                    "provider_reported_last_fill_quantity_sum": last_fill_quantity.to_string(),
+                    "provider_position_inventory": position_docs,
                     "provider_reconciled_at_ms": now_ms,
                     "last_reconciliation_error": mongodb::bson::Bson::Null,
                     "next_reconciliation_at_ms": now_ms.saturating_add(30_000),
