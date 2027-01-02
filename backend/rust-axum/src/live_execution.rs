@@ -2528,6 +2528,92 @@ async fn renew_live_order_queue_lease(
     }
 }
 
+/// Reconcile one ambiguous queue intent against the exact authenticated provider account.
+/// A provider None result is authoritative only under the BrokerAdapter complete-history contract.
+async fn reconcile_live_order_intent(
+    state: &AppState,
+    queue: &mongodb::Collection<Document>,
+    record: &Document,
+) -> Result<(), String> {
+    let intent_id = record.get_str("_id").map_err(|_| "queue intent identity is missing")?.to_owned();
+    let owner_uid = record.get_str("owner_uid").map_err(|_| "queue intent owner is missing")?.to_owned();
+    let submission = record.get_document("submission").map_err(|_| "queue submission is missing")
+        .and_then(|value| mongodb::bson::from_document::<BrokerOrderSubmission>(value.clone())
+            .map_err(|error| mongodb::bson::de::Error::custom(error.to_string())))?;
+    let broker_id = submission.broker_id.trim().to_owned();
+    let account_id = submission.order.account_id.trim().to_owned();
+    let client_order_id = submission.order.client_order_id.trim().to_owned();
+    if owner_uid.trim().is_empty() || broker_id.is_empty() || account_id.is_empty() || client_order_id.is_empty() {
+        return Err("exact owner/broker/account/client-order identity is incomplete".into());
+    }
+    let registered = state.broker_registry.resolve(&broker_id).map_err(|error| error.to_string())?;
+    registered.authorize_account(&owner_uid, &account_id, &state.broker_environment, &state.database)
+        .await.map_err(|error| format!("provider account authorization unavailable: {error}"))?;
+    let adapter = match registered.account_scoped_adapter(&owner_uid, &account_id, &state.database).await
+        .map_err(|error| format!("owner-scoped provider adapter unavailable: {error}"))? {
+        Some(adapter) => adapter,
+        None => registered,
+    };
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    match crate::broker_contract::lookup_order_by_client_order_id(
+        adapter.as_ref(), &owner_uid, &account_id, &client_order_id
+    ).await {
+        Ok(Some(receipt)) => {
+            let provider_state = receipt.normalized_state();
+            let receipt_doc = mongodb::bson::to_document(&receipt)
+                .map_err(|error| format!("provider receipt serialization failed: {error}"))?;
+            let reconciliation_state = match provider_state {
+                crate::broker_contract::BrokerOrderState::Accepted => "accepted",
+                crate::broker_contract::BrokerOrderState::Pending => "pending",
+                crate::broker_contract::BrokerOrderState::PartiallyFilled => "partially_filled",
+                crate::broker_contract::BrokerOrderState::Filled => "filled",
+                crate::broker_contract::BrokerOrderState::Rejected => "rejected",
+                crate::broker_contract::BrokerOrderState::Cancelled => "cancelled",
+                crate::broker_contract::BrokerOrderState::Expired => "expired",
+                crate::broker_contract::BrokerOrderState::Unknown => "unknown",
+            };
+            queue.update_one(
+                doc! { "_id": &intent_id, "status": "reconciliation_required" },
+                doc! { "$set": {
+                    "reconciliation_state": reconciliation_state,
+                    "provider_receipt": receipt_doc,
+                    "provider_order_id": &receipt.broker_order_id,
+                    "provider_reconciled_at_ms": now_ms,
+                    "last_reconciliation_error": mongodb::bson::Bson::Null,
+                    "next_reconciliation_at_ms": now_ms.saturating_add(30_000),
+                    "updated_at_ms": now_ms
+                }},
+                None,
+            ).await.map_err(|error| format!("provider reconciliation persistence failed: {error}"))?;
+        }
+        Ok(None) => {
+            let positions = adapter.open_positions(&owner_uid, &account_id).await
+                .map_err(|error| format!("authoritative position inventory unavailable: {error}"))?;
+            if positions.iter().any(|position| position.validate(&broker_id, &account_id).is_err()
+                || position.observed_at_ms > now_ms
+                || now_ms.saturating_sub(position.observed_at_ms) > 5_000) {
+                return Err("provider position inventory is stale or mismatched".into());
+            }
+            let matching_instrument_open = positions.iter().any(|position|
+                position.instrument_id.eq_ignore_ascii_case(&submission.order.instrument_id));
+            queue.update_one(
+                doc! { "_id": &intent_id, "status": "reconciliation_required" },
+                doc! { "$set": {
+                    "reconciliation_state": "order_absent_authoritatively",
+                    "provider_order_absent_confirmed": true,
+                    "provider_inventory_checked_at_ms": now_ms,
+                    "matching_instrument_position_open": matching_instrument_open,
+                    "next_reconciliation_at_ms": now_ms.saturating_add(30_000),
+                    "updated_at_ms": now_ms
+                }},
+                None,
+            ).await.map_err(|error| format!("absent-order reconciliation persistence failed: {error}"))?;
+        }
+        Err(error) => return Err(format!("provider order lookup did not produce authoritative evidence: {error}")),
+    }
+    Ok(())
+}
+
 /// One durable Live-owned queue is the only broker dispatch consumer. Each
 /// claim increments a fencing generation; the lease heartbeat renews only that
 /// generation. Expired in-flight submissions are never blindly replayed.
@@ -2583,6 +2669,44 @@ pub(crate) fn spawn_live_order_queue_worker(state: AppState) {
                 tracing::error!(error=%error, "expired Live order queue leases could not be fenced");
                 tokio::time::sleep(std::time::Duration::from_secs(2)).await;
                 continue;
+            }
+
+            // Reconcile ambiguous submissions before claiming any fresh intent.
+            // Every lookup is owner/account/client-ID scoped and rate-limited in Mongo.
+            match queue.find_one(
+                doc! {
+                    "status": "reconciliation_required",
+                    "$or": [
+                        { "next_reconciliation_at_ms": { "$lte": now_ms } },
+                        { "next_reconciliation_at_ms": { "$exists": false } }
+                    ]
+                },
+                Some(mongodb::options::FindOneOptions::builder()
+                    .sort(doc! { "reconciliation_required_at_ms": 1_i32 })
+                    .build()),
+            ).await {
+                Ok(Some(record)) => {
+                    if let Err(error) = reconcile_live_order_intent(&state, &queue, &record).await {
+                        let intent_id = record.get_str("_id").unwrap_or("unknown");
+                        tracing::warn!(intent_id, error=%error, "Live order intent remains unresolved; no replay will occur");
+                        let _ = queue.update_one(
+                            doc! { "_id": intent_id, "status": "reconciliation_required" },
+                            doc! { "$set": {
+                                "last_reconciliation_error": error,
+                                "next_reconciliation_at_ms": now_ms.saturating_add(30_000),
+                                "updated_at_ms": now_ms
+                            }},
+                            None,
+                        ).await;
+                    }
+                    continue;
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::error!(error=%error, "Live reconciliation queue scan failed");
+                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                    continue;
+                }
             }
 
             let candidate = match queue.find_one(
