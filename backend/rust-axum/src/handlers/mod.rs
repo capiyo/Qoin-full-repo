@@ -1275,7 +1275,7 @@ pub(crate) async fn persist_paper_account_checkpoint(
     }
 }
 #[derive(Clone, Debug)]
-struct PokeEventClaim { token: String, generation: i64 }
+pub(crate) struct PokeEventClaim { token: String, generation: i64 }
 
 async fn claim_poke_adaptive_event(
     s: &AppState, owner_uid: &str, session_key: &str, cycle_id: &str,
