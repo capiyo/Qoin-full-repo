@@ -221,11 +221,14 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null, marketProf
         : adaptive ? decision.directional_contributions?.[canonicalIndex]
         : trace?.directional_contribution;
     const adaptiveRaw = adaptive && canonicalIndex >= 0 ? decision.feature_values?.[canonicalIndex] : undefined;
-    const raw = engineState ? (finite(engineVariable?.value) ? engineVariable.value : null)
+    const engineAvailable = engineVariable?.available !== false;
+    const raw = engineState ? (engineAvailable && finite(engineVariable?.value) ? engineVariable.value : null)
       : profile ? null : finite(adaptiveRaw) ? adaptiveRaw : finite(traceRaw) ? traceRaw : finite(featureRaw) ? featureRaw : finite(inputRaw) ? inputRaw : null;
     const normalized = finite(attendedValue) ? attendedValue
-      : finite(traceNormalized) ? traceNormalized
-      : finite(traceClamped) ? traceClamped : null;
+      : engineState && engineAvailable && finite(engineVariable?.value) && Math.abs(engineVariable.value) <= 1
+        ? engineVariable.value
+        : finite(traceNormalized) ? traceNormalized
+        : finite(traceClamped) ? traceClamped : null;
     const clamped = profile || adaptive ? null : finite(traceClamped) ? traceClamped : null;
     const contribution = finite(traceContribution) ? traceContribution : null;
     const magnitude = normalized == null ? (contribution == null ? null : Math.abs(contribution)) : Math.abs(normalized);
