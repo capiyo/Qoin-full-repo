@@ -3,7 +3,7 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, View } from "react-
 import { Text } from "../components/Typography";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { colors } from "../theme";
-import { getQoinBrokerAccounts, getQoinBrokerPositions, getQoinBrokerAccountPurposeSelections, type QoinBrokerPosition } from "@qoin/core";
+import { getQoinBrokerAccounts, getQoinBrokerPositions, getQoinBrokerAccountPurposeSelections, getQoinTradingSessions, type QoinTradingSessionsResponse, type QoinBrokerPosition } from "@qoin/core";
 
 type PositionRow = QoinBrokerPosition & { account_name: string };
 
@@ -18,12 +18,14 @@ export function PositionsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [liveStatus, setLiveStatus] = useState<QoinTradingSessionsResponse | null>(null);
 
   const load = useCallback(async () => {
     setError("");
     setRefreshing(true);
     try {
-      const [accountResult, purposeResult] = await Promise.all([getQoinBrokerAccounts(), getQoinBrokerAccountPurposeSelections()]);
+      const [accountResult, purposeResult, sessionResult] = await Promise.all([getQoinBrokerAccounts(), getQoinBrokerAccountPurposeSelections(), getQoinTradingSessions()]);
+      setLiveStatus(sessionResult);
       const reportingSelection = purposeResult.items.find(item => item.purpose === "portfolio_reporting");
       const selectedKeys = new Set((reportingSelection?.accounts ?? []).map(account => account.broker_id + ":" + account.account_id));
       const activeAccounts = accountResult.items.filter(account => account.status === "active" && selectedKeys.has(account.broker_id + ":" + account.account_id));
@@ -51,6 +53,15 @@ export function PositionsScreen() {
           {refreshing ? <ActivityIndicator color={colors.accent} /> : <Text style={styles.refresh}>Refresh</Text>}
         </Pressable>
       </View>
+      {liveStatus ? <View style={styles.livePanel} accessibilityLabel="Live recovery status">
+        <Text style={styles.liveTitle}>Live recovery</Text>
+        <Text style={styles.liveText}>Recovery: {liveStatus.recovery_ready === true ? "Ready" : "Blocked or unknown"}</Text>
+        <Text style={styles.liveText}>Queue intents: {liveStatus.live_queue?.length ?? 0}</Text>
+        <Text style={styles.liveText}>Unresolved: {liveStatus.live_queue?.filter(item => ["processing", "reconciliation_required", "unknown"].includes((item.status ?? "").toLowerCase())).length ?? 0}</Text>
+        <Text style={styles.liveText}>Worker heartbeat: {liveStatus.live_worker_heartbeats?.some(item => (item.lease_expires_at_ms ?? 0) > Date.now()) ? "Active" : "Missing / expired"}</Text>
+        <Text style={styles.liveText}>Active alerts: {liveStatus.live_alerts?.length ?? 0}</Text>
+        {liveStatus.live_alerts?.slice(0, 5).map((alert, index) => <Text key={alert._id ?? index} style={styles.error}>{alert.severity ?? "Alert"} · {alert.message ?? alert.alert_type ?? "Live execution requires attention"}</Text>)}
+      </View> : null}
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       {loading ? <View style={styles.state}><ActivityIndicator color={colors.accent} /><Text style={styles.muted}>Loading broker-confirmed positions…</Text></View> : (
         <FlatList
@@ -92,6 +103,9 @@ const styles = StyleSheet.create({
   mark: { color: colors.textPrimary, fontWeight: "600" },
   pnl: { color: colors.textMuted, fontSize: 11, marginTop: 3 },
   error: { color: colors.bearish, fontSize: 12, marginBottom: 8 },
+  livePanel: { borderWidth: 1, borderColor: colors.border, borderRadius: 10, padding: 12, marginBottom: 12, gap: 5 },
+  liveTitle: { color: colors.textPrimary, fontSize: 14, fontWeight: "700" },
+  liveText: { color: colors.textMuted, fontSize: 11 },
   state: { flex: 1, alignItems: "center", justifyContent: "center", gap: 8 },
   empty: { flexGrow: 1, alignItems: "center", justifyContent: "center", padding: 24 },
 });
