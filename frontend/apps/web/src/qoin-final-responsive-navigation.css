@@ -1459,3 +1459,47 @@ html, body, #root, #app,
     color: #F0B90B !important;
   }
 }
+
+
+/* FINAL DESKTOP THEME CASCADE
+   The legacy desktop parity block above used high-specificity #FFFFFF !important
+   declarations. Earlier midnight rules could not beat that selector weight.
+   This terminal layer deliberately matches/exceeds those selectors and owns
+   the desktop canvas, columns, and their common card surfaces. */
+@media (min-width: 1000px) {
+  html[data-qoin-platform="desktop"] #root .qoin-shell,
+  html[data-qoin-platform="desktop"] #root .qoin-shell > .workspace,
+  html[data-qoin-platform="desktop"] #root .qoin-shell > .qoin-workspace,
+  html[data-qoin-platform="desktop"] #root .qoin-shell .workspace,
+  html[data-qoin-platform="desktop"] #root .qoin-shell .qoin-workspace,
+  html[data-qoin-platform="desktop"] #root .qoin-shell .qoin-home-columns,
+  html[data-qoin-platform="desktop"] #root .qoin-shell .home-column,
+  html[data-qoin-platform="desktop"] #root .qoin-shell .desktop-profile-column,
+  html[data-qoin-platform="desktop"] #root .qoin-shell .desktop-archive-column,
+  html[data-qoin-platform="desktop"] #root .qoin-shell .desktop-mechanics-dock {
+    background: #0B0E11 !important;
+    background-color: #0B0E11 !important;
+    color: #F0B90B !important;
+    border-color: #2B3139 !important;
+  }
+
+  html[data-qoin-platform="desktop"] #root .qoin-shell .desktop-profile-column .desktop-profile-identity,
+  html[data-qoin-platform="desktop"] #root .qoin-shell .desktop-profile-column .desktop-profile-details > div {
+    background: transparent !important;
+    border-color: #2B3139 !important;
+  }
+
+  html[data-qoin-platform="desktop"] #root .qoin-shell .desktop-archive-column :is(
+    .instrument-card,.qoin-instrument-card,.archive-swipe-card,
+    .archive-card-face,.archive-card-live-face,.archive-card-chart-face,
+    .archive-card-backtest-face,.explore-social-card,.explore-compact-card,
+    .qoin-demo-instrument,.algorithm-card,.coverage-card,.market-pulse-panel,
+    .explore-note,.empty-state,.archive-broker-section,.archive-broker-item
+  ) {
+    background: #11161C !important;
+    background-color: #11161C !important;
+    color: #F0B90B !important;
+    border-color: #2B3139 !important;
+    box-shadow: none !important;
+  }
+}
