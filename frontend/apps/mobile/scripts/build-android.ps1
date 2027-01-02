@@ -186,10 +186,6 @@ try {
         $GradlePropertiesPath = Join-Path $AndroidDir "gradle.properties"
         if (-not (Test-Path $GradlePropertiesPath)) { Stop-Build "Generated Gradle properties are missing: $GradlePropertiesPath" }
         $GradlePropertiesContent = [System.IO.File]::ReadAllText($GradlePropertiesPath)
-        # Balance Node and Gradle memory on constrained Windows build machines.
-        $GradlePropertiesPath = Join-Path $AndroidDir "gradle.properties"
-        if (-not (Test-Path $GradlePropertiesPath)) { Stop-Build "Generated Gradle properties are missing: $GradlePropertiesPath" }
-        $GradlePropertiesContent = [System.IO.File]::ReadAllText($GradlePropertiesPath)
         $GradleLines = [System.Collections.Generic.List[string]]::new()
         $HasGradleHeap = $false
         $HasJetifier = $false
@@ -824,4 +820,5 @@ finally {
     if ($Bstr -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($Bstr) }
     if ($SecurePassword) { $SecurePassword.Dispose() }
     $PlainPassword = $null
+    $env:NODE_OPTIONS = $PreviousNodeOptions
 }
