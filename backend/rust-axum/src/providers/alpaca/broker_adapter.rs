@@ -11,7 +11,7 @@ use zeroize::Zeroize;
 use crate::{
     broker_contract::{
         AssetClass, BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities,
-        BrokerExecutionReport, BrokerOrderReceipt, BrokerPositionSnapshot,
+        BrokerExecutionReport, BrokerOrderReceipt, BrokerPendingOrderSnapshot, BrokerPositionSnapshot,
         BrokerQuote, ContractError, DiscoveredBrokerAccount, InstrumentSpec, NormalizedOrder, OrderSide,
         OrderType, QuantityUnit,
     },
@@ -169,9 +169,42 @@ impl AlpacaBrokerAdapter {
     }
 
     async fn open_orders(&self, session: &AlpacaSession) -> Result<Vec<Value>, ContractError> {
-        let value = self.request(session, Method::GET, "/v2/orders",
-            &[("status","open".into()),("nested","true".into()),("limit","500".into())], None, false).await?;
-        value.as_array().cloned().ok_or_else(|| ContractError::Broker("Alpaca open orders response was not an array".into()))
+        // Alpaca caps one response page at 500. Continue with the last order
+        // ID as page_token so the account-wide recovery inventory is complete.
+        let mut rows = Vec::new();
+        let mut page_token: Option<String> = None;
+        let mut seen_ids = std::collections::HashSet::new();
+        for _ in 0..100 {
+            let mut params = vec![
+                ("status", "open".to_owned()),
+                ("nested", "true".to_owned()),
+                ("limit", "500".to_owned()),
+            ];
+            if let Some(token) = page_token.as_ref() {
+                params.push(("page_token", token.clone()));
+            }
+            let value = self.request(session, Method::GET, "/v2/orders", &params, None, false).await?;
+            let page = value.as_array().cloned()
+                .ok_or_else(|| ContractError::Broker("Alpaca open orders response was not an array".into()))?;
+            if page.is_empty() {
+                return Ok(rows);
+            }
+            let last_id = page.last().and_then(|order| Self::text(order, &["id"]))
+                .ok_or_else(|| ContractError::Broker("Alpaca open-order page omitted its final order ID".into()))?;
+            for order in page {
+                let id = Self::text(&order, &["id"])
+                    .ok_or_else(|| ContractError::Broker("Alpaca open order omitted its provider ID".into()))?;
+                if !seen_ids.insert(id) {
+                    return Err(ContractError::Broker("Alpaca open-order pagination repeated an order ID".into()));
+                }
+                rows.push(order);
+            }
+            if rows.len() % 500 != 0 {
+                return Ok(rows);
+            }
+            page_token = Some(last_id);
+        }
+        Err(ContractError::Broker("Alpaca open-order inventory exceeded the bounded pagination limit; completeness is unknown".into()))
     }
 
     fn position(account_id: &str, value: &Value, stop_loss: Option<Decimal>) -> Result<BrokerPositionSnapshot, ContractError> {
@@ -576,6 +609,56 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
         };
         result.validate().map_err(|error|ContractError::Broker(error.to_string()))?;
         Ok(result)
+    }
+
+    async fn pending_order_inventory(
+        &self,
+        owner_uid: &str,
+        account_id: &str,
+    ) -> Result<Vec<BrokerPendingOrderSnapshot>, ContractError> {
+        let session = self.session(owner_uid, account_id).await?;
+        let orders = self.open_orders(&session).await?;
+        let observed_at_ms = chrono::Utc::now().timestamp_millis();
+        let mut inventory = Vec::with_capacity(orders.len());
+        for order in orders {
+            let broker_order_id = Self::text(&order, &["id"])
+                .ok_or_else(|| ContractError::Broker("Alpaca open order omitted its provider ID".into()))?;
+            let client_order_id = Self::text(&order, &["client_order_id"])
+                .ok_or_else(|| ContractError::Broker("Alpaca open order omitted its client order ID".into()))?;
+            let instrument_id = Self::text(&order, &["symbol"])
+                .ok_or_else(|| ContractError::Broker("Alpaca open order omitted its instrument symbol".into()))?;
+            let provider_status = Self::text(&order, &["status"]).unwrap_or_default().to_ascii_lowercase();
+            let status = match provider_status.as_str() {
+                "partially_filled" => "partially_filled",
+                "new" | "accepted" | "pending_new" | "accepted_for_bidding" => "accepted",
+                "pending_cancel" | "pending_replace" | "held" => "pending",
+                other => return Err(ContractError::Broker(format!(
+                    "Alpaca returned an unrecognized open-order status {other:?}; inventory completeness is unknown"
+                ))),
+            };
+            let requested_quantity = Self::decimal(&order, &["qty"])
+                .filter(|value| *value > Decimal::ZERO)
+                .ok_or_else(|| ContractError::Broker("Alpaca open order requested quantity is invalid".into()))?;
+            let filled_quantity = Self::decimal(&order, &["filled_qty"])
+                .filter(|value| *value >= Decimal::ZERO)
+                .ok_or_else(|| ContractError::Broker("Alpaca open order filled quantity is invalid".into()))?;
+            let order_type = Self::text(&order, &["type"]).unwrap_or_default().to_ascii_lowercase();
+            let snapshot = BrokerPendingOrderSnapshot {
+                broker_id: "alpaca".into(),
+                account_id: account_id.into(),
+                broker_order_id,
+                client_order_id,
+                instrument_id,
+                status: status.into(),
+                requested_quantity,
+                filled_quantity,
+                is_protective: order_type.contains("stop") || order_type == "trailing_stop",
+                observed_at_ms,
+            };
+            snapshot.validate("alpaca", account_id)?;
+            inventory.push(snapshot);
+        }
+        Ok(inventory)
     }
 
     async fn discover_instruments(&self,owner_uid:&str,account_id:&str)->Result<Vec<String>,ContractError>{
