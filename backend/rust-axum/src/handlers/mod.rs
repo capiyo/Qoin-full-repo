@@ -1284,11 +1284,14 @@ pub(crate) async fn persist_paper_account_checkpoint(
 }
 async fn claim_poke_adaptive_event(
     s: &AppState, owner_uid: &str, session_key: &str, cycle_id: &str,
-    event: &MarketEvent,
+    stage: &str, event: &MarketEvent,
 ) -> Result<bool, String> {
+    // A provider event may require multiple durable effects. Keep each stage's
+    // idempotency identity separate so a paper-ledger claim cannot suppress
+    // its adaptive-checkpoint claim (or vice versa).
     let identity = doc! {
         "owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id,
-        "venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id,
+        "stage":stage,"venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id,
     };
     let mut row = identity.clone();
     row.insert("status","pending");
@@ -1310,11 +1313,11 @@ async fn claim_poke_adaptive_event(
 }
 async fn finish_poke_adaptive_event(
     s: &AppState, owner_uid: &str, session_key: &str, cycle_id: &str,
-    event: &MarketEvent, status: &str,
+    stage: &str, event: &MarketEvent, status: &str,
 ) -> Result<(), String> {
     s.paper_session_adaptive_events.update_one(
         doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id,
-            "venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id,"status":"pending"},
+            "stage":stage,"venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id,"status":"pending"},
         doc! {"$set":{"status":status,"completed_at":mongodb::bson::DateTime::now()}},None,
     ).await.map_err(|error| format!("Poke adaptive event ledger completion failed: {error}"))?;
     Ok(())
@@ -1327,7 +1330,7 @@ pub(crate) async fn persist_poke_adaptive_checkpoint(
 ) -> Result<(), String> {
     let cycle_id = session.cycle_id_owned()
         .ok_or_else(|| "Poke adaptive checkpoint has no cycle identity".to_owned())?;
-    if !claim_poke_adaptive_event(s, owner_uid, "active", &cycle_id, event).await? {
+    if !claim_poke_adaptive_event(s, owner_uid, "active", &cycle_id, "adaptive_checkpoint", event).await? {
         return Ok(());
     }
     let account_key = format!("{}::{}", event.venue, event.symbol);
@@ -1390,7 +1393,7 @@ pub(crate) async fn persist_poke_adaptive_checkpoint(
     update.insert("$addToSet", event_ids);
     let result = s.paper_sessions.update_one(filter, update, None).await;
     if matches!(&result, Ok(write) if write.matched_count == 1) {
-        finish_poke_adaptive_event(s, owner_uid, "active", &cycle_id, event, "applied").await?;
+        finish_poke_adaptive_event(s, owner_uid, "active", &cycle_id, "adaptive_checkpoint", event, "applied").await?;
         return Ok(());
     }
     // Reconcile an ambiguous retry by exact source identity. A later learner
@@ -1410,14 +1413,14 @@ pub(crate) async fn persist_poke_adaptive_checkpoint(
                         .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(event.event_id.as_str()))))
         });
     if already_applied {
-        finish_poke_adaptive_event(s, owner_uid, "active", &cycle_id, event, "applied").await?;
+        finish_poke_adaptive_event(s, owner_uid, "active", &cycle_id, "adaptive_checkpoint", event, "applied").await?;
         return Ok(());
     }
     if stored.as_ref().and_then(|document| document.get_document("accounts").ok())
         .and_then(|accounts| accounts.get_document(&account_key).ok())
         .and_then(|account| account.get_i64("last_adaptive_checkpoint_ts_ms").ok())
         .is_some_and(|watermark| watermark >= event.ts_ms) {
-        finish_poke_adaptive_event(s, owner_uid, "active", &cycle_id, event, "skipped").await?;
+        finish_poke_adaptive_event(s, owner_uid, "active", &cycle_id, "adaptive_checkpoint", event, "skipped").await?;
     }
     match result {
         Err(write_error) => Err(format!(
@@ -16460,7 +16463,7 @@ async fn persist_card_poke_adaptive_checkpoint(
 ) -> Result<(), String> {
     let cycle_id = session.cycle_id_owned()
         .ok_or_else(|| "instrument Poke adaptive checkpoint has no cycle identity".to_owned())?;
-    if !claim_poke_adaptive_event(s, owner_uid, session_key, &cycle_id, event).await? {
+    if !claim_poke_adaptive_event(s, owner_uid, session_key, &cycle_id, "adaptive_checkpoint", event).await? {
         return Ok(());
     }
     let account_key = format!("{}::{}", event.venue, event.symbol);
@@ -16524,7 +16527,7 @@ async fn persist_card_poke_adaptive_checkpoint(
     let result = s.paper_sessions.update_one(filter, update, None)
         .await.map_err(|error| format!("instrument Poke adaptive checkpoint failed: {error}"))?;
     if result.matched_count == 1 {
-        finish_poke_adaptive_event(s, owner_uid, session_key, &cycle_id, event, "applied").await?;
+        finish_poke_adaptive_event(s, owner_uid, session_key, &cycle_id, "adaptive_checkpoint", event, "applied").await?;
         return Ok(());
     }
     let stored = s.paper_sessions.find_one(
@@ -16541,14 +16544,14 @@ async fn persist_card_poke_adaptive_checkpoint(
                         .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(event.event_id.as_str()))))
         });
     if already_applied {
-        finish_poke_adaptive_event(s, owner_uid, session_key, &cycle_id, event, "applied").await?;
+        finish_poke_adaptive_event(s, owner_uid, session_key, &cycle_id, "adaptive_checkpoint", event, "applied").await?;
         Ok(())
     } else {
         if stored.as_ref().and_then(|document| document.get_document("accounts").ok())
             .and_then(|accounts| accounts.get_document(&account_key).ok())
             .and_then(|account| account.get_i64("last_adaptive_checkpoint_ts_ms").ok())
             .is_some_and(|watermark| watermark >= event.ts_ms) {
-            finish_poke_adaptive_event(s, owner_uid, session_key, &cycle_id, event, "skipped").await?;
+            finish_poke_adaptive_event(s, owner_uid, session_key, &cycle_id, "adaptive_checkpoint", event, "skipped").await?;
         }
         Err("instrument Poke adaptive checkpoint was fenced by a newer tick or lifecycle change".to_owned())
     }
@@ -16605,7 +16608,7 @@ async fn persist_card_poke_event_session(
         .and_then(|accounts| accounts.get_document(&account_key).ok())
         .and_then(|account| account.get_i64("last_adaptive_checkpoint_ts_ms").ok())
         .is_some_and(|watermark| watermark >= event.ts_ms) {
-        finish_poke_adaptive_event(s, owner_uid, session_key, &cycle_id, event, "skipped").await?;
+        finish_poke_adaptive_event(s, owner_uid, session_key, &cycle_id, "adaptive_checkpoint", event, "skipped").await?;
     }
     match result {
         Err(error) => Err(format!(
