@@ -1173,3 +1173,121 @@ html, body, #root, #app,
     border-radius: 0 !important;
   }
 }
+
+/* Authoritative mobile header layout. The actual DOM nests brand, broker
+   directory, quick actions and account controls inside .topbar-main-row.
+   Keep identity on row one and the four primary actions on row two. */
+@media (max-width: 999px) {
+  #root .qoin-shell > header.topbar {
+    display: flex !important;
+    flex: 0 0 100px !important;
+    width: 100% !important;
+    height: 100px !important;
+    min-height: 100px !important;
+    max-height: 100px !important;
+    padding: max(5px, env(safe-area-inset-top)) 14px 6px !important;
+    box-sizing: border-box !important;
+    overflow: visible !important;
+  }
+  #root .qoin-shell > header.topbar > .topbar-main-row {
+    display: grid !important;
+    flex: 1 1 auto !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    grid-template-columns: minmax(0, 1fr) 40px !important;
+    grid-template-rows: 52px 34px !important;
+    grid-template-areas: "brand profile" "actions actions" !important;
+    align-items: center !important;
+    justify-content: stretch !important;
+    column-gap: 10px !important;
+    row-gap: 2px !important;
+    overflow: visible !important;
+  }
+  #root .qoin-shell > header.topbar > .topbar-main-row > .brand {
+    grid-area: brand !important;
+    display: inline-flex !important;
+    justify-self: start !important;
+    align-self: center !important;
+    width: max-content !important;
+    height: 42px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    font-size: 23px !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+  }
+  #root .qoin-shell > header.topbar .topbar-main-row > .header-broker-access {
+    display: none !important;
+  }
+  #root .qoin-shell > header.topbar .topbar-main-row > .header-quick-actions {
+    grid-area: actions !important;
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 34px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    gap: 6px !important;
+    overflow: visible !important;
+  }
+  #root .qoin-shell > header.topbar .header-quick-actions > .header-quick-action {
+    display: inline-flex !important;
+    flex: initial !important;
+    justify-content: center !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 32px !important;
+    min-height: 32px !important;
+    margin: 0 !important;
+    padding: 0 3px !important;
+    color: #F0B90B !important;
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    text-transform: lowercase !important;
+    white-space: nowrap !important;
+  }
+  #root .qoin-shell > header.topbar .topbar-main-row > .topbar-right {
+    grid-area: profile !important;
+    display: flex !important;
+    justify-self: end !important;
+    align-self: center !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    width: 40px !important;
+    min-width: 40px !important;
+    height: 44px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    gap: 0 !important;
+  }
+  #root .qoin-shell > header.topbar .topbar-right > .header-notifications {
+    display: none !important;
+  }
+  #root .qoin-shell > header.topbar .topbar-right > .avatar {
+    display: flex !important;
+    flex: 0 0 38px !important;
+    width: 38px !important;
+    height: 38px !important;
+    min-width: 38px !important;
+    min-height: 38px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 1px solid #F0B90B !important;
+    border-radius: 50% !important;
+    overflow: hidden !important;
+  }
+  #root .qoin-shell > header.topbar .topbar-right > .avatar img {
+    display: block !important;
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: cover !important;
+  }
+}
+@media (max-width: 370px) {
+  #root .qoin-shell > header.topbar { padding-right: 10px !important; padding-left: 10px !important; }
+  #root .qoin-shell > header.topbar .header-quick-actions { gap: 2px !important; }
+  #root .qoin-shell > header.topbar .header-quick-actions > .header-quick-action { font-size: 10px !important; }
+}
