@@ -84,7 +84,16 @@ try {
   writeFileSync(redirectsPath, redirects, "utf8");
   console.log(`==> Production build verified: ${DIST_DIR}`);
 
-  run(PNPM, ["--package=netlify-cli", "dlx", "netlify", "deploy", "--prod", "--dir", DIST_DIR, "--site", NETLIFY_SITE_ID]);
+  // Run Netlify from the web app directory so pnpm never asks which
+  // workspace project to select. CI mode disables interactive prompts.
+  run(
+    PNPM,
+    ["dlx", "netlify-cli", "deploy", "--prod", "--dir", DIST_DIR, "--site", NETLIFY_SITE_ID, "--yes"],
+    {
+      cwd: WEB_DIR,
+      env: { ...process.env, CI: "true", NETLIFY_SITE_ID },
+    }
+  );
   console.log("==> Netlify production deployment completed.");
 } catch (error) {
   console.error(`ERROR: ${error.message}`);
