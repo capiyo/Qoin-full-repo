@@ -6399,6 +6399,10 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
                         persist_broker_execution_reports(
                             &state.database, &owner_uid, &receipt, reports, submission.order.quantity
                         ).await?;
+                        crate::live_execution::persist_scoped_live_execution_accounting(
+                            &state, adapter.as_ref(), &owner_uid, &receipt,
+                            &submission.order.instrument_id, submission.order.side, reports,
+                        ).await?;
                     }
                     let durable_reports = load_persisted_broker_execution_reports(
                         &state.database, &owner_uid, &receipt
@@ -7050,6 +7054,18 @@ pub(crate) async fn reconcile_live_order(
                     "broker execution reports could not be durably persisted");
                 return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
                     "error":"broker was queried but execution events were not durably recorded; reconciliation remains required",
+                    "client_order_id":client_order_id,
+                    "reconciliation_required":true
+                })));
+            }
+            if let Err(error) = crate::live_execution::persist_scoped_live_execution_accounting(
+                &s, adapter.as_ref(), &owner_uid, &receipt,
+                &submission.order.instrument_id, submission.order.side, &execution_reports,
+            ).await {
+                tracing::error!(error=%error, client_order_id=%client_order_id,
+                    "provider execution reports could not be appended to scoped FIFO accounting");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"provider executions are durable but scoped accounting is incomplete; reconciliation remains required",
                     "client_order_id":client_order_id,
                     "reconciliation_required":true
                 })));
