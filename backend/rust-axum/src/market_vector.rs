@@ -4,6 +4,21 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use super::{MarketEvent, SymbolState};
 
+/// Serialize a market vector with the BSON DateTime required by MongoDB TTL.
+/// `available_at_ms` is event availability metadata (an integer), not a TTL
+/// field; MongoDB TTL indexes only expire BSON Date values.
+pub(crate) fn market_vector_document(
+    vector: &MarketVector,
+    stored_at_ms: i64,
+) -> Result<mongodb::bson::Document, mongodb::bson::ser::Error> {
+    let mut document = mongodb::bson::to_document(vector)?;
+    document.insert(
+        "stored_at",
+        mongodb::bson::DateTime::from_millis(stored_at_ms),
+    );
+    Ok(document)
+}
+
 fn mean(values: &[f64]) -> Option<f64> {
     if values.is_empty() { return None; }
     let value = values.iter().sum::<f64>() / values.len() as f64;
@@ -290,6 +305,21 @@ mod tests {
             spread_bps: Some(2.0), spread_age_ms: Some(1_000),
         }, &EngineConfig::default(), false).unwrap();
         (event, state, signal)
+    }
+
+    #[test]
+    fn persisted_market_vector_has_a_bson_datetime_ttl_timestamp() {
+        let (event, state, signal) = book_event("binance_usdm", 1_700_000_000_000);
+        let vector = build_market_vector(&event, &state, &signal, event.ts_ms + 5, &[])
+            .expect("valid market vector");
+        let stored_at_ms = 1_700_000_000_123_i64;
+        let document = market_vector_document(&vector, stored_at_ms)
+            .expect("market vector serializes with TTL timestamp");
+        assert_eq!(
+            document.get_datetime("stored_at").expect("BSON DateTime stored_at").timestamp_millis(),
+            stored_at_ms,
+        );
+        assert_eq!(document.get_i64("available_at_ms").unwrap(), event.ts_ms + 5);
     }
 
     #[test]
