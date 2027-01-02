@@ -1378,3 +1378,84 @@ html, body, #root, #app,
   border-radius: 0 !important;
   text-decoration: none !important;
 }
+
+/* QOIN DESKTOP MIDNIGHT CANVAS — final override for legacy light workspace rules.
+   Desktop browser and Tauri share this workspace; mobile keeps its own rules. */
+@media (min-width: 1000px) {
+  html[data-qoin-platform="desktop"],
+  html[data-qoin-platform="desktop"] body,
+  html[data-qoin-platform="desktop"] #root,
+  html[data-qoin-platform="desktop"] #root .qoin-shell {
+    color-scheme: dark !important;
+    background: #0B0E11 !important;
+    background-color: #0B0E11 !important;
+    color: #EAECEF !important;
+  }
+  html[data-qoin-platform="desktop"] #root .qoin-shell > .topbar,
+  html[data-qoin-platform="desktop"] #root .qoin-shell > .qoin-workspace,
+  html[data-qoin-platform="desktop"] #root .qoin-workspace > .desktop-profile-column,
+  html[data-qoin-platform="desktop"] #root .qoin-workspace > .desktop-archive-column,
+  html[data-qoin-platform="desktop"] #root .qoin-workspace > .desktop-mechanics-dock {
+    background: #0B0E11 !important;
+    background-color: #0B0E11 !important;
+    color: #EAECEF !important;
+  }
+  html[data-qoin-platform="desktop"] #root .qoin-workspace > .desktop-profile-column,
+  html[data-qoin-platform="desktop"] #root .qoin-workspace > .desktop-archive-column {
+    border-color: #242A33 !important;
+  }
+  html[data-qoin-platform="desktop"] #root .desktop-profile-column :is(h1,h2,h3,h4,strong,b),
+  html[data-qoin-platform="desktop"] #root .desktop-archive-column :is(h1,h2,h3,h4,strong,b),
+  html[data-qoin-platform="desktop"] #root .desktop-profile-column .desktop-profile-details > div > strong,
+  html[data-qoin-platform="desktop"] #root .desktop-profile-column .desktop-profile-copy strong,
+  html[data-qoin-platform="desktop"] #root .desktop-archive-column .asset-copy strong,
+  html[data-qoin-platform="desktop"] #root .desktop-archive-column .instrument-list-value strong {
+    color: #EAECEF !important;
+  }
+  html[data-qoin-platform="desktop"] #root .desktop-profile-column :is(p,small,label,span),
+  html[data-qoin-platform="desktop"] #root .desktop-archive-column :is(p,small,label,.asset-copy small),
+  html[data-qoin-platform="desktop"] #root .desktop-profile-column .desktop-profile-details > div > span {
+    color: #848E9C !important;
+  }
+  html[data-qoin-platform="desktop"] #root .desktop-profile-column .desktop-profile-details > div,
+  html[data-qoin-platform="desktop"] #root .desktop-profile-column .desktop-profile-identity {
+    border-color: #242A33 !important;
+  }
+  html[data-qoin-platform="desktop"] #root .desktop-archive-column :is(
+    .instrument-card,.qoin-instrument-card,.archive-swipe-card,.archive-card-face,
+    .archive-card-live-face,.archive-card-chart-face,.archive-card-backtest-face,
+    .explore-social-card,.explore-compact-card,.qoin-demo-instrument,.demo-chat-item
+  ) {
+    background: transparent !important;
+    background-color: transparent !important;
+    border-color: #242A33 !important;
+    box-shadow: none !important;
+    color: #EAECEF !important;
+  }
+  html[data-qoin-platform="desktop"] #root .desktop-archive-column :is(
+    .instrument-card,.qoin-instrument-card,.archive-swipe-card,.explore-social-card,
+    .explore-compact-card,.qoin-demo-instrument,.demo-chat-item
+  ) :is(h1,h2,h3,h4,strong,b) {
+    color: #EAECEF !important;
+  }
+  html[data-qoin-platform="desktop"] #root .desktop-archive-column :is(
+    .instrument-card,.qoin-instrument-card,.archive-swipe-card,.explore-social-card,
+    .explore-compact-card,.qoin-demo-instrument,.demo-chat-item
+  ) :is(p,small,label,span) {
+    color: #848E9C !important;
+  }
+  html[data-qoin-platform="desktop"] #root .desktop-archive-column :is(input,select,textarea) {
+    color-scheme: dark !important;
+    background: #181A20 !important;
+    background-color: #181A20 !important;
+    color: #EAECEF !important;
+    border-color: #2B3139 !important;
+  }
+  html[data-qoin-platform="desktop"] #root .desktop-archive-column :is(button,.secondary-button) {
+    color: #EAECEF !important;
+  }
+  html[data-qoin-platform="desktop"] #root .desktop-archive-column .instrument-list-value small,
+  html[data-qoin-platform="desktop"] #root .desktop-profile-column a {
+    color: #F0B90B !important;
+  }
+}
