@@ -781,6 +781,140 @@ fn build_aggregate_risk_request(
     })
 }
 
+/// Convert complete provider execution reports into the immutable, tenant-scoped
+/// FIFO accounting journal. Provider fees are never defaulted to zero: absent
+/// fees remain unknown and therefore keep daily-loss reconstruction incomplete.
+async fn persist_scoped_live_execution_accounting(
+    state: &AppState,
+    adapter: &dyn crate::broker_contract::BrokerAdapter,
+    owner_uid: &str,
+    receipt: &crate::broker_contract::BrokerOrderReceipt,
+    instrument_id: &str,
+    side: crate::broker_contract::OrderSide,
+    reports: &[crate::broker_contract::BrokerExecutionReport],
+) -> Result<(), String> {
+    if reports.is_empty() {
+        return Ok(());
+    }
+    let account = adapter.account_snapshot(owner_uid, &receipt.account_id).await
+        .map_err(|error| format!("account currency unavailable for execution accounting: {error}"))?;
+    if !account.broker_id.eq_ignore_ascii_case(&receipt.broker_id)
+        || account.account_id != receipt.account_id
+        || account.validate().is_err()
+    {
+        return Err("execution accounting account snapshot is invalid or belongs to another account".into());
+    }
+    let instrument = adapter.instrument_spec(owner_uid, &receipt.account_id, instrument_id).await
+        .map_err(|error| format!("instrument contract specification unavailable for execution accounting: {error}"))?;
+    instrument.validate().map_err(|error| format!("execution accounting instrument specification is invalid: {error}"))?;
+    if !instrument.broker_id.eq_ignore_ascii_case(&receipt.broker_id)
+        || instrument.instrument_id != instrument_id
+    {
+        return Err("execution accounting instrument specification is scoped to another broker or instrument".into());
+    }
+
+    let fills = state.database.collection::<Document>("broker_execution_ledger");
+    let fee_evidence = state.database.collection::<Document>("broker_execution_fee_evidence");
+    let fee_conversions = state.database.collection::<Document>("broker_execution_fee_conversion_evidence");
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    for report in reports {
+        if !report.broker_id.eq_ignore_ascii_case(&receipt.broker_id)
+            || report.account_id != receipt.account_id
+            || report.broker_order_id != receipt.broker_order_id
+            || report.execution_id.trim().is_empty()
+            || report.last_fill_quantity <= Decimal::ZERO
+            || report.last_fill_price <= Decimal::ZERO
+            || report.event_time_ms <= 0
+            || report.event_time_ms > now_ms
+        {
+            return Err("provider execution report failed scoped accounting identity/economics validation".into());
+        }
+        let fee = match (report.fee_amount, report.fee_currency.as_deref()) {
+            (Some(amount), Some(currency)) => {
+                if amount < Decimal::ZERO || currency.trim().is_empty() {
+                    return Err("provider fee evidence is negative or has no currency; refusing to normalize it".into());
+                }
+                let position_id = report.provider_position_id.as_deref()
+                    .filter(|value| !value.trim().is_empty())
+                    .ok_or_else(|| "provider fee evidence has no exact native position identity".to_owned())?;
+                let (rate, source_id, observed_at_ms) =
+                    if currency.eq_ignore_ascii_case(&account.account_currency) {
+                        (Decimal::ONE, "same_currency_identity".to_owned(), now_ms)
+                    } else {
+                        let quote = adapter.authenticated_fx_quote(
+                            owner_uid, &receipt.account_id, currency, &account.account_currency,
+                        ).await.map_err(|error|
+                            format!("authenticated fee FX conversion unavailable for {currency}/{}: {error}", account.account_currency)
+                        )?;
+                        crate::execution_accounting::resolve_broker_fee_fx_quote(
+                            owner_uid, &receipt.broker_id, &receipt.account_id,
+                            currency, &account.account_currency, Some(&quote), now_ms,
+                        ).map_err(|error| format!("fee FX provenance validation failed: {error}"))?
+                    };
+                crate::execution_accounting::persist_execution_fee_evidence(
+                    &fee_evidence,
+                    &crate::execution_accounting::ExecutionFeeEvidence {
+                        owner_uid: owner_uid.to_owned(),
+                        broker_id: receipt.broker_id.to_ascii_lowercase(),
+                        account_id: receipt.account_id.clone(),
+                        instrument_id: instrument_id.to_owned(),
+                        provider_position_id: position_id.to_owned(),
+                        execution_id: report.execution_id.clone(),
+                        amount,
+                        currency: currency.trim().to_ascii_uppercase(),
+                        observed_at_ms: report.event_time_ms,
+                    },
+                ).await.map_err(|error| format!("immutable provider fee evidence persistence failed: {error}"))?;
+                crate::execution_accounting::persist_execution_fee_conversion_evidence_at(
+                    &fee_evidence,
+                    &fee_conversions,
+                    &crate::execution_accounting::ExecutionFeeConversionEvidence {
+                        owner_uid: owner_uid.to_owned(),
+                        broker_id: receipt.broker_id.to_ascii_lowercase(),
+                        account_id: receipt.account_id.clone(),
+                        instrument_id: instrument_id.to_owned(),
+                        provider_position_id: position_id.to_owned(),
+                        execution_id: report.execution_id.clone(),
+                        fee_currency: currency.trim().to_ascii_uppercase(),
+                        account_currency: account.account_currency.trim().to_ascii_uppercase(),
+                        source_id: source_id.clone(),
+                        rate,
+                        observed_at_ms,
+                    },
+                    now_ms,
+                ).await.map_err(|error| format!("immutable fee FX provenance persistence failed: {error}"))?;
+                Some(crate::execution_accounting::FillFee {
+                    amount,
+                    currency: currency.trim().to_ascii_uppercase(),
+                    to_account_rate: rate,
+                    conversion_observed_at_ms: observed_at_ms,
+                })
+            }
+            (None, None) => None,
+            _ => return Err("provider fee amount and fee currency must either both be present or both be absent".into()),
+        };
+        let fill = crate::execution_accounting::VerifiedFill {
+            execution_id: report.execution_id.clone(),
+            account_id: receipt.account_id.clone(),
+            instrument_id: instrument_id.to_owned(),
+            side: match side {
+                crate::broker_contract::OrderSide::Buy => crate::execution_accounting::FillSide::Buy,
+                crate::broker_contract::OrderSide::Sell => crate::execution_accounting::FillSide::Sell,
+            },
+            quantity: report.last_fill_quantity,
+            price: report.last_fill_price,
+            contract_multiplier: instrument.contract_multiplier,
+            account_currency: account.account_currency.trim().to_ascii_uppercase(),
+            fee,
+            observed_at_ms: report.event_time_ms,
+        };
+        crate::execution_accounting::persist_scoped_verified_fill(
+            &fills, owner_uid, &receipt.broker_id.to_ascii_lowercase(), &fill,
+        ).await.map_err(|error| format!("immutable scoped execution journal append failed: {error}"))?;
+    }
+    Ok(())
+}
+
 async fn load_owner_portfolio_snapshot(
     state: &AppState,
     owner_uid: &str,
