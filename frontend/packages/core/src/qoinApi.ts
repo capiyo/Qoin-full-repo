@@ -2413,6 +2413,7 @@ export type QoinTradingSessionsResponse = {
   live_queue?: QoinLiveQueueItem[];
   live_alerts?: QoinLiveSessionAlert[];
   live_worker_heartbeats?: QoinLiveWorkerHeartbeat[];
+  worker_heartbeat_active?: boolean;
   recovery_ready?: boolean;
   server_authoritative: true;
 };
