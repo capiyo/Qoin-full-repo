@@ -55,7 +55,7 @@ async fn cached_round_trip_commission_bps(
         key.account.len(), key.account, key.instrument.len(), key.instrument,
     );
     let collection = state.database.collection::<Document>("broker_commission_schedule_cache");
-    let filter = doc! { "_id": &cache_id };
+    let mut filter = doc! { "_id": &cache_id };
     if let Ok(Some(cached)) = collection.find_one(filter.clone(), None).await {
         let observed_at_ms = cached.get_i64("observed_at_ms").ok()?;
         let available = cached.get_bool("available").ok()?;
@@ -16678,7 +16678,7 @@ async fn persist_card_poke_session(
     // Lifecycle transitions must not replace a card session while an event
     // worker owns any stage lease. The replacement carries forward the marker
     // document so a completed event's fencing evidence is never erased.
-    let lifecycle_filter = doc! {
+    let mut lifecycle_filter = doc! {
         "owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id.clone(),
         "active":true,"paused":expected_paused,
         "$and":[
@@ -16833,7 +16833,7 @@ async fn persist_card_poke_event_session(
         .ok_or_else(|| "instrument Poke event has no cycle identity".to_owned())?;
     renew_poke_event_claim(s, owner_uid, session_key, &cycle_id_str,
         "paper_event", event, claim).await?;
-    let marker_filter = doc! {
+    let mut marker_filter = doc! {
         "owner_uid":owner_uid,"session_key":session_key,"cycle_id":&cycle_id,
         "active":true,"paused":paused,
         "poke_claims.paper_event.token":&claim.token,
