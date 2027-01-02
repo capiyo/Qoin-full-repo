@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { clearQoinPrivateCache } from "@qoin/cache";
+import { DEMO_ARCHIVE } from "@qoin/core";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
 import { getQoinCostScheduleRows, getQoinAlgorithmDecision, getQoinAlgorithmSelections, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinBrokerAccountInstruments, getQoinBrokerAccountPurposeSelections, putQoinBrokerAccountPurposeSelection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinPokeConfig, saveQoinPokeConfig, startQoinPoke, pauseQoinPoke, resumeQoinPoke, stopQoinPoke, getQoinPokeSession, getQoinPokeSessionHistory, getQoinInstrumentPoke, startQoinInstrumentPoke, pauseQoinInstrumentPoke, resumeQoinInstrumentPoke, stopQoinInstrumentPoke, type QoinInstrumentPokeSnapshot, type QoinPokeSessionSnapshot, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, type QoinPaperAccountConfig, type QoinCostField, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences, type QoinBrokerAccountPurpose } from "@qoin/core";
@@ -85,14 +86,21 @@ type Instrument = {
 
 
 
-const DEMO_ARCHIVE_INSTRUMENTS: Instrument[] = [
-  { symbol: "EURUSD", name: "EUR/USD", market: "FX", engineSymbol: "EURUSD", description: "Sample archive instrument · Forex mechanics preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, color: "#F0B90B", demo: true, demoPrice: 1.0842 },
-  { symbol: "GBPUSD", name: "GBP/USD", market: "FX", engineSymbol: "GBPUSD", description: "Sample archive instrument · Forex mechanics preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, color: "#F0B90B", demo: true, demoPrice: 1.2715 },
-  { symbol: "AAPL", name: "Apple", market: "Equities", engineSymbol: "AAPL", description: "Sample archive instrument · stock mechanics preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, color: "#F0B90B", demo: true, demoPrice: 245.0 },
-  { symbol: "MSFT", name: "Microsoft", market: "Equities", engineSymbol: "MSFT", description: "Sample archive instrument · stock mechanics preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, color: "#F0B90B", demo: true, demoPrice: 430.0 },
-  { symbol: "XAUUSD", name: "Gold", market: "Derivatives", engineSymbol: "XAUUSD", description: "Sample archive instrument · commodity mechanics preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, color: "#F0B90B", demo: true, demoPrice: 2650.0 },
-  { symbol: "NAS100", name: "Nasdaq 100", market: "Derivatives", engineSymbol: "NAS100", description: "Sample archive instrument · index mechanics preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, color: "#F0B90B", demo: true, demoPrice: 21000.0 },
-];
+const DEMO_ARCHIVE_INSTRUMENTS: Instrument[] = DEMO_ARCHIVE.map((item) => ({
+  symbol: item.symbol.replaceAll("/", ""),
+  name: item.name,
+  market: ({ crypto: "Crypto", equity: "Equities", commodity: "Commodities", fx: "FX", index: "Indices" } as const)[item.assetClass],
+  engineSymbol: item.symbol.replaceAll("/", ""),
+  description: item.thesis,
+  venue: item.venue,
+  engineVenue: "demo",
+  provider: "Qoin demo archive",
+  providerStatus: "Sample data · not a live quote",
+  quoteCurrency: item.quote,
+  archived: true,
+  color: "#F0B90B",
+  demo: true,
+}));
 
 type Tab = "Archive" | "Explore";
 type ExploreComment = { id:string; author:string; body:string; createdAt:number };
