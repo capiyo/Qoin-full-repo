@@ -407,6 +407,21 @@ function historicalProviderId(provider: string, _venue: string): string {
 function localDateTimeValue(date:Date):string {
   return new Date(date.getTime()-date.getTimezoneOffset()*60_000).toISOString().slice(0,16);
 }
+function providerLogoUrl(provider?: string, venue?: string): string | undefined {
+  const identity = (provider || venue || "").toLowerCase();
+  const domains: Array<[RegExp, string]> = [
+    [/binance/, "binance.com"], [/exness/, "exness.com"], [/alpaca/, "alpaca.markets"],
+    [/oanda/, "oanda.com"], [/ctrader|spotware/, "ctrader.com"], [/\big\b|ig markets/, "ig.com"],
+    [/kraken/, "kraken.com"], [/coinbase/, "coinbase.com"], [/bybit/, "bybit.com"],
+    [/okx/, "okx.com"], [/bitget/, "bitget.com"], [/interactive brokers|\bibkr\b/, "interactivebrokers.com"],
+    [/tradier/, "tradier.com"], [/capital\.com|capitalcom/, "capital.com"], [/pepperstone/, "pepperstone.com"],
+    [/\bxm\b/, "xm.com"], [/forex\.com/, "forex.com"], [/\bderiv\b/, "deriv.com"],
+    [/tastytrade/, "tastytrade.com"],
+  ];
+  const match = domains.find(([pattern]) => pattern.test(identity));
+  return match ? "https://www.google.com/s2/favicons?domain=" + match[1] + "&sz=128" : undefined;
+}
+
 function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector, archiveFeatures = false, showValidatedOpportunity = false }: {
   item: Instrument; onOpen: () => void;
   live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] };
@@ -528,7 +543,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
       <div className="market-card-content">
         <header className="market-card-meta">
           <div className="market-card-identity">
-            <span className="market-card-avatar" aria-hidden="true">{item.symbol.slice(0, 1)}</span>
+            <span className="market-card-avatar" aria-hidden="true">{item.symbol.slice(0, 1)}{providerLogoUrl(item.provider, item.venue) ? <img src={providerLogoUrl(item.provider, item.venue)} alt="" loading="lazy" onError={event => { event.currentTarget.style.display = "none"; }} /> : null}</span>
             <span className="market-card-name">
               <strong>{item.name}</strong>
               <small>{item.symbol}</small>
@@ -2198,7 +2213,7 @@ export default function App() {
           </div>
         </aside>
         <section className="desktop-mechanics-dock" aria-label="Mechanics">
-          {selected ? <MechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} symbol={selected.symbol} instrumentId={selected.engineSymbol} market={selected.market} name={selected.name} demo={selected.demo} demoPrice={selected.demoPrice} onBack={closeInstrument} /> : (
+          {selected ? <MechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} symbol={selected.symbol} instrumentId={selected.engineSymbol} market={selected.market} name={selected.name} provider={selected.provider} venue={selected.venue} demo={selected.demo} demoPrice={selected.demoPrice} onBack={closeInstrument} /> : (
             <div className="desktop-mechanics-empty" aria-hidden="true" />
           )}
         </section>
