@@ -3386,16 +3386,25 @@ pub(crate) fn spawn_live_order_queue_worker(state: AppState) {
                     None => registered,
                 };
                 let observed_at_ms = chrono::Utc::now().timestamp_millis();
-                let account = adapter.account_snapshot(&owner_uid, &submission.order.account_id).await
-                    .map_err(|error| format!("recovery baseline account snapshot unavailable: {error}"))?;
-                account.validate().map_err(|error| format!("recovery baseline account snapshot invalid: {error}"))?;
-                if !account.broker_id.eq_ignore_ascii_case(&submission.broker_id)
-                    || account.account_id != submission.order.account_id
-                    || account.observed_at_ms > observed_at_ms
-                    || observed_at_ms.saturating_sub(account.observed_at_ms) > 5_000
-                {
-                    return Err("recovery baseline account snapshot is stale or mismatched".to_owned());
-                }
+                let account = match adapter.account_snapshot(&owner_uid, &submission.order.account_id).await {
+                    Ok(account) => {
+                        account.validate().map_err(|error| format!("recovery baseline account snapshot invalid: {error}"))?;
+                        if !account.broker_id.eq_ignore_ascii_case(&submission.broker_id)
+                            || account.account_id != submission.order.account_id
+                            || account.observed_at_ms > observed_at_ms
+                            || observed_at_ms.saturating_sub(account.observed_at_ms) > 5_000
+                        {
+                            return Err("recovery baseline account snapshot is stale or mismatched".to_owned());
+                        }
+                        Some(account)
+                    }
+                    Err(error) if submission.order.reduce_only => {
+                        tracing::warn!(broker_id=%submission.broker_id, account_id=%submission.order.account_id,
+                            error=%error, "Reduce-only Live baseline continues without account valuation snapshot");
+                        None
+                    }
+                    Err(error) => return Err(format!("recovery baseline account snapshot unavailable: {error}")),
+                };
                 let spec = adapter.instrument_spec(
                     &owner_uid, &submission.order.account_id, &submission.order.instrument_id,
                 ).await.map_err(|error| format!("recovery baseline instrument contract unavailable: {error}"))?;
@@ -3418,7 +3427,7 @@ pub(crate) fn spawn_live_order_queue_worker(state: AppState) {
                 }
                 let pending = adapter.pending_order_inventory(&owner_uid, &submission.order.account_id).await
                     .map_err(|error| format!("recovery baseline pending-order inventory unavailable: {error}"))?;
-                if pending.len() != account.pending_orders {
+                if account.as_ref().is_some_and(|snapshot| pending.len() != snapshot.pending_orders) {
                     return Err("recovery baseline pending-order inventory does not match account snapshot count".to_owned());
                 }
                 for order in &pending {
@@ -3430,8 +3439,9 @@ pub(crate) fn spawn_live_order_queue_worker(state: AppState) {
                         return Err("recovery baseline pending-order inventory is stale".to_owned());
                     }
                 }
-                let account_doc = mongodb::bson::to_document(&account)
-                    .map_err(|error| format!("recovery baseline account serialization failed: {error}"))?;
+                let account_doc = account.as_ref().map(mongodb::bson::to_document)
+                    .transpose().map_err(|error| format!("recovery baseline account serialization failed: {error}"))?
+                    .unwrap_or_default();
                 let spec_doc = mongodb::bson::to_document(&spec)
                     .map_err(|error| format!("recovery baseline instrument serialization failed: {error}"))?;
                 let position_docs = positions.iter().map(mongodb::bson::to_document)
