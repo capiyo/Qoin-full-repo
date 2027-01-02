@@ -1664,9 +1664,20 @@ pub(crate) async fn close_live_position_for_owner(
                                         && retry_receipt.account_id == account_id
                                         && retry_receipt.client_order_id == retry_key
                                         && !retry_receipt.broker_order_id.trim().is_empty() => {
-                                        let receipt_doc = mongodb::bson::to_document(&retry_receipt)
-                                            .map_err(|serialize_error| (StatusCode::INTERNAL_SERVER_ERROR,
-                                                Json(serde_json::json!({"error":serialize_error.to_string(),"retry_key":retry_key}))).into_response())?;
+                                        let receipt_doc = match mongodb::bson::to_document(&retry_receipt) {
+                                            Ok(document) => document,
+                                            Err(serialize_error) => {
+                                                let _ = operations.update_one(
+                                                    doc! {"owner_uid":&owner_uid,"idempotency_key":&retry_key},
+                                                    doc! {"$set":{"status":"unknown","error":serialize_error.to_string(),"updated_at_ms":chrono::Utc::now().timestamp_millis()}},
+                                                    None,
+                                                ).await;
+                                                return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+                                                    "error":"retry was acknowledged but its receipt could not be serialized; reconcile before any further close",
+                                                    "retry_idempotency_key":retry_key
+                                                }))).into_response();
+                                            }
+                                        };
                                         let _ = operations.update_one(
                                             doc! {"owner_uid":&owner_uid,"idempotency_key":&retry_key},
                                             doc! {"$set":{"status":"accepted","receipt":receipt_doc,"updated_at_ms":chrono::Utc::now().timestamp_millis()}},
@@ -1674,7 +1685,7 @@ pub(crate) async fn close_live_position_for_owner(
                                         ).await;
                                         let _ = operations.update_one(
                                             doc! {"_id":&inserted},
-                                            doc! {"$set":{"status":"retry_submitted","retry_receipt":receipt_doc,"updated_at_ms":chrono::Utc::now().timestamp_millis()}},
+                                            doc! {"$set":{"status":"retry_submitted","retry_receipt":receipt_doc.clone(),"updated_at_ms":chrono::Utc::now().timestamp_millis()}},
                                             None,
                                         ).await;
                                         return (StatusCode::OK, Json(serde_json::json!({
