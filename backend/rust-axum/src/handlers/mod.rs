@@ -5781,7 +5781,6 @@ pub(crate) async fn submit_live_order_for_owner(
                 "client_order_id": &submission.order.client_order_id,
                 "owner_uid": &owner_uid,
                 "status": "submitting",
-                "dispatch_started": false,
             },
             doc! { "$set": {
                 "status": "rejected_preflight",
