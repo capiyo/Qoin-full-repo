@@ -43,9 +43,24 @@ function resolveSiteId() {
       throw new Error(`Netlify link file is invalid JSON: ${file}`);
     }
   }
-  throw new Error(
-    "Netlify production site is not identified. Set NETLIFY_SITE_ID or link this project with Netlify CLI first."
-  );
+  return null;
+}
+
+function ensureSiteId() {
+  const existingSiteId = resolveSiteId();
+  if (existingSiteId) return existingSiteId;
+
+  console.log("==> No saved Netlify site link found. Link this repository to its existing production site now.");
+  run(PNPM, ["--package=netlify-cli", "dlx", "netlify", "link"]);
+
+  const linkedSiteId = resolveSiteId();
+  if (!linkedSiteId) {
+    throw new Error(
+      "Netlify linking completed without saving a site ID. Link the existing Qoin production site and retry."
+    );
+  }
+  console.log("==> Netlify site link saved locally for future deployments.");
+  return linkedSiteId;
 }
 
 try {
@@ -64,7 +79,7 @@ try {
     throw new Error(`Refusing production deployment from "${currentBranch || "detached HEAD"}". Check out master first.`);
   }
 
-  const siteId = resolveSiteId();
+  const siteId = ensureSiteId();
   const apiUrl = (
     process.env.VITE_QOIN_API_URL || "https://qoin-full-repo.onrender.com"
   ).replace(/\/$/, "");
