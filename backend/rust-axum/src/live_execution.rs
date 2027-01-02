@@ -167,7 +167,87 @@ pub(crate) async fn ensure_live_entry_recovery_ready(
     if orders.is_some() {
         return Err("Live entry blocked: pending or ambiguous broker orders require reconciliation".into());
     }
-    let _ = now_ms;
+    // A clean queue/operation ledger is not sufficient after process restart:
+    // take a fresh provider-owned account and position snapshot before entries.
+    // Providers that cannot expose complete inventory fail closed here.
+    let adapter = state.broker_registry.resolve(broker_id)
+        .map_err(|error| format!("Live startup recovery adapter unavailable: {error}"))?;
+    let account = adapter.account_snapshot(owner_uid, account_id).await
+        .map_err(|error| format!("Live startup recovery account snapshot unavailable: {error}"))?;
+    account.validate().map_err(|error| format!("Live startup recovery account snapshot invalid: {error}"))?;
+    if !account.broker_id.eq_ignore_ascii_case(broker_id) || account.account_id != account_id
+        || now_ms.saturating_sub(account.observed_at_ms) > 30_000
+        || account.observed_at_ms > now_ms
+    {
+        return Err("Live entry blocked: provider account recovery snapshot is stale or belongs to another account".into());
+    }
+    if account.pending_orders != 0 {
+        return Err("Live entry blocked: provider reports pending orders; complete order-level reconciliation is required".into());
+    }
+    let positions = adapter.open_positions(owner_uid, account_id).await
+        .map_err(|error| format!("Live startup recovery position inventory unavailable: {error}"))?;
+    if positions.len() != account.open_positions {
+        return Err("Live entry blocked: provider position inventory count does not match the account snapshot".into());
+    }
+    let mut position_documents = Vec::with_capacity(positions.len());
+    for position in positions {
+        position.validate(broker_id, account_id)
+            .map_err(|error| format!("Live startup recovery position is invalid: {error}"))?;
+        if position.observed_at_ms > now_ms
+            || now_ms.saturating_sub(position.observed_at_ms) > 30_000
+        {
+            return Err("Live entry blocked: provider position inventory is stale".into());
+        }
+        let stop = position.stop_loss.ok_or_else(|| format!(
+            "Live entry blocked: position {} has no provider-confirmed protective stop",
+            position.position_id
+        ))?;
+        let stop_is_valid = match position.side {
+            crate::broker_contract::OrderSide::Buy => stop < position.entry_price,
+            crate::broker_contract::OrderSide::Sell => stop > position.entry_price,
+        };
+        if !stop_is_valid {
+            return Err(format!(
+                "Live entry blocked: position {} has a protective stop on the unsafe side of entry",
+                position.position_id
+            ));
+        }
+        position_documents.push(mongodb::bson::to_document(&position)
+            .map_err(|error| format!("Live recovery position serialization failed: {error}"))?);
+    }
+    let snapshot = doc! {
+        "owner_uid": owner_uid,
+        "broker_id": broker_id,
+        "account_id": account_id,
+        "account_observed_at_ms": account.observed_at_ms,
+        "positions_observed_at_ms": now_ms,
+        "position_count": position_documents.len() as i64,
+        "pending_order_count": account.pending_orders as i64,
+        "positions": position_documents,
+        "status": "ready",
+        "updated_at_ms": now_ms,
+    };
+    let snapshot_bytes = mongodb::bson::to_vec(&snapshot)
+        .map_err(|error| format!("Live recovery checkpoint fingerprint serialization failed: {error}"))?;
+    let snapshot_hash = hex::encode(Sha256::digest(&snapshot_bytes));
+    let checkpoints = state.database.collection::<Document>("live_account_recovery_checkpoints");
+    checkpoints.update_one(
+        doc! { "_id": format!("{}|{}|{}", owner_uid, broker_id, account_id) },
+        doc! { "$set": {
+            "owner_uid": owner_uid,
+            "broker_id": broker_id,
+            "account_id": account_id,
+            "status": "ready",
+            "snapshot_sha256": snapshot_hash,
+            "account_observed_at_ms": account.observed_at_ms,
+            "positions_observed_at_ms": now_ms,
+            "position_count": position_documents.len() as i64,
+            "pending_order_count": account.pending_orders as i64,
+            "positions": position_documents,
+            "updated_at_ms": now_ms,
+        }},
+        mongodb::options::UpdateOptions::builder().upsert(true).build(),
+    ).await.map_err(|error| format!("Live account recovery checkpoint persistence failed: {error}"))?;
     Ok(())
 }
 
