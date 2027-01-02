@@ -1307,7 +1307,7 @@ export default function App() {
   }
   function openInstrument(item: Instrument) {
     setMechanicsTab("vector");
-    if (window.matchMedia("(min-width: 1100px)").matches) {
+    if (window.matchMedia("(min-width: 1000px)").matches) {
       setSelected(item);
       return;
     }
@@ -1741,7 +1741,7 @@ export default function App() {
   // Desktop always keeps the first visible Archive instrument loaded in Mechanics.
   // Preserve the user's selection while it remains in the filtered Archive list.
   useEffect(() => {
-    if (!window.matchMedia("(min-width: 1100px)").matches) return;
+    if (!window.matchMedia("(min-width: 1000px)").matches) return;
     if (!filteredArchived.length) {
       setSelected(null);
       return;
@@ -2198,7 +2198,7 @@ export default function App() {
         </button>
       </nav>
 
-      {selected && !window.matchMedia("(min-width: 1100px)").matches ? <MechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} symbol={selected.symbol} instrumentId={selected.engineSymbol} market={selected.market} name={selected.name} demo={selected.demo} demoPrice={selected.demoPrice} onBack={closeInstrument} /> : null}
+      {selected && !window.matchMedia("(min-width: 1000px)").matches ? <MechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} symbol={selected.symbol} instrumentId={selected.engineSymbol} market={selected.market} name={selected.name} demo={selected.demo} demoPrice={selected.demoPrice} onBack={closeInstrument} /> : null}
 
       {commentsTarget ? createPortal(<div className="qoin-comments-backdrop" data-modal-zone={commentsTarget.id.startsWith("archive:") ? "archive" : "market"} role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setCommentsTarget(null)}}>
        <section className="qoin-comments-surface" role="dialog" aria-modal="true" aria-labelledby="qoin-comments-title">
