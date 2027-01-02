@@ -734,3 +734,98 @@
   color: #F0B90B !important;
   border-color: #2B3139 !important;
 }
+
+
+/* Global Qoin midnight theme: the earlier light-canvas contract in styles.css
+   was still painting the page and every major route white. Override the full
+   application canvas and all route-level surfaces, not just the navbar/profile. */
+:root {
+  color-scheme: dark !important;
+  --qoin-canvas: #0B0E11 !important;
+  --qoin-bg: #0B0E11 !important;
+  --qoin-surface: #11161C !important;
+  --qoin-surface-2: #171D24 !important;
+  --qoin-text: #F0B90B !important;
+  --qoin-muted: #C8A93A !important;
+  --qoin-blue: #F0B90B !important;
+  --qoin-control: #171D24 !important;
+  --qoin-divider: #2B3139 !important;
+  background: #0B0E11 !important;
+}
+html, body, #root, #app,
+#root .qoin-shell,
+#root .qoin-shell > .workspace,
+#root .qoin-shell > .qoin-workspace,
+#root .qoin-shell .workspace,
+#root .qoin-shell .qoin-workspace,
+#root .qoin-shell .qoin-home-columns,
+#root .qoin-shell .home-column,
+#root .qoin-shell .qoin-home-lists,
+#root .qoin-shell .qoin-home-slide,
+#root .qoin-shell .qoin-news-slide,
+#root .qoin-shell .qoin-explore-slide,
+#root .qoin-shell .qoin-mechanics-screen,
+#root .qoin-shell .content-section,
+#root .qoin-shell .archive-page,
+#root .qoin-shell .explore-page,
+#root .qoin-shell .instrument-page,
+#root .qoin-shell .qoin-account-page,
+#root .qoin-shell .qoin-profile-page,
+#root .qoin-shell .desktop-qoin-profile,
+#root .qoin-shell .desktop-profile-column,
+#root .qoin-shell .desktop-archive-column,
+#root .qoin-shell .desktop-mechanics-dock {
+  background: #0B0E11 !important;
+  background-color: #0B0E11 !important;
+  color: #F0B90B !important;
+}
+#root .qoin-shell :is(
+  .qoin-news-card,.qoin-trading-chart-panel,.qoin-trading-chart-heading,
+  .qoin-trading-chart-frame,.qoin-historical-chart-frame,
+  .qoin-live-data-panel,.backtest-panel,.backtest-data-coverage,
+  .archive-commentary,.archive-commentary-note,.archive-news-item,
+  .archive-market-news,.qoin-comments-surface,.qoin-comments-list,
+  .qoin-comment-composer,.vector-modal,.modal-header,.modal-body,.modal-footer,
+  .account-page-card,.qoin-profile-hero,.qoin-profile-card,
+  .qoin-profile-guest-note,.qoin-profile-grid
+) {
+  background: #11161C !important;
+  background-color: #11161C !important;
+  color: #F0B90B !important;
+  border-color: #2B3139 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell :is(
+  .instrument-card,.qoin-instrument-card,.archive-swipe-card,
+  .archive-card-face,.archive-card-live-face,.archive-card-chart-face,
+  .archive-card-backtest-face,.explore-social-card,.explore-compact-card,
+  .qoin-demo-instrument,.algorithm-card,.coverage-card,.market-pulse-panel,
+  .explore-note,.empty-state,.archive-broker-section,.archive-broker-item
+) {
+  background: transparent !important;
+  background-color: transparent !important;
+  color: #F0B90B !important;
+  border-color: #2B3139 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell :is(h1,h2,h3,h4,strong,b,a,button,label) {
+  color: #F0B90B;
+}
+#root .qoin-shell :is(p,span,small,em,.eyebrow,.muted,.subtitle) {
+  color: #C8A93A;
+}
+#root .qoin-shell :is(input,select,textarea) {
+  color: #F0B90B !important;
+  background: #11161C !important;
+  border-color: #2B3139 !important;
+  color-scheme: dark;
+}
+#root .qoin-shell :is(.qoin-trading-chart-frame,.qoin-historical-chart-frame) svg,
+#root .qoin-shell .qoin-trading-chart-frame iframe {
+  background: #0B0E11 !important;
+}
+#root .qoin-shell .qoin-profile-join,
+#root .qoin-shell .topbar .market-scan-toggle {
+  background: #F0B90B !important;
+  color: #0B0E11 !important;
+}
