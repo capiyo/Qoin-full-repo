@@ -149,6 +149,8 @@ pub(crate) struct AppState {
     pub(crate) paper_session_runs: Collection<Document>,
     pub(crate) paper_session_decisions: Collection<Document>,
     pub(crate) paper_session_trades: Collection<Document>,
+    /// Permanent per-event Poke idempotency ledger; session snapshots remain bounded.
+    pub(crate) paper_session_adaptive_events: Collection<Document>,
     pub(crate) investment_plans: Collection<Document>,
     pub(crate) active_cycles: Arc<Mutex<HashMap<String, OperatingCycle>>>,
     pub(crate) active_paper_sessions: Arc<Mutex<HashMap<String, PaperSession>>>,

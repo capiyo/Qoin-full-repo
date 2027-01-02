@@ -1282,6 +1282,43 @@ pub(crate) async fn persist_paper_account_checkpoint(
         Ok(_) => Err("Poke account checkpoint was fenced by a newer event or revoked session authority".to_owned()),
     }
 }
+async fn claim_poke_adaptive_event(
+    s: &AppState, owner_uid: &str, session_key: &str, cycle_id: &str,
+    event: &MarketEvent,
+) -> Result<bool, String> {
+    let identity = doc! {
+        "owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id,
+        "venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id,
+    };
+    let mut row = identity.clone();
+    row.insert("status","pending");
+    row.insert("event_ts_ms",event.ts_ms);
+    row.insert("created_at",mongodb::bson::DateTime::now());
+    match s.paper_session_adaptive_events.insert_one(row,None).await {
+        Ok(_) => Ok(true),
+        Err(error) if error.to_string().contains("E11000") => {
+            let existing = s.paper_session_adaptive_events.find_one(identity,None).await
+                .map_err(|read| format!("Poke adaptive event ledger reconciliation failed: {read}"))?
+                .ok_or_else(|| "Poke adaptive event ledger duplicate disappeared".to_owned())?;
+            match existing.get_str("status").unwrap_or("pending") {
+                "applied" | "skipped" => Ok(false),
+                _ => Ok(true),
+            }
+        }
+        Err(error) => Err(format!("Poke adaptive event ledger claim failed: {error}")),
+    }
+}
+async fn finish_poke_adaptive_event(
+    s: &AppState, owner_uid: &str, session_key: &str, cycle_id: &str,
+    event: &MarketEvent, status: &str,
+) -> Result<(), String> {
+    s.paper_session_adaptive_events.update_one(
+        doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id,
+            "venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id,"status":"pending"},
+        doc! {"$set":{"status":status,"completed_at":mongodb::bson::DateTime::now()}},None,
+    ).await.map_err(|error| format!("Poke adaptive event ledger completion failed: {error}"))?;
+    Ok(())
+}
 pub(crate) async fn persist_poke_adaptive_checkpoint(
     s: &AppState,
     owner_uid: &str,
@@ -1290,6 +1327,9 @@ pub(crate) async fn persist_poke_adaptive_checkpoint(
 ) -> Result<(), String> {
     let cycle_id = session.cycle_id_owned()
         .ok_or_else(|| "Poke adaptive checkpoint has no cycle identity".to_owned())?;
+    if !claim_poke_adaptive_event(s, owner_uid, "active", &cycle_id, event).await? {
+        return Ok(());
+    }
     let account_key = format!("{}::{}", event.venue, event.symbol);
     let serialized = mongodb::bson::to_document(session)
         .map_err(|error| format!("Poke adaptive checkpoint serialization failed: {error}"))?;
@@ -1350,6 +1390,7 @@ pub(crate) async fn persist_poke_adaptive_checkpoint(
     update.insert("$addToSet", event_ids);
     let result = s.paper_sessions.update_one(filter, update, None).await;
     if matches!(&result, Ok(write) if write.matched_count == 1) {
+        finish_poke_adaptive_event(s, owner_uid, "active", &cycle_id, event, "applied").await?;
         return Ok(());
     }
     // Reconcile an ambiguous retry by exact source identity. A later learner
@@ -1368,7 +1409,16 @@ pub(crate) async fn persist_poke_adaptive_checkpoint(
                     || account.get_array("last_adaptive_checkpoint_event_ids").ok()
                         .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(event.event_id.as_str()))))
         });
-    if already_applied { return Ok(()); }
+    if already_applied {
+        finish_poke_adaptive_event(s, owner_uid, "active", &cycle_id, event, "applied").await?;
+        return Ok(());
+    }
+    if stored.as_ref().and_then(|document| document.get_document("accounts").ok())
+        .and_then(|accounts| accounts.get_document(&account_key).ok())
+        .and_then(|account| account.get_i64("last_adaptive_checkpoint_ts_ms").ok())
+        .is_some_and(|watermark| watermark >= event.ts_ms) {
+        finish_poke_adaptive_event(s, owner_uid, "active", &cycle_id, event, "skipped").await?;
+    }
     match result {
         Err(write_error) => Err(format!(
             "Poke adaptive checkpoint write is ambiguous ({write_error}); exact tick was not confirmed"
@@ -16384,6 +16434,9 @@ async fn persist_card_poke_adaptive_checkpoint(
 ) -> Result<(), String> {
     let cycle_id = session.cycle_id_owned()
         .ok_or_else(|| "instrument Poke adaptive checkpoint has no cycle identity".to_owned())?;
+    if !claim_poke_adaptive_event(s, owner_uid, session_key, &cycle_id, event).await? {
+        return Ok(());
+    }
     let account_key = format!("{}::{}", event.venue, event.symbol);
     let serialized = mongodb::bson::to_document(session)
         .map_err(|error| format!("instrument Poke adaptive checkpoint serialization failed: {error}"))?;
@@ -16495,7 +16548,10 @@ async fn persist_card_poke_event_session(
         mongodb::bson::Bson::Document(sibling),
     ]));
     let result = s.paper_sessions.replace_one(filter, document, None).await;
-    if matches!(&result, Ok(write) if write.matched_count == 1) { return Ok(()); }
+    if matches!(&result, Ok(write) if write.matched_count == 1) {
+        finish_poke_adaptive_event(s, owner_uid, session_key, &cycle_id, event, "applied").await?;
+        return Ok(());
+    }
     // Resolve ambiguous network failures by the exact durable event identity.
     // A newer watermark is never accepted as proof that this sibling committed.
     let stored = s.paper_sessions.find_one(
@@ -16509,7 +16565,16 @@ async fn persist_card_poke_event_session(
                 ids.iter().any(|value| value.as_str() == Some(event.event_id.as_str())))
                 || account.get_str("last_event_id").ok() == Some(event.event_id.as_str())
         });
-    if already_applied { return Ok(()); }
+    if already_applied {
+        finish_poke_adaptive_event(s, owner_uid, session_key, &cycle_id, event, "applied").await?;
+        return Ok(());
+    }
+    if stored.as_ref().and_then(|document| document.get_document("accounts").ok())
+        .and_then(|accounts| accounts.get_document(&account_key).ok())
+        .and_then(|account| account.get_i64("last_adaptive_checkpoint_ts_ms").ok())
+        .is_some_and(|watermark| watermark >= event.ts_ms) {
+        finish_poke_adaptive_event(s, owner_uid, session_key, &cycle_id, event, "skipped").await?;
+    }
     match result {
         Err(error) => Err(format!(
             "instrument Poke event checkpoint write is ambiguous ({error}); exact event was not confirmed"

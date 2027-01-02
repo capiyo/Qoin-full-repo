@@ -2084,6 +2084,7 @@ pub(crate) async fn run(){
     let paper_session_runs:Collection<Document>=db.collection("paper_session_runs");
     let paper_session_decisions:Collection<Document>=db.collection("paper_session_decisions");
     let paper_session_trades:Collection<Document>=db.collection("paper_session_trades");
+    let paper_session_adaptive_events:Collection<Document>=db.collection("paper_session_adaptive_events");
     let investment_plans:Collection<Document>=db.collection("user_investment_plans");
     let broker_accounts:Collection<Document>=db.collection("broker_accounts");
     let broker_environment = Arc::new(broker_env::BrokerEnvironment::from_env()
@@ -2236,6 +2237,10 @@ pub(crate) async fn run(){
     operating_cycles.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"cycle_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("per-user operating cycle index");
     paper_sessions.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"session_key":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("per-user paper session state index");
     paper_session_decisions.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"cycle_id":1,"venue":1,"symbol":1,"event_id":1}).options(IndexOptions::builder().unique(true).name(Some("uq_poke_decision_event".to_owned())).partial_filter_expression(doc!{"owner_uid":{"$type":"string"},"cycle_id":{"$type":"string"},"venue":{"$type":"string"},"symbol":{"$type":"string"},"event_id":{"$type":"string"}}).build()).build(),None).await.expect("insert-once Poke decision history index");
+    paper_session_adaptive_events.create_index(mongodb::IndexModel::builder()
+        .keys(doc!{"owner_uid":1,"session_key":1,"cycle_id":1,"venue":1,"symbol":1,"event_id":1})
+        .options(IndexOptions::builder().unique(true).name(Some("uq_poke_adaptive_source_event".to_owned())).build())
+        .build(),None).await.expect("durable Poke adaptive source-event idempotency index");
     paper_session_trades.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"cycle_id":1,"venue":1,"symbol":1,"exit_event_id":1}).options(IndexOptions::builder().unique(true).name(Some("uq_poke_trade_exit_event".to_owned())).partial_filter_expression(doc!{"owner_uid":{"$type":"string"},"cycle_id":{"$type":"string"},"venue":{"$type":"string"},"symbol":{"$type":"string"},"exit_event_id":{"$type":"string"}}).build()).build(),None).await.expect("insert-once Poke trade history index");
     paper_session_runs.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"cycle_id":1}).options(IndexOptions::builder().unique(true).name(Some("uq_poke_session_archive".to_owned())).partial_filter_expression(doc!{"owner_uid":{"$type":"string"},"cycle_id":{"$type":"string"}}).build()).build(),None).await.expect("unique Poke session archive index");
     investment_plans.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("per-user investment plan index");
@@ -2310,7 +2315,7 @@ pub(crate) async fn run(){
         signal_strategy_version,
         recovery_replayed_events: replayed_events,
         recovery_skipped_events: skipped_events,
-        operating_cycles, paper_sessions, paper_session_runs, paper_session_decisions, paper_session_trades, investment_plans,
+        operating_cycles, paper_sessions, paper_session_runs, paper_session_decisions, paper_session_trades, paper_session_adaptive_events, investment_plans,
         active_cycles: Arc::new(Mutex::new(HashMap::new())),
         active_paper_sessions: Arc::new(Mutex::new(HashMap::new())),
         card_poke_sessions: Arc::new(Mutex::new(HashMap::new())),
