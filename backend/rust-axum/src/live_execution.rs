@@ -2977,6 +2977,54 @@ async fn reconcile_live_order_intent(
             let position_docs = positions.iter().map(mongodb::bson::to_document)
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|error| format!("provider position inventory serialization failed: {error}"))?;
+            let mut position_delta_converged = false;
+            let mut recovered_position_id: Option<String> = None;
+            if !submission.order.reduce_only && !execution_reports.is_empty() {
+                let baseline_rows = record.get_array("pre_dispatch_position_inventory")
+                    .map_err(|_| "durable pre-dispatch position baseline is missing; position delta cannot be proven".to_owned())?;
+                let baseline = baseline_rows.iter().map(|value| {
+                    mongodb::bson::from_bson::<crate::broker_contract::BrokerPositionSnapshot>(value.clone())
+                        .map_err(|error| format!("pre-dispatch position baseline is invalid: {error}"))
+                }).collect::<Result<Vec<_>, _>>()?;
+                let position_ids = execution_reports.iter().map(|report|
+                    report.provider_position_id.as_deref().filter(|value| !value.trim().is_empty())
+                        .ok_or_else(|| "provider fill omitted its native position identity".to_owned())
+                ).collect::<Result<std::collections::HashSet<_>, _>>()?;
+                if position_ids.len() != 1 {
+                    return Err("entry execution reports do not resolve to exactly one provider position".into());
+                }
+                let position_id = position_ids.into_iter().next().ok_or_else(|| "provider position identity is missing".to_owned())?;
+                let before = baseline.iter().find(|position| position.position_id == position_id);
+                let after_matches = positions.iter().filter(|position| position.position_id == position_id).collect::<Vec<_>>();
+                if after_matches.len() != 1 {
+                    return Err("filled entry does not converge to exactly one current provider position".into());
+                }
+                let after = after_matches[0];
+                if !after.instrument_id.eq_ignore_ascii_case(&submission.order.instrument_id)
+                    || after.side != submission.order.side
+                {
+                    return Err("post-fill provider position instrument or side does not match the submitted entry".into());
+                }
+                let expected_quantity = if let Some(before) = before {
+                    if !before.instrument_id.eq_ignore_ascii_case(&submission.order.instrument_id)
+                        || before.side != submission.order.side
+                    {
+                        return Err("entry fill would reverse or cross an existing provider position; automatic reconciliation is unsafe".into());
+                    }
+                    before.quantity.checked_add(cumulative_fill_quantity)
+                        .ok_or_else(|| "provider position delta arithmetic overflow".to_owned())?
+                } else {
+                    cumulative_fill_quantity
+                };
+                if after.quantity != expected_quantity {
+                    return Err(format!(
+                        "provider position quantity did not converge to pre-dispatch quantity plus immutable fills (expected {expected_quantity}, observed {})",
+                        after.quantity
+                    ));
+                }
+                position_delta_converged = true;
+                recovered_position_id = Some(position_id.to_owned());
+            }
             // Position state alone cannot prove that an accepted, partially
             // filled or terminal order has left the provider's working book.
             // Require the same complete native inventory used by startup gates.
@@ -3036,6 +3084,8 @@ async fn reconcile_live_order_intent(
                     "provider_reported_last_fill_quantity_sum": last_fill_quantity.to_string(),
                     "provider_position_inventory": position_docs,
                     "provider_pending_order_inventory": pending_order_docs,
+                    "provider_position_delta_converged": position_delta_converged,
+                    "provider_recovered_position_id": recovered_position_id,
                     "provider_reconciled_at_ms": now_ms,
                     "last_reconciliation_error": mongodb::bson::Bson::Null,
                     "next_reconciliation_at_ms": if terminal_no_fill { 0_i64 } else { now_ms.saturating_add(30_000) },
