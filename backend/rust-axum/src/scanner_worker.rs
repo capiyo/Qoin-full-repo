@@ -2814,7 +2814,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                     }
                     if let Err(error) = opportunities.update_one(
                         opportunity_filter,
-                        doc! { "$set": opportunity, "$setOnInsert": { "created_at_ms": promotion_now_ms } },
+                        doc! { "$set": opportunity.clone(), "$setOnInsert": { "created_at_ms": promotion_now_ms } },
                         Some(UpdateOptions::builder().upsert(true).build())
                     ).await {
                         tracing::warn!(error=%error, owner_uid=%owner_uid, instrument_id=%instrument_id,
