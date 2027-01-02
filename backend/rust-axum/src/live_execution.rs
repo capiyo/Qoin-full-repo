@@ -2920,18 +2920,6 @@ async fn reconcile_live_order_intent(
             ).await.map_err(|error|
                 format!("authoritative execution history unavailable for provider order {}: {error}", receipt.broker_order_id)
             )?;
-            // Persist provider history in the same immutable execution-event
-            // ledger used by synchronous order reconciliation before treating
-            // the response as durable recovery evidence.
-            crate::handlers::persist_broker_execution_reports(
-                &state.database,
-                &owner_uid,
-                &receipt,
-                &execution_reports,
-                submission.order.quantity,
-            ).await.map_err(|error| format!(
-                "provider execution history could not be appended to the immutable execution ledger: {error}"
-            ))?;
             let mut execution_ids = std::collections::HashSet::new();
             let mut cumulative_fill_quantity = Decimal::ZERO;
             let mut last_fill_quantity = Decimal::ZERO;
@@ -2963,6 +2951,18 @@ async fn reconcile_live_order_intent(
             if cumulative_fill_quantity != last_fill_quantity {
                 return Err("provider execution history cumulative quantity does not equal its immutable fill sum".into());
             }
+            // Persist provider history in the same immutable execution-event
+            // ledger used by synchronous order reconciliation before treating
+            // the response as durable recovery evidence.
+            crate::handlers::persist_broker_execution_reports(
+                &state.database,
+                &owner_uid,
+                &receipt,
+                &execution_reports,
+                submission.order.quantity,
+            ).await.map_err(|error| format!(
+                "provider execution history could not be appended to the immutable execution ledger: {error}"
+            ))?;
             let execution_docs = execution_reports.iter()
                 .map(mongodb::bson::to_document)
                 .collect::<Result<Vec<_>, _>>()
