@@ -2534,6 +2534,31 @@ async fn renew_live_order_queue_lease(
 pub(crate) fn spawn_live_order_queue_worker(state: AppState) {
     let worker_id = format!("live-queue:{}:{}",
         std::process::id(), chrono::Utc::now().timestamp_millis());
+    let heartbeat_collection = state.database.collection::<Document>("live_order_queue_workers");
+    let heartbeat_worker_id = worker_id.clone();
+    tokio::spawn(async move {
+        loop {
+            let now_ms = chrono::Utc::now().timestamp_millis();
+            if let Err(error) = heartbeat_collection.update_one(
+                doc! { "_id": &heartbeat_worker_id },
+                doc! { "$set": {
+                    "worker_id": &heartbeat_worker_id,
+                    "process_id": i64::from(std::process::id()),
+                    "status": "running",
+                    "heartbeat_at_ms": now_ms,
+                    "lease_expires_at_ms": now_ms.saturating_add(LIVE_ORDER_QUEUE_LEASE_MS),
+                    "updated_at_ms": now_ms
+                }, "$setOnInsert": { "created_at_ms": now_ms } },
+                Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+            ).await {
+                tracing::error!(error=%error, worker_id=%heartbeat_worker_id,
+                    "Live order queue worker heartbeat persistence failed");
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(
+                LIVE_ORDER_QUEUE_HEARTBEAT_MS as u64
+            )).await;
+        }
+    });
     tokio::spawn(async move {
         let queue = state.database.collection::<Document>("live_order_intent_queue");
         loop {
