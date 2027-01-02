@@ -1225,7 +1225,6 @@ pub(crate) async fn persist_paper_account_checkpoint(
     let account_path = format!("accounts.{account_key}");
     let timestamp_path = format!("{account_path}.last_event_ts_ms");
     let last_event_id_path = format!("{account_path}.last_event_id");
-    let processed_ids_path = format!("{account_path}.processed_event_ids");
     let session_paused = session.is_paused();
     let mut missing_watermark = Document::new();
     missing_watermark.insert(timestamp_path.clone(), doc! {"$exists": false});
@@ -1238,7 +1237,6 @@ pub(crate) async fn persist_paper_account_checkpoint(
     // Event IDs, not lexical ordering, define idempotency. Distinct provider
     // events at one timestamp must both persist, while any redelivery remains
     // blocked even when later same-time siblings have already advanced the row.
-    filter.insert(processed_ids_path, doc! {"$ne": &event.event_id});
     // Preserve duplicate protection for pre-cursor checkpoints during rollout.
     filter.insert(last_event_id_path, doc! {"$ne": &event.event_id});
     filter.insert("$or", mongodb::bson::Bson::Array(vec![
@@ -1246,13 +1244,7 @@ pub(crate) async fn persist_paper_account_checkpoint(
         mongodb::bson::Bson::Document(older_watermark),
         mongodb::bson::Bson::Document(same_timestamp_sibling),
     ]));
-    let mut event_ids = Document::new();
-    event_ids.insert(
-        format!("accounts.{account_key}.last_adaptive_checkpoint_event_ids"),
-        event.event_id.clone(),
-    );
     let mut update = doc! {"$set": fields};
-    update.insert("$addToSet", event_ids);
     let result = s.paper_sessions.update_one(filter, update, None).await;
     if matches!(&result, Ok(write) if write.matched_count == 1) {
         return Ok(());
@@ -1384,13 +1376,7 @@ pub(crate) async fn persist_poke_adaptive_checkpoint(
         mongodb::bson::Bson::Document(older_tick),
         mongodb::bson::Bson::Document(same_tick_uncheckpointed),
     ]));
-    let mut event_ids = Document::new();
-    event_ids.insert(
-        format!("accounts.{account_key}.last_adaptive_checkpoint_event_ids"),
-        event.event_id.clone(),
-    );
     let mut update = doc! {"$set": fields};
-    update.insert("$addToSet", event_ids);
     let result = s.paper_sessions.update_one(filter, update, None).await;
     if matches!(&result, Ok(write) if write.matched_count == 1) {
         finish_poke_adaptive_event(s, owner_uid, "active", &cycle_id, "adaptive_checkpoint", event, "applied").await?;
@@ -1409,8 +1395,7 @@ pub(crate) async fn persist_poke_adaptive_checkpoint(
             account.get_i64("last_adaptive_checkpoint_ts_ms").ok() == Some(event.ts_ms)
                 && ((account.get_str("last_adaptive_checkpoint_event_id").ok()
                     == Some(event.event_id.as_str()))
-                    || account.get_array("last_adaptive_checkpoint_event_ids").ok()
-                        .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(event.event_id.as_str()))))
+)
         });
     if already_applied {
         finish_poke_adaptive_event(s, owner_uid, "active", &cycle_id, "adaptive_checkpoint", event, "applied").await?;
@@ -16581,7 +16566,6 @@ async fn persist_card_poke_event_session(
         "owner_uid":owner_uid,"session_key":session_key,"cycle_id":&cycle_id,
         "active":true,"paused":paused,
     };
-    filter.insert(processed_ids_path, doc! {"$ne":&event.event_id});
     filter.insert(last_id_path, doc! {"$ne":&event.event_id});
     filter.insert("$or", mongodb::bson::Bson::Array(vec![
         mongodb::bson::Bson::Document(missing),
@@ -16599,9 +16583,7 @@ async fn persist_card_poke_event_session(
         .and_then(|document| document.get_document("accounts").ok())
         .and_then(|accounts| accounts.get_document(&account_key).ok())
         .is_some_and(|account| {
-            account.get_array("processed_event_ids").ok().is_some_and(|ids|
-                ids.iter().any(|value| value.as_str() == Some(event.event_id.as_str())))
-                || account.get_str("last_event_id").ok() == Some(event.event_id.as_str())
+            account.get_str("last_event_id").ok() == Some(event.event_id.as_str())
         });
     if already_applied { return Ok(()); }
     if stored.as_ref().and_then(|document| document.get_document("accounts").ok())
