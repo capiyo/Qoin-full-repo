@@ -2459,7 +2459,56 @@ pub(crate) async fn run(){
         "restored live market state from compact session checkpoints");
     operating_cycles.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"cycle_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("per-user operating cycle index");
     paper_sessions.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"session_key":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("per-user paper session state index");
-    paper_session_decisions.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"cycle_id":1,"venue":1,"symbol":1,"event_id":1}).options(IndexOptions::builder().unique(true).name(Some("uq_poke_decision_event_v2".to_owned())).partial_filter_expression(doc!{"owner_uid":{"$type":"string"},"cycle_id":{"$type":"string"},"venue":{"$type":"string"},"symbol":{"$type":"string"},"event_id":{"$type":"string"}}).build()).build(),None).await.expect("insert-once Poke decision history index");
+    // MongoDB can already contain this key pattern under a generated or legacy
+    // name. createIndexes then fails with IndexOptionsConflict (85) even when
+    // the existing unique index already enforces insert-once identity.
+    let poke_decision_keys = doc!{"owner_uid":1,"cycle_id":1,"venue":1,"symbol":1,"event_id":1};
+    let mut existing_poke_indexes = paper_session_decisions
+        .list_indexes(None)
+        .await
+        .expect("list existing Poke decision history indexes");
+    let mut compatible_poke_index_found = false;
+    while let Some(existing_index) = existing_poke_indexes
+        .try_next()
+        .await
+        .expect("read existing Poke decision history indexes")
+    {
+        if existing_index.get_document("key").ok() == Some(&poke_decision_keys) {
+            if existing_index.get_bool("unique").unwrap_or(false) {
+                compatible_poke_index_found = true;
+                tracing::info!(
+                    index_name = existing_index.get_str("name").unwrap_or("<unnamed>"),
+                    "reusing existing unique Poke decision history index"
+                );
+                break;
+            }
+            panic!("Poke decision history key pattern exists without a unique constraint; refusing unsafe index initialization");
+        }
+    }
+    if !compatible_poke_index_found {
+        paper_session_decisions
+            .create_index(
+                mongodb::IndexModel::builder()
+                    .keys(poke_decision_keys)
+                    .options(
+                        IndexOptions::builder()
+                            .unique(true)
+                            .name(Some("uq_poke_decision_event_v2".to_owned()))
+                            .partial_filter_expression(doc!{
+                                "owner_uid":{"$type":"string"},
+                                "cycle_id":{"$type":"string"},
+                                "venue":{"$type":"string"},
+                                "symbol":{"$type":"string"},
+                                "event_id":{"$type":"string"}
+                            })
+                            .build()
+                    )
+                    .build(),
+                None,
+            )
+            .await
+            .expect("create unique Poke decision history index");
+    }
     paper_session_adaptive_events.create_index(mongodb::IndexModel::builder()
         .keys(doc!{"owner_uid":1,"session_key":1,"cycle_id":1,"stage":1,"venue":1,"symbol":1,"event_id":1})
         .options(IndexOptions::builder().unique(true).name(Some("uq_poke_event_stage_source".to_owned())).build())
