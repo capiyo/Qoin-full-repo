@@ -88,7 +88,7 @@ try {
   // workspace project to select. CI mode disables interactive prompts.
   run(
     PNPM,
-    ["dlx", "netlify-cli", "deploy", "--prod", "--dir", DIST_DIR, "--site", NETLIFY_SITE_ID, "--yes"],
+    ["--package=netlify-cli", "dlx", "netlify", "deploy", "--prod", "--dir", DIST_DIR, "--site", NETLIFY_SITE_ID, "--yes"],
     {
       cwd: WEB_DIR,
       env: { ...process.env, CI: "true", NETLIFY_SITE_ID },
