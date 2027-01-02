@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   getQoinBrokerAccounts,
+  getQoinTradingSessions,
   getQoinBrokerReadiness,
   getQoinAlgorithmDecision,
   type QoinVectorDecision,
@@ -93,6 +94,7 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
   const [globalKillSwitch, setGlobalKillSwitch] = useState<QoinGlobalKillSwitchState | null>(null);
   const [killSwitchBusy, setKillSwitchBusy] = useState(false);
   const [statusError, setStatusError] = useState("");
+  const [liveSessionStatus, setLiveSessionStatus] = useState<Awaited<ReturnType<typeof getQoinTradingSessions>> | null>(null);
   const [livePositions, setLivePositions] = useState<QoinBrokerPosition[]>([]);
   const [positionsLoading, setPositionsLoading] = useState(false);
   const [positionError, setPositionError] = useState("");
@@ -119,9 +121,9 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
     let active = true;
     const refreshStatus = async () => {
       try {
-        const [catalogue, scanner, ownerSwitch, globalSwitch, history] = await Promise.all([
+        const [catalogue, scanner, ownerSwitch, globalSwitch, history, liveSessions] = await Promise.all([
           getQoinBrokerCatalogue(), getQoinScannerState(), getQoinKillSwitch(),
-          getQoinGlobalKillSwitch(), getQoinOrderHistory(),
+          getQoinGlobalKillSwitch(), getQoinOrderHistory(), getQoinTradingSessions(),
         ]);
         if (!active) return;
         setProviderCatalogue(catalogue);
@@ -129,6 +131,7 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
         setOwnerKillSwitch(ownerSwitch);
         setGlobalKillSwitch(globalSwitch);
         setOrderHistory(history.items);
+        setLiveSessionStatus(liveSessions);
         setStatusError("");
       } catch (reason) {
         if (active) setStatusError(reason instanceof Error ? reason.message : "Live execution status is unavailable.");
@@ -626,6 +629,17 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
         <div><strong>Last order</strong><span>{scannerState?.last_order_result ?? "—"}</span></div>
         {scannerState?.last_opportunity_skip_reason ? <div><strong>Skip reason</strong><span>{scannerState.last_opportunity_skip_reason}</span></div> : null}
       </div>
+      <div className="qoin-live-status-strip" aria-label="Live recovery status">
+        <div><strong>Recovery</strong><span>{liveSessionStatus?.recovery_ready === true ? "ready" : "blocked or unknown"}</span></div>
+        <div><strong>Queue intents</strong><span>{liveSessionStatus?.live_queue?.length ?? "—"}</span></div>
+        <div><strong>Unresolved</strong><span>{liveSessionStatus?.live_queue?.filter(item => ["reconciliation_required", "processing", "unknown"].includes((item.status ?? "").toLowerCase())).length ?? "—"}</span></div>
+        <div><strong>Worker heartbeat</strong><span>{liveSessionStatus?.live_worker_heartbeats?.some(item => (item.lease_expires_at_ms ?? 0) > Date.now()) ? "active" : "missing / expired"}</span></div>
+        <div><strong>Active alerts</strong><span>{liveSessionStatus?.live_alerts?.length ?? "—"}</span></div>
+      </div>
+      {(liveSessionStatus?.live_alerts?.length ?? 0) > 0 ? <div className="qoin-live-error" role="alert">
+        {liveSessionStatus!.live_alerts!.slice(0, 5).map((alert, index) => <p key={alert._id ?? index}>{alert.severity ?? "alert"} · {alert.message ?? alert.alert_type ?? "Live execution requires attention"}</p>)}
+      </div> : null}
+      {(liveSessionStatus?.live_queue?.some(item => ["reconciliation_required", "processing", "unknown"].includes((item.status ?? "").toLowerCase()))) ? <p className="qoin-live-error" role="alert">One or more Live intents are unresolved. New execution readiness must remain blocked until server reconciliation completes.</p> : null}
       <div className="qoin-live-kill-switches">
         <div><strong>Owner kill switch</strong><span>{ownerKillSwitch?.engaged ? "ENGAGED" : "released"}</span>
           <button type="button" disabled={killSwitchBusy || !ownerKillSwitch} onClick={() => void updateKillSwitch("owner")}>
