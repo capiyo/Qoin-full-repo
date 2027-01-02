@@ -1401,7 +1401,7 @@ const styles = StyleSheet.create({
   marketCardFooterSymbol: { flexShrink: 0, color: "#848E9C", fontSize: 9 },
   marketCardActions: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 2, marginTop: 7 },
   marketCardAction: { flex: 1, minWidth: 0, minHeight: 30, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4 },
-  marketCardActionIcon: { color: "#848E9C", fontSize: 15, lineHeight: 18 },
+  marketCardActionIcon: { color: "#F0B90B", fontSize: 15, lineHeight: 18 },
   marketCardActionLabel: { color: "#848E9C", fontSize: 9 },
   marketCardActionLiked: { color: "#F6465D" },
   instrumentList: { width: "100%", gap: 0 },
