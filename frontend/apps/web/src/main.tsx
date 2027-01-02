@@ -16,6 +16,7 @@ import "./qoin-theme-contract.css";
 // Keep the desktop spacing overrides last so they win over the older layout stylesheets.
 import "./backtest-activity.css";
 import "./desktop-tight-margins.css";
+import "./qoin-final-responsive-navigation.css";
 
 const qoinDesktopRuntime = globalThis as typeof globalThis & { __TAURI_INTERNALS__?: unknown };
 const qoinDesktopViewport = window.matchMedia("(min-width: 1100px)");
