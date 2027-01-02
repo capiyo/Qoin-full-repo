@@ -1272,60 +1272,71 @@ pub(crate) async fn persist_paper_account_checkpoint(
         Ok(_) => Err("Poke account checkpoint was fenced by a newer event or revoked session authority".to_owned()),
     }
 }
+#[derive(Clone, Debug)]
+struct PokeEventClaim { token: String, generation: i64 }
+
 async fn claim_poke_adaptive_event(
     s: &AppState, owner_uid: &str, session_key: &str, cycle_id: &str,
     stage: &str, event: &MarketEvent,
-) -> Result<bool, String> {
-    // A provider event may require multiple durable effects. Keep each stage's
-    // idempotency identity separate so a paper-ledger claim cannot suppress
-    // its adaptive-checkpoint claim (or vice versa).
-    let identity = doc! {
-        "owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id,
-        "stage":stage,"venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id,
-    };
-    // Keep an immutable source snapshot outside the bounded paper_sessions
-    // document. Recovery can verify that a replayed identity still describes
-    // the same provider event instead of trusting a timestamp-only watermark.
-    let source_event = mongodb::bson::to_document(event)
-        .map_err(|error| format!("Poke source event snapshot serialization failed: {error}"))?;
-    let source_bytes = serde_json::to_vec(event)
-        .map_err(|error| format!("Poke source event fingerprint serialization failed: {error}"))?;
+) -> Result<Option<PokeEventClaim>, String> {
+    use rand::RngCore;
+    let identity = doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id,
+        "stage":stage,"venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id};
+    let source_event = mongodb::bson::to_document(event).map_err(|e| format!("Poke source event serialization failed: {e}"))?;
+    let source_bytes = serde_json::to_vec(event).map_err(|e| format!("Poke source fingerprint serialization failed: {e}"))?;
     use sha2::Digest as _;
-    let source_event_sha256 = hex::encode(sha2::Sha256::digest(&source_bytes));
+    let fingerprint = hex::encode(sha2::Sha256::digest(&source_bytes));
+    let mut nonce = [0_u8; 24]; rand::rngs::OsRng.fill_bytes(&mut nonce);
+    let token = hex::encode(nonce);
+    let now_ms = chrono::Utc::now().timestamp_millis();
     let mut row = identity.clone();
-    row.insert("status","pending");
-    row.insert("event_ts_ms",event.ts_ms);
-    row.insert("source_event", source_event);
-    row.insert("source_event_sha256", source_event_sha256.clone());
-    row.insert("claim_generation", 1_i64);
-    row.insert("created_at",mongodb::bson::DateTime::now());
+    row.insert("status","pending"); row.insert("event_ts_ms",event.ts_ms);
+    row.insert("source_event",source_event); row.insert("source_event_sha256",fingerprint.clone());
+    row.insert("claim_generation",0_i64); row.insert("created_at",mongodb::bson::DateTime::now());
     match s.paper_session_adaptive_events.insert_one(row,None).await {
-        Ok(_) => Ok(true),
-        Err(error) if error.to_string().contains("E11000") => {
-            let existing = s.paper_session_adaptive_events.find_one(identity,None).await
-                .map_err(|read| format!("Poke adaptive event ledger reconciliation failed: {read}"))?
-                .ok_or_else(|| "Poke adaptive event ledger duplicate disappeared".to_owned())?;
-            if existing.get_str("source_event_sha256").ok()
-                .is_some_and(|stored| stored != source_event_sha256) {
-                return Err("Poke event identity collision: immutable source payload differs".to_owned());
-            }
-            match existing.get_str("status").unwrap_or("pending") {
-                "applied" | "skipped" => Ok(false),
-                _ => Ok(true),
-            }
-        }
-        Err(error) => Err(format!("Poke adaptive event ledger claim failed: {error}")),
+        Ok(_) => {},
+        Err(e) if e.to_string().contains("E11000") || e.to_string().contains("duplicate key") => {},
+        Err(e) => return Err(format!("Poke event ledger insert failed: {e}")),
     }
-}
-async fn finish_poke_adaptive_event(
-    s: &AppState, owner_uid: &str, session_key: &str, cycle_id: &str,
-    stage: &str, event: &MarketEvent, status: &str,
-) -> Result<(), String> {
-    s.paper_session_adaptive_events.update_one(
+    let existing=s.paper_session_adaptive_events.find_one(identity.clone(),None).await
+        .map_err(|e|format!("Poke event ledger lookup failed: {e}"))?
+        .ok_or_else(||"Poke event ledger row disappeared".to_owned())?;
+    if existing.get_str("source_event_sha256").ok()!=Some(fingerprint.as_str()) {
+        return Err("Poke event identity collision: immutable source payload differs".to_owned());
+    }
+    if matches!(existing.get_str("status").unwrap_or("pending"),"applied"|"skipped") { return Ok(None); }
+    let claimed=s.paper_session_adaptive_events.find_one_and_update(
         doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id,
-            "stage":stage,"venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id,"status":"pending"},
-        doc! {"$set":{"status":status,"completed_at":mongodb::bson::DateTime::now()}},None,
-    ).await.map_err(|error| format!("Poke adaptive event ledger completion failed: {error}"))?;
+            "stage":stage,"venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id,
+            "status":"pending","$or":[
+                {"claim_expires_at_ms":{"$lte":now_ms}},
+                {"claim_expires_at_ms":{"$exists":false}},
+            ]},
+        doc! {"$inc":{"claim_generation":1_i64},"$set":{
+            "claim_token":&token,"claim_expires_at_ms":now_ms.saturating_add(30_000),
+            "claimed_at_ms":now_ms}},
+        mongodb::options::FindOneAndUpdateOptions::builder()
+            .return_document(mongodb::options::ReturnDocument::After).build(),
+    ).await.map_err(|e|format!("Poke event lease acquisition failed: {e}"))?;
+    let Some(claimed)=claimed else { return Ok(None); };
+    let generation=claimed.get_i64("claim_generation")
+        .map_err(|_|"Poke event claim has no fencing generation".to_owned())?;
+    Ok(Some(PokeEventClaim{token,generation}))
+}
+
+async fn finish_poke_adaptive_event(
+    s:&AppState, owner_uid:&str, session_key:&str, cycle_id:&str,
+    stage:&str, event:&MarketEvent, claim:&PokeEventClaim, status:&str,
+)->Result<(),String>{
+    if !matches!(status,"applied"|"skipped"){return Err("Invalid Poke event completion status".to_owned());}
+    let result=s.paper_session_adaptive_events.update_one(
+        doc! {"owner_uid":owner_uid,"session_key":session_key,"cycle_id":cycle_id,
+            "stage":stage,"venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id,
+            "status":"pending","claim_token":&claim.token,"claim_generation":claim.generation},
+        doc! {"$set":{"status":status,"completed_at":mongodb::bson::DateTime::now()},
+            "$unset":{"claim_expires_at_ms":""}},None,
+    ).await.map_err(|e|format!("Poke event ledger completion failed: {e}"))?;
+    if result.matched_count!=1{return Err("Poke event completion rejected: stale claim token or generation".to_owned());}
     Ok(())
 }
 pub(crate) async fn persist_poke_adaptive_checkpoint(
@@ -1336,9 +1347,7 @@ pub(crate) async fn persist_poke_adaptive_checkpoint(
 ) -> Result<(), String> {
     let cycle_id = session.cycle_id_owned()
         .ok_or_else(|| "Poke adaptive checkpoint has no cycle identity".to_owned())?;
-    if !claim_poke_adaptive_event(s, owner_uid, "active", &cycle_id, "adaptive_checkpoint", event).await? {
-        return Ok(());
-    }
+    let Some(claim) = claim_poke_adaptive_event(s, owner_uid, "active", &cycle_id, "adaptive_checkpoint", event).await? else { return Ok(()); };
     let account_key = format!("{}::{}", event.venue, event.symbol);
     let serialized = mongodb::bson::to_document(session)
         .map_err(|error| format!("Poke adaptive checkpoint serialization failed: {error}"))?;
@@ -1393,7 +1402,7 @@ pub(crate) async fn persist_poke_adaptive_checkpoint(
     let mut update = doc! {"$set": fields};
     let result = s.paper_sessions.update_one(filter, update, None).await;
     if matches!(&result, Ok(write) if write.matched_count == 1) {
-        finish_poke_adaptive_event(s, owner_uid, "active", &cycle_id, "adaptive_checkpoint", event, "applied").await?;
+        finish_poke_adaptive_event(s, owner_uid, "active", &cycle_id, "adaptive_checkpoint", event, &claim, "applied").await?;
         return Ok(());
     }
     // Reconcile an ambiguous retry by exact source identity. A later learner
@@ -1412,14 +1421,8 @@ pub(crate) async fn persist_poke_adaptive_checkpoint(
 )
         });
     if already_applied {
-        finish_poke_adaptive_event(s, owner_uid, "active", &cycle_id, "adaptive_checkpoint", event, "applied").await?;
+        finish_poke_adaptive_event(s, owner_uid, "active", &cycle_id, "adaptive_checkpoint", event, &claim, "applied").await?;
         return Ok(());
-    }
-    if stored.as_ref().and_then(|document| document.get_document("accounts").ok())
-        .and_then(|accounts| accounts.get_document(&account_key).ok())
-        .and_then(|account| account.get_i64("last_adaptive_checkpoint_ts_ms").ok())
-        .is_some_and(|watermark| watermark >= event.ts_ms) {
-        finish_poke_adaptive_event(s, owner_uid, "active", &cycle_id, "adaptive_checkpoint", event, "skipped").await?;
     }
     match result {
         Err(write_error) => Err(format!(
@@ -11241,10 +11244,10 @@ pub(crate) async fn ingest(
 
             let cycle_id = paper.cycle_id_owned().ok_or_else(||
                 "active Poke event has no cycle identity".to_owned()).unwrap_or_default();
-            match claim_poke_adaptive_event(&s, &owner_uid, "active", &cycle_id,
+            let claim = match claim_poke_adaptive_event(&s, &owner_uid, "active", &cycle_id,
                 "paper_event", &event).await {
-                Ok(true) => {}
-                Ok(false) => continue,
+                Ok(Some(claim)) => claim,
+                Ok(None) => continue,
                 Err(error) => {
                     tracing::error!(error=%error, owner_uid=%owner_uid,
                         "Poke ordinary event ledger claim failed");
@@ -11252,12 +11255,12 @@ pub(crate) async fn ingest(
                         "error":"Poke ordinary event ledger claim failed","retryable":true
                     })));
                 }
-            }
+            };
             let Some((decision, trade)) = paper.process_event_with_scanner_decision(
                 &owner_uid, &event, scanner_decision.as_ref(),
             ) else {
                 let _ = finish_poke_adaptive_event(&s, &owner_uid, "active",
-                    &cycle_id, "paper_event", &event, "skipped").await;
+                    &cycle_id, "paper_event", &event, &claim, "skipped").await;
                 continue;
             };
             if let Err(error) = persist_poke_decision_once(&s, &owner_uid, &decision).await {
@@ -11284,7 +11287,7 @@ pub(crate) async fn ingest(
                 })));
             }
             if let Err(error) = finish_poke_adaptive_event(&s, &owner_uid, "active",
-                &cycle_id, "paper_event", &event, "applied").await {
+                &cycle_id, "paper_event", &event, &claim, "applied").await {
                 tracing::error!(error=%error, owner_uid=%owner_uid,
                     "Poke ordinary event ledger completion failed");
                 return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
@@ -16447,15 +16450,13 @@ async fn process_card_poke_market_event(
         let session_key = format!("card:{venue}:{symbol}");
         let cycle_id = paper.cycle_id_owned().ok_or_else(||
             "instrument-card Poke event has no cycle identity".to_owned())?;
-        if !claim_poke_adaptive_event(s, &owner, &session_key, &cycle_id,
-            "paper_event", event).await? {
-            continue;
-        }
+        let Some(claim) = claim_poke_adaptive_event(s, &owner, &session_key, &cycle_id,
+            "paper_event", event).await? else { continue; };
         let Some((decision, trade)) = paper.process_event_with_scanner_decision(
             &owner, event, scanner_decision.as_ref(),
         ) else {
             finish_poke_adaptive_event(s, &owner, &session_key, &cycle_id,
-                "paper_event", event, "skipped").await?;
+                "paper_event", event, &claim, "skipped").await?;
             continue;
         };
         persist_poke_decision_once(s, &owner, &decision).await?;
@@ -16466,7 +16467,7 @@ async fn process_card_poke_market_event(
         // or attaching its prediction to the exact virtual worker.
         persist_card_poke_event_session(s, &owner, &session_key, &paper, event).await?;
         finish_poke_adaptive_event(s, &owner, &session_key, &cycle_id,
-            "paper_event", event, "applied").await?;
+            "paper_event", event, &claim, "applied").await?;
         sessions.insert(key.clone(), paper);
         drop(sessions);
         if let Some((worker_key, draft)) = timing_draft {
@@ -16511,9 +16512,7 @@ async fn persist_card_poke_adaptive_checkpoint(
 ) -> Result<(), String> {
     let cycle_id = session.cycle_id_owned()
         .ok_or_else(|| "instrument Poke adaptive checkpoint has no cycle identity".to_owned())?;
-    if !claim_poke_adaptive_event(s, owner_uid, session_key, &cycle_id, "adaptive_checkpoint", event).await? {
-        return Ok(());
-    }
+    let Some(claim) = claim_poke_adaptive_event(s, owner_uid, session_key, &cycle_id, "adaptive_checkpoint", event).await? else { return Ok(()); };
     let account_key = format!("{}::{}", event.venue, event.symbol);
     let serialized = mongodb::bson::to_document(session)
         .map_err(|error| format!("instrument Poke adaptive checkpoint serialization failed: {error}"))?;
@@ -16569,7 +16568,7 @@ async fn persist_card_poke_adaptive_checkpoint(
     let result = s.paper_sessions.update_one(filter, update, None)
         .await.map_err(|error| format!("instrument Poke adaptive checkpoint failed: {error}"))?;
     if result.matched_count == 1 {
-        finish_poke_adaptive_event(s, owner_uid, session_key, &cycle_id, "adaptive_checkpoint", event, "applied").await?;
+        finish_poke_adaptive_event(s, owner_uid, session_key, &cycle_id, "adaptive_checkpoint", event, &claim, "applied").await?;
         return Ok(());
     }
     let stored = s.paper_sessions.find_one(
@@ -16585,15 +16584,9 @@ async fn persist_card_poke_adaptive_checkpoint(
 )
         });
     if already_applied {
-        finish_poke_adaptive_event(s, owner_uid, session_key, &cycle_id, "adaptive_checkpoint", event, "applied").await?;
+        finish_poke_adaptive_event(s, owner_uid, session_key, &cycle_id, "adaptive_checkpoint", event, &claim, "applied").await?;
         Ok(())
     } else {
-        if stored.as_ref().and_then(|document| document.get_document("accounts").ok())
-            .and_then(|accounts| accounts.get_document(&account_key).ok())
-            .and_then(|account| account.get_i64("last_adaptive_checkpoint_ts_ms").ok())
-            .is_some_and(|watermark| watermark >= event.ts_ms) {
-            finish_poke_adaptive_event(s, owner_uid, session_key, &cycle_id, "adaptive_checkpoint", event, "skipped").await?;
-        }
         Err("instrument Poke adaptive checkpoint was fenced by a newer tick or lifecycle change".to_owned())
     }
 }
