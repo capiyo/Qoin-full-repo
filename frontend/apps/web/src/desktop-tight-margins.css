@@ -98,3 +98,46 @@ body > [data-modal-zone="archive"] > .qoin-history-sheet > .qoin-history-sheet-c
     max-height: calc(min(88dvh, 900px) - 112px) !important;
   }
 }
+
+/* Profile rail: remove the legacy white details card on both browser and Tauri
+   desktop. The workspace is dark, so profile information must share that canvas. */
+@media (min-width: 1100px) {
+  #root .qoin-workspace > .desktop-profile-column {
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+    background: #0B0E11 !important;
+    background-color: #0B0E11 !important;
+    color: #EAECEF !important;
+  }
+
+  #root .qoin-workspace > .desktop-profile-column > .desktop-profile-identity,
+  #root .qoin-workspace > .desktop-profile-column > .desktop-profile-details,
+  #root .qoin-workspace > .desktop-profile-column > .desktop-profile-details > div {
+    background: transparent !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    border-color: rgba(132, 142, 156, .18) !important;
+    box-shadow: none !important;
+  }
+
+  #root .qoin-workspace > .desktop-profile-column > .desktop-profile-details {
+    display: flex !important;
+    flex-direction: column !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+  }
+
+  #root .desktop-profile-column .desktop-profile-copy strong,
+  #root .desktop-profile-column .desktop-profile-details > div > strong {
+    color: #EAECEF !important;
+  }
+
+  #root .desktop-profile-column .desktop-profile-copy span,
+  #root .desktop-profile-column .desktop-profile-copy small,
+  #root .desktop-profile-column .desktop-profile-details > div > span {
+    color: #848E9C !important;
+  }
+}
