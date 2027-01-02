@@ -1288,3 +1288,10 @@ body > .qoin-chart-sheet-backdrop .qoin-historical-chart-frame svg {
   .qoin-engine-variable { padding: 6px; }
   .qoin-engine-variable > div:first-child strong { font-size: 9px; }
 }
+
+
+/* Provider identity travels with an instrument from its card into Mechanics. */
+.market-card-avatar { position: relative; overflow: hidden; flex: 0 0 32px; width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
+.market-card-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; background: #fff; }
+.qoin-vector-field-header .qoin-provider-avatar { width: 30px; height: 30px; flex: 0 0 30px; border-radius: 50%; object-fit: contain; background: #fff; padding: 3px; border: 1px solid #2B3139; }
+.qoin-vector-field-header .qoin-provider-avatar-fallback { display: inline-flex; align-items: center; justify-content: center; color: #F0B90B; background: #181A20; font-size: 12px; font-weight: 800; }
