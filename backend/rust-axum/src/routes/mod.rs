@@ -2480,20 +2480,24 @@ pub(crate) async fn run(){
         .await
         .expect("read existing Poke decision history indexes")
     {
-        if existing_index.get_document("key").ok() == Some(&poke_decision_keys) {
-            let partial_is_compatible = existing_index
-                .get_document("partialFilterExpression")
+        // mongodb 2.8 returns IndexModel values, not raw BSON documents.
+        if existing_index.keys == poke_decision_keys {
+            let options = existing_index.options.as_ref();
+            let partial_is_compatible = options
+                .and_then(|options| options.partial_filter_expression.as_ref())
                 .map(|partial| partial == &poke_decision_partial)
                 .unwrap_or(true); // No partial filter is stricter and remains safe.
-            if existing_index.get_bool("unique").unwrap_or(false) && partial_is_compatible {
+            if options.and_then(|options| options.unique) == Some(true) && partial_is_compatible {
                 compatible_poke_index_found = true;
                 tracing::info!(
-                    index_name = existing_index.get_str("name").unwrap_or("<unnamed>"),
+                    index_name = options
+                        .and_then(|options| options.name.as_deref())
+                        .unwrap_or("<unnamed>"),
                     "reusing existing unique Poke decision history index"
                 );
                 break;
             }
-            panic!("Poke decision history key pattern exists without a unique constraint; refusing unsafe index initialization");
+            panic!("Poke decision history key pattern exists without a compatible unique constraint; refusing unsafe index initialization");
         }
     }
     if !compatible_poke_index_found {
