@@ -1792,6 +1792,27 @@ fn close_inventory_quantity_converged(
 }
 
 #[cfg(test)]
+mod live_queue_fencing_tests {
+    use super::{
+        live_order_queue_completion_status, live_order_queue_expired_processing_status,
+        live_order_queue_should_retry,
+    };
+
+    #[test]
+    fn expired_processing_claim_requires_reconciliation_not_replay() {
+        assert_eq!(live_order_queue_expired_processing_status(), "reconciliation_required");
+        assert!(!live_order_queue_should_retry(false, false));
+        assert!(!live_order_queue_should_retry(true, false));
+    }
+
+    #[test]
+    fn queue_only_marks_provider_acceptance_after_success_response() {
+        assert_eq!(live_order_queue_completion_status(true), "dispatch_accepted");
+        assert_eq!(live_order_queue_completion_status(false), "reconciliation_required");
+    }
+}
+
+#[cfg(test)]
 mod live_archive_session_binding_tests {
     use super::live_session_matches_archive_start;
     use mongodb::bson::doc;
@@ -2449,65 +2470,102 @@ pub(crate) async fn get_position_operation(
 }
 
 const LIVE_ORDER_QUEUE_LEASE_MS: i64 = 120_000;
+const LIVE_ORDER_QUEUE_HEARTBEAT_MS: i64 = 20_000;
 
 fn live_order_queue_should_retry(reduce_only: bool, dispatch_succeeded: bool) -> bool {
-    reduce_only && !dispatch_succeeded
+    // Never retry a possibly submitted order without reconciling broker state.
+    // Failed reduce-only intents remain durable in reconciliation_required.
+    let _ = reduce_only;
+    let _ = dispatch_succeeded;
+    false
 }
 
-pub(crate) async fn enqueue_state_paced_order(
-    state: &AppState,
-    owner_uid: &str,
-    submission: BrokerOrderSubmission,
-) -> Result<String, String> {
-    let account_id = submission.order.account_id.trim().to_owned();
-    let intent_id = deterministic_client_order_id(&submission.decision_id, &account_id)
-        .map_err(str::to_owned)?;
-    let payload = mongodb::bson::to_document(&submission)
-        .map_err(|error| format!("Live order intent serialization failed: {error}"))?;
-    let now_ms = chrono::Utc::now().timestamp_millis();
-    let queue = state.database.collection::<Document>("live_order_intent_queue");
-    queue.update_one(
-        doc! { "_id": &intent_id },
-        doc! { "$setOnInsert": {
-            "_id": &intent_id,
-            "owner_uid": owner_uid,
-            "account_id": &account_id,
-            "broker_id": &submission.broker_id,
-            "instrument_id": &submission.order.instrument_id,
-            "reduce_only": submission.order.reduce_only,
-            "decision_id": &submission.decision_id,
-            "submission": payload,
-            "scanner_lease_owner": submission.scanner_lease_owner.clone()
-                .map(mongodb::bson::Bson::String).unwrap_or(mongodb::bson::Bson::Null),
-            "scanner_lease_generation": submission.scanner_lease_generation
-                .map(mongodb::bson::Bson::Int64).unwrap_or(mongodb::bson::Bson::Null),
-            "status": "queued",
-            "created_at_ms": now_ms,
-            "updated_at_ms": now_ms,
-            "attempt_count": 0_i64
-        }},
-        Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
-    ).await.map_err(|error| format!("Live order intent enqueue failed: {error}"))?;
-    Ok(intent_id)
+fn live_order_queue_expired_processing_status() -> &'static str {
+    "reconciliation_required"
 }
 
-/// One durable Live-owned queue is the only broker dispatch consumer. Mongo's
-/// conditional claim fences replicas; reduce-only exits sort ahead of entries.
+fn live_order_queue_completion_status(dispatch_succeeded: bool) -> &'static str {
+    if dispatch_succeeded { "dispatch_accepted" } else { "reconciliation_required" }
+}
+
+async fn renew_live_order_queue_lease(
+    queue: mongodb::Collection<Document>,
+    intent_id: String,
+    worker_id: String,
+    lease_generation: i64,
+) {
+    loop {
+        tokio::time::sleep(std::time::Duration::from_millis(
+            LIVE_ORDER_QUEUE_HEARTBEAT_MS as u64
+        )).await;
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        match queue.update_one(
+            doc! {
+                "_id": &intent_id,
+                "status": "processing",
+                "lease_owner": &worker_id,
+                "lease_generation": lease_generation,
+                "lease_expires_at_ms": { "$gt": now_ms }
+            },
+            doc! { "$set": {
+                "lease_expires_at_ms": now_ms.saturating_add(LIVE_ORDER_QUEUE_LEASE_MS),
+                "lease_heartbeat_at_ms": now_ms,
+                "updated_at_ms": now_ms
+            }},
+            None,
+        ).await {
+            Ok(result) if result.matched_count == 1 => {}
+            Ok(_) => {
+                tracing::error!(intent_id, lease_generation, "Live order queue lease lost; stale worker will not finalize intent");
+                return;
+            }
+            Err(error) => {
+                tracing::error!(intent_id, lease_generation, error=%error,
+                    "Live order queue lease heartbeat failed; stale worker will not finalize intent");
+                return;
+            }
+        }
+    }
+}
+
+/// One durable Live-owned queue is the only broker dispatch consumer. Each
+/// claim increments a fencing generation; the lease heartbeat renews only that
+/// generation. Expired in-flight submissions are never blindly replayed.
 pub(crate) fn spawn_live_order_queue_worker(state: AppState) {
-    let worker_id = format!("live-queue:{}:{}", std::process::id(),
-        chrono::Utc::now().timestamp_millis());
+    let worker_id = format!("live-queue:{}:{}",
+        std::process::id(), chrono::Utc::now().timestamp_millis());
     tokio::spawn(async move {
         let queue = state.database.collection::<Document>("live_order_intent_queue");
         loop {
             let now_ms = chrono::Utc::now().timestamp_millis();
+
+            // A process may have died after the provider accepted an order but
+            // before Mongo recorded the response. Such intents require broker
+            // reconciliation; reclaiming them could duplicate exposure or exits.
+            if let Err(error) = queue.update_many(
+                doc! {
+                    "status": "processing",
+                    "lease_expires_at_ms": { "$lte": now_ms }
+                },
+                doc! { "$set": {
+                    "status": live_order_queue_expired_processing_status(),
+                    "reconciliation_reason": "worker_lease_expired_during_dispatch",
+                    "reconciliation_required_at_ms": now_ms,
+                    "updated_at_ms": now_ms
+                }, "$unset": { "lease_owner": "" } },
+                None,
+            ).await {
+                tracing::error!(error=%error, "expired Live order queue leases could not be fenced");
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                continue;
+            }
+
             let candidate = match queue.find_one(
                 doc! {
+                    "status": "queued",
                     "$or": [
-                        { "status": "queued", "$or": [
-                            { "next_attempt_at_ms": { "$lte": now_ms } },
-                            { "next_attempt_at_ms": { "$exists": false } }
-                        ]},
-                        { "status": "processing", "lease_expires_at_ms": { "$lte": now_ms } }
+                        { "next_attempt_at_ms": { "$lte": now_ms } },
+                        { "next_attempt_at_ms": { "$exists": false } }
                     ]
                 },
                 Some(mongodb::options::FindOneOptions::builder()
@@ -2533,20 +2591,22 @@ pub(crate) fn spawn_live_order_queue_worker(state: AppState) {
             let claimed = match queue.find_one_and_update(
                 doc! {
                     "_id": &intent_id,
+                    "status": "queued",
                     "$or": [
-                        { "status": "queued", "$or": [
-                            { "next_attempt_at_ms": { "$lte": now_ms } },
-                            { "next_attempt_at_ms": { "$exists": false } }
-                        ]},
-                        { "status": "processing", "lease_expires_at_ms": { "$lte": now_ms } }
+                        { "next_attempt_at_ms": { "$lte": now_ms } },
+                        { "next_attempt_at_ms": { "$exists": false } }
                     ]
                 },
                 doc! { "$set": {
                     "status": "processing",
                     "lease_owner": &worker_id,
                     "lease_expires_at_ms": now_ms.saturating_add(LIVE_ORDER_QUEUE_LEASE_MS),
+                    "lease_heartbeat_at_ms": now_ms,
                     "updated_at_ms": now_ms
-                }, "$inc": { "attempt_count": 1_i64 } },
+                }, "$inc": {
+                    "attempt_count": 1_i64,
+                    "lease_generation": 1_i64
+                } },
                 Some(FindOneAndUpdateOptions::builder()
                     .return_document(ReturnDocument::After).build()),
             ).await {
@@ -2557,11 +2617,32 @@ pub(crate) fn spawn_live_order_queue_worker(state: AppState) {
                 }
             };
             let Some(record) = claimed else { continue; };
+            let lease_generation = record.get_i64("lease_generation").unwrap_or_default();
+            if lease_generation <= 0 {
+                let _ = queue.update_one(
+                    doc! { "_id": &intent_id, "lease_owner": &worker_id },
+                    doc! { "$set": {
+                        "status": "reconciliation_required",
+                        "reconciliation_reason": "invalid_lease_fencing_generation",
+                        "updated_at_ms": now_ms
+                    }},
+                    None,
+                ).await;
+                continue;
+            }
+            let heartbeat = tokio::spawn(renew_live_order_queue_lease(
+                queue.clone(), intent_id.clone(), worker_id.clone(), lease_generation
+            ));
             let owner_uid = match record.get_str("owner_uid") {
                 Ok(value) => value.to_owned(),
                 Err(_) => {
-                    let _ = queue.update_one(doc! { "_id": &intent_id, "lease_owner": &worker_id },
-                        doc! { "$set": { "status": "blocked_invalid_owner", "updated_at_ms": now_ms } }, None).await;
+                    heartbeat.abort();
+                    let _ = queue.update_one(doc! {
+                        "_id": &intent_id, "lease_owner": &worker_id,
+                        "lease_generation": lease_generation
+                    }, doc! { "$set": {
+                        "status": "blocked_invalid_owner", "updated_at_ms": now_ms
+                    }, "$unset": { "lease_owner": "" } }, None).await;
                     continue;
                 }
             };
@@ -2570,8 +2651,13 @@ pub(crate) fn spawn_live_order_queue_worker(state: AppState) {
                     mongodb::bson::from_document::<BrokerOrderSubmission>(document).ok()) {
                 Some(value) => value,
                 None => {
-                    let _ = queue.update_one(doc! { "_id": &intent_id, "lease_owner": &worker_id },
-                        doc! { "$set": { "status": "blocked_invalid_submission", "updated_at_ms": now_ms } }, None).await;
+                    heartbeat.abort();
+                    let _ = queue.update_one(doc! {
+                        "_id": &intent_id, "lease_owner": &worker_id,
+                        "lease_generation": lease_generation
+                    }, doc! { "$set": {
+                        "status": "blocked_invalid_submission", "updated_at_ms": now_ms
+                    }, "$unset": { "lease_owner": "" } }, None).await;
                     continue;
                 }
             };
@@ -2584,34 +2670,42 @@ pub(crate) fn spawn_live_order_queue_worker(state: AppState) {
                     .unwrap_or(serde_json::Value::Null),
                 Err(_) => serde_json::Value::Null,
             };
+            heartbeat.abort();
             let completed_at_ms = chrono::Utc::now().timestamp_millis();
-            let reduce_only = record.get_bool("reduce_only").unwrap_or(false);
-            // A failed close remains durable and retries with backoff. Entries
-            // are never auto-retried after a failed/ambiguous dispatch.
-            let retry_exit = live_order_queue_should_retry(reduce_only, status_code.is_success());
-            let status = if status_code.is_success() { "dispatch_accepted" }
-                else if retry_exit { "queued" } else { "dispatch_blocked" };
-            let mut update = doc! {
-                "$set": {
-                    "status": status,
-                    "http_status": i64::from(status_code.as_u16()),
-                    "dispatch_response": mongodb::bson::to_bson(&body).unwrap_or(mongodb::bson::Bson::Null),
-                    "completed_at_ms": completed_at_ms,
-                    "updated_at_ms": completed_at_ms,
-                    "lease_expires_at_ms": 0_i64
-                },
-                "$unset": { "lease_owner": "" }
+            let status = live_order_queue_completion_status(status_code.is_success());
+            let mut set = doc! {
+                "status": status,
+                "http_status": i64::from(status_code.as_u16()),
+                "dispatch_response": mongodb::bson::to_bson(&body).unwrap_or(mongodb::bson::Bson::Null),
+                "completed_at_ms": completed_at_ms,
+                "updated_at_ms": completed_at_ms,
+                "lease_expires_at_ms": 0_i64
             };
-            if retry_exit {
-                update.get_document_mut("$set").unwrap().insert(
-                    "next_attempt_at_ms", completed_at_ms.saturating_add(5_000_i64)
-                );
+            if !status_code.is_success() {
+                set.insert("reconciliation_reason", "broker_dispatch_not_confirmed");
+                set.insert("reconciliation_required_at_ms", completed_at_ms);
             }
-            let _ = queue.update_one(
-                doc! { "_id": &intent_id, "lease_owner": &worker_id, "status": "processing" },
-                update,
+            // Fencing generation and unexpired lease are both required. If the
+            // heartbeat failed or another worker fenced this claim, this update
+            // matches nothing and cannot overwrite the new owner's state.
+            let finalized = queue.update_one(
+                doc! {
+                    "_id": &intent_id,
+                    "lease_owner": &worker_id,
+                    "lease_generation": lease_generation,
+                    "status": "processing",
+                    "lease_expires_at_ms": { "$gt": completed_at_ms }
+                },
+                doc! { "$set": set, "$unset": { "lease_owner": "" } },
                 None,
             ).await;
+            match finalized {
+                Ok(result) if result.matched_count == 1 => {}
+                Ok(_) => tracing::error!(intent_id, lease_generation,
+                    "Live order result was not finalized because its fencing lease was lost; reconciliation required"),
+                Err(error) => tracing::error!(intent_id, lease_generation, error=%error,
+                    "Live order result persistence failed; reconciliation required"),
+            }
         }
     });
 }
