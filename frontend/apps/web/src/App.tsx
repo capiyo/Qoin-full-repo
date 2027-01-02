@@ -2,7 +2,6 @@ import "./firebase";
 
 const QOIN_DEFAULT_AVATAR_URL = "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=160&h=160&fit=crop&crop=faces&auto=format";
 import { signInWithGoogle } from "./firebase";
-import { DemoProfileSummary } from "./components/DemoContent";
 import MechanicsScreen from "./components/MechanicsScreen";
 import MarketCoveragePanel from "./components/MarketCoveragePanel";
 import PaymentsPage from "./components/PaymentsPage";
@@ -2140,36 +2139,23 @@ export default function App() {
           <div className="desktop-profile-identity">
             <div className="desktop-profile-avatar"><img src={qoinUser?.photoURL || QOIN_DEFAULT_AVATAR_URL} alt="" referrerPolicy="no-referrer" /></div>
             <div className="desktop-profile-copy">
-              <strong>{qoinUser?.displayName || (qoinUser ? "Qoin member" : "John Doe")}</strong>
-              <span>{qoinUser?.email || (qoinUser ? "Email unavailable" : "@guest_fan")}</span>
-              <small>{qoinUser ? "Qoin account" : "Guest · Arsenal · Kenya"}</small>
+              <strong>{qoinUser?.displayName || "Guest"}</strong>
+              <span>{qoinUser?.email || "Not signed in"}</span>
             </div>
           </div>
-          <div className="desktop-profile-details">
-            <div><span>Display name</span><strong>{qoinUser?.displayName || (qoinUser ? "Not set" : "John Doe")}</strong></div>
-            <div><span>Username</span><strong>{qoinUser ? "Not set" : "@guest_fan"}</strong></div>
-            <div><span>Location</span><strong>{qoinUser ? "Not set" : "Kenya"}</strong></div>
-            <div><span>Phone</span><strong>Not set</strong></div>
-            <div><span>Community</span><strong>{qoinUser ? "Qoin" : "Arsenal"}</strong></div>
-            <div><span>Account type</span><strong>{qoinUser ? "Member" : "Guest"}</strong></div>
-            <div><span>Profile visibility</span><strong>Public preview</strong></div>
-            <div><span>Trading access</span><strong>{qoinUser ? "Subject to account permissions" : "Sign-in required"}</strong></div>
-            <div><span>Broker connections</span><strong>{qoinUser ? "Manage in settings" : "Not connected"}</strong></div>
-          </div>
-          {!qoinUser && <DemoProfileSummary />}
+          {qoinUser && <div className="desktop-profile-details">
+            <div><span>Account</span><strong>{qoinUser.displayName || "Qoin member"}</strong></div>
+            <div><span>Email</span><strong>{qoinUser.email || "Not set"}</strong></div>
+          </div>}
         </aside>
         <aside className="desktop-archive-column" aria-label="Archive">
-          <OperatingCyclePanel authenticated={Boolean(qoinUser)} accountKey={qoinUser?.uid || "anonymous"} onRequireAuth={() => requireAuthentication("Sign in to configure and start Poke.")} />
           <div className="desktop-archive-list">
              {filteredArchived.length ? filteredArchived.map((item) => { const id = "archive:" + item.engineVenue + ":" + item.symbol.toUpperCase(); return <InstrumentCard key={item.engineVenue + ":" + item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} social={exploreSocial[id]} onLike={() => toggleExploreLike(id)} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures showValidatedOpportunity />; }) : <p className="qoin-list-empty">{instrumentSearch.trim() ? "No instruments match your search." : "No archived instruments yet. Browse Forex, Stocks or Derivatives to explore available markets."}</p>}
           </div>
         </aside>
         <section className="desktop-mechanics-dock" aria-label="Mechanics">
           {selected ? <MechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} symbol={selected.symbol} instrumentId={selected.engineSymbol} market={selected.market} name={selected.name} demo={selected.demo} demoPrice={selected.demoPrice} onBack={closeInstrument} /> : (
-            <div className="desktop-mechanics-empty">
-              <h2>Choose an instrument</h2>
-              <p>Select a market card from your Archive to open its Mechanics workspace.</p>
-            </div>
+            <div className="desktop-mechanics-empty" aria-hidden="true" />
           )}
         </section>
       </div>
