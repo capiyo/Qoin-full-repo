@@ -1801,7 +1801,7 @@ export default function App() {
       <header className={"topbar " + (homeChromeVisible ? "home-chrome-visible" : "home-chrome-hidden")}>
         <style>{`
           .qoin-shell > .topbar { position:relative; }
-          .qoin-shell > .topbar, .qoin-shell > .topbar * { text-transform:lowercase !important; }
+          .qoin-shell > .topbar { text-transform:none !important; }
           .qoin-shell > .topbar .header-quick-actions { display:flex; align-items:center; gap:5px; margin-left:auto; flex:0 0 auto; }
           .qoin-shell > .topbar .header-quick-action { min-height:34px; padding:0 12px; border:0; border-radius:999px; background:transparent; color:#8f8f8f; font:600 11px/1 "DM Sans",sans-serif; white-space:nowrap; cursor:pointer; }
           .qoin-shell > .topbar .header-quick-action:hover, .qoin-shell > .topbar .header-quick-action.is-current { background:#F4F6FA; color:#1D4ED8; }
@@ -1812,6 +1812,9 @@ export default function App() {
             .qoin-shell > .topbar .header-quick-action { flex:0 0 auto; }
           }
           .qoin-shell > .topbar .mobile-brokers-trigger { display:none; }
+          .qoin-shell > .topbar .brand-word { text-transform:none !important; }
+          .qoin-shell > .topbar .topbar-right .avatar { width:38px !important; height:38px !important; min-width:38px !important; border-radius:50% !important; overflow:hidden !important; }
+          .qoin-shell > .topbar .topbar-right .avatar img { width:100%; height:100%; object-fit:cover; border-radius:50%; }
           .qoin-shell > .topbar .mobile-broker-list-popover { display:none; }
           @media (min-width:651px) {
             .qoin-shell > .topbar .header-quick-actions { margin-left:auto; }
@@ -1819,7 +1822,8 @@ export default function App() {
           }
           @media (max-width:650px) {
             .qoin-shell > .topbar { box-sizing:border-box; height:100px !important; min-height:100px !important; flex-basis:100px !important; flex-wrap:wrap; align-content:flex-start; justify-content:space-between; gap:0 10px; padding:0 14px !important; }
-            .qoin-shell > .topbar > .brand { order:0; height:58px; }
+            .qoin-shell > .topbar > .brand { order:0; height:58px; display:flex !important; align-items:center; margin:0 !important; font-size:22px !important; font-weight:750 !important; letter-spacing:-.045em !important; }
+            .qoin-shell > .topbar > .brand .brand-word { display:inline-block; text-transform:none !important; }
             .qoin-shell > .topbar .header-broker-access { display:none !important; }
             .qoin-shell > .topbar .header-broker-access:has(.qoin-header-broker-connect) { display:block !important; position:absolute !important; z-index:1301; top:54px; left:12px; }
             .qoin-shell > .topbar .header-broker-access:has(.qoin-header-broker-connect) .header-broker-count,
@@ -1827,7 +1831,7 @@ export default function App() {
             .qoin-shell > .topbar .header-quick-actions { order:2; display:flex; flex:0 0 100%; width:100%; height:40px; justify-content:space-between; gap:4px; margin:0; overflow:visible; }
             .qoin-shell > .topbar .header-quick-action { min-height:32px; padding:0 12px; font-size:10px; }
             .qoin-shell > .topbar .mobile-brokers-trigger { display:inline-flex; align-items:center; justify-content:center; }
-            .qoin-shell > .topbar .topbar-right { order:1; display:flex !important; height:58px; margin-left:auto !important; }
+            .qoin-shell > .topbar .topbar-right { order:1; display:flex !important; align-items:center; height:58px; margin-left:auto !important; }
             .qoin-shell > .topbar .topbar-right .avatar { display:flex !important; }
             .qoin-shell > .topbar .mobile-broker-list-popover { position:absolute; z-index:1300; top:calc(100% - 2px); left:12px; display:grid; width:min(280px,calc(100vw - 24px)); max-height:min(65vh,520px); gap:5px; overflow:auto; padding:12px; border:1px solid #2B3139; border-radius:12px; background:#181A20; box-shadow:0 12px 36px #0008; }
             .qoin-shell > .topbar .mobile-broker-list-heading { display:flex; align-items:center; justify-content:space-between; padding:2px 3px 7px; color:#EAECEF; }
@@ -1838,7 +1842,7 @@ export default function App() {
         `}</style>
 
         <div className="topbar-main-row">
-          <a className="brand" href="/" aria-label="Qoin home">Qoin</a>
+          <a className="brand" href="/" aria-label="Qoin home"><span className="brand-word">Qoin</span></a>
         <nav className="header-broker-access" aria-label={`Broker directory, ${BROKER_DIRECTORY_PREVIEW.length} providers`} style={{ position: "relative" }}>
           <span className="header-broker-count">BROKERS {BROKER_DIRECTORY_PREVIEW.length}</span>
           <div className="header-broker-names" role="list">
