@@ -5,7 +5,7 @@
 //! valuation snapshots, protective orders and reconciliation remain fail-closed.
 use crate::{
     broker_contract::{
-        BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities, BrokerOrderReceipt,
+        BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities, BrokerOrderReceipt, BrokerPendingOrderSnapshot,
         BrokerQuote, ContractError, InstrumentSpec, NormalizedOrder,
     },
     broker_env::BrokerEnvironment,
@@ -359,6 +359,17 @@ impl BinanceSpotBrokerAdapter {
         Ok(candidate)
     }
 
+    async fn complete_open_orders(
+        &self,
+        owner_uid: &str,
+        account_id: &str,
+    ) -> Result<Vec<serde_json::Value>, ContractError> {
+        let value = self.signed_get(owner_uid, account_id, "/api/v3/openOrders").await?;
+        let orders = value.as_array().cloned()
+            .ok_or_else(|| ContractError::Broker("Binance Spot openOrders response was not an array".into()))?;
+        Ok(orders)
+    }
+
     fn decimal_field(value: &serde_json::Value, field: &str) -> Result<Decimal, ContractError> {
         let raw = value.get(field).and_then(serde_json::Value::as_str)
             .ok_or_else(|| ContractError::Broker(format!("Binance Spot response omitted {field}")))?;
@@ -438,6 +449,57 @@ impl BrokerAdapter for BinanceSpotBrokerAdapter {
         ))
     }
 
+    async fn pending_order_inventory(
+        &self,
+        owner_uid: &str,
+        account_id: &str,
+    ) -> Result<Vec<BrokerPendingOrderSnapshot>, ContractError> {
+        let orders = self.complete_open_orders(owner_uid, account_id).await?;
+        let observed_at_ms = chrono::Utc::now().timestamp_millis();
+        let mut inventory = Vec::with_capacity(orders.len());
+        for order in orders {
+            let broker_order_id = order.get("orderId")
+                .and_then(|value| value.as_i64().map(|id| id.to_string())
+                    .or_else(|| value.as_str().map(str::to_owned)))
+                .ok_or_else(|| ContractError::Broker("Binance Spot open order omitted orderId".into()))?;
+            let client_order_id = order.get("clientOrderId").and_then(serde_json::Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| ContractError::Broker("Binance Spot open order omitted clientOrderId".into()))?;
+            let instrument_id = order.get("symbol").and_then(serde_json::Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| ContractError::Broker("Binance Spot open order omitted symbol".into()))?;
+            let status = match order.get("status").and_then(serde_json::Value::as_str) {
+                Some("NEW") => "accepted",
+                Some("PARTIALLY_FILLED") => "partially_filled",
+                other => return Err(ContractError::Broker(format!(
+                    "Binance Spot openOrders returned unsupported active status {other:?}"
+                ))),
+            };
+            let requested_quantity = Self::decimal_field(&order, "origQty")?;
+            let filled_quantity = Self::decimal_field(&order, "executedQty")?;
+            let order_type = order.get("type").and_then(serde_json::Value::as_str)
+                .unwrap_or_default().to_ascii_uppercase();
+            let snapshot = BrokerPendingOrderSnapshot {
+                broker_id: "binance_spot".into(),
+                account_id: account_id.into(),
+                broker_order_id,
+                client_order_id: client_order_id.into(),
+                instrument_id: instrument_id.into(),
+                status: status.into(),
+                requested_quantity,
+                filled_quantity,
+                is_protective: matches!(
+                    order_type.as_str(),
+                    "STOP_LOSS" | "STOP_LOSS_LIMIT" | "TAKE_PROFIT" | "TAKE_PROFIT_LIMIT"
+                ),
+                observed_at_ms,
+            };
+            snapshot.validate("binance_spot", account_id)?;
+            inventory.push(snapshot);
+        }
+        Ok(inventory)
+    }
+
     async fn account_snapshot(
         &self, owner_uid: &str, account_id: &str,
     ) -> Result<BrokerAccountSnapshot, ContractError> {
@@ -489,10 +551,7 @@ impl BrokerAdapter for BinanceSpotBrokerAdapter {
         // Spot has no borrowed margin in this adapter. Only free quote currency
         // is immediately spendable for quote-denominated buys; locked funds and
         // other assets are not misreported as available margin.
-        let open_orders = self.signed_get(owner_uid, account_id, "/api/v3/openOrders").await?;
-        let pending_orders = open_orders.as_array()
-            .ok_or_else(|| ContractError::Broker("Binance Spot openOrders response was not an array".into()))?
-            .len();
+        let pending_orders = self.complete_open_orders(owner_uid, account_id).await?.len();
         let linked = self.database.collection::<mongodb::bson::Document>("broker_accounts")
             .find_one(mongodb::bson::doc! {
                 "owner_uid": owner_uid, "broker_id": "binance_spot", "account_id": account_id, "status": "active"
