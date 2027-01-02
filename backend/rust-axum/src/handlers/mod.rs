@@ -778,7 +778,7 @@ async fn recover_expired_poke_source_events(s: &AppState) -> Result<usize, Strin
         let event: MarketEvent = mongodb::bson::from_document(source)
             .map_err(|error| format!("Poke pending source_event decode failed: {error}"))?;
         let mut headers = HeaderMap::new();
-        let value = axum::http::HeaderValue::from_str(&token)
+        let value = token.parse::<axum::http::HeaderValue>()
             .map_err(|error| format!("Poke recovery maintenance token is invalid: {error}"))?;
         headers.insert("x-qoin-ledger-maintenance-token", value);
         let response = ingest(State(s.clone()), headers, Json(event)).await.into_response();
@@ -16692,6 +16692,9 @@ async fn persist_card_poke_session(
         .ok_or_else(|| "instrument Poke lifecycle transition is waiting for active event claims".to_owned())?;
     if let Some(markers) = current.get("poke_claims") {
         document.insert("poke_claims", markers.clone());
+        lifecycle_filter.insert("poke_claims", markers.clone());
+    } else {
+        lifecycle_filter.insert("poke_claims", doc! {"$exists":false});
     }
     let result = s.paper_sessions.replace_one(lifecycle_filter, document, None)
         .await.map_err(|e| format!("instrument Poke session persistence failed: {e}"))?;
@@ -16836,6 +16839,9 @@ async fn persist_card_poke_event_session(
         .ok_or_else(|| "instrument Poke event marker was revoked before replacement".to_owned())?;
     if let Some(markers) = stored_before.get("poke_claims") {
         document.insert("poke_claims", markers.clone());
+        marker_filter.insert("poke_claims", markers.clone());
+    } else {
+        marker_filter.insert("poke_claims", doc! {"$exists":false});
     }
     let result = s.paper_sessions.replace_one(marker_filter, document, None).await;
     if matches!(&result, Ok(write) if write.matched_count == 1) { return Ok(()); }
