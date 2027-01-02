@@ -14,6 +14,9 @@ $GradleInit = Join-Path $OutputDir "qoin-signing.init.gradle"
 $PlainPassword = $null
 $SecurePassword = $null
 $Bstr = [IntPtr]::Zero
+$PreviousNodeOptions = $env:NODE_OPTIONS
+# Metro and React Native codegen execute in Node child processes during release bundling.
+$env:NODE_OPTIONS = "--max-old-space-size=1536"
 
 function Stop-Build([string]$Message) { throw $Message }
 
@@ -179,6 +182,501 @@ try {
             finally { $env:CI = $PreviousCI }
             if ($LASTEXITCODE -ne 0) { Stop-Build "Expo prebuild failed (exit $LASTEXITCODE)." }
         }
+        # Balance Node and Gradle memory on constrained Windows build machines.
+        $GradlePropertiesPath = Join-Path $AndroidDir "gradle.properties"
+        if (-not (Test-Path $GradlePropertiesPath)) { Stop-Build "Generated Gradle properties are missing: $GradlePropertiesPath" }
+        $GradlePropertiesContent = [System.IO.File]::ReadAllText($GradlePropertiesPath)
+        if ($GradlePropertiesContent -match '(?m)^org\.gradle\.jvmargs=.*
+        # Resolve the installed React Native Gradle plugin from this app's Node
+        # resolution context, then canonicalize pnpm's symlink to its real path.
+        # Gradle composite builds must include the actual package build directory.
+        $SettingsFile = Join-Path $AndroidDir "settings.gradle"
+        if (-not (Test-Path $SettingsFile)) { Stop-Build "Generated Android settings.gradle is missing." }
+        $PluginPackageJson = (& node --print "require.resolve('@react-native/gradle-plugin/package.json')" 2>&1 | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or -not $PluginPackageJson -or -not (Test-Path $PluginPackageJson)) {
+            Stop-Build "Cannot resolve installed @react-native/gradle-plugin/package.json from $MobileDir. pnpm dependencies are incomplete."
+        }
+        $PluginBuildDirectory = (Resolve-Path (Split-Path $PluginPackageJson -Parent)).Path.Replace('\', '/')
+        $CorrectInclude = "  includeBuild('$PluginBuildDirectory')"
+        $SettingsText = [System.IO.File]::ReadAllText($SettingsFile)
+        $SettingsLines = $SettingsText -split "`r?`n"
+        $KeptPluginInclude = $false
+        $FilteredSettingsLines = foreach ($Line in $SettingsLines) {
+            if ($Line -match "includeBuild.*@react-native/gradle-plugin") {
+                if (-not $KeptPluginInclude) {
+                    $KeptPluginInclude = $true
+                    $CorrectInclude
+                }
+            } else {
+                $Line
+            }
+        }
+        if (-not $KeptPluginInclude) {
+            Stop-Build "React Native Gradle plugin includeBuild statement was not found in generated settings.gradle."
+        }
+        $SettingsText = $FilteredSettingsLines -join [Environment]::NewLine
+
+        # The pluginManagement include makes the React Native settings plugin
+        # available to settings.gradle. A second root-level composite include is
+        # required for buildscript classpath dependency substitution
+        # (AGP/Kotlin/RN Gradle plugin) used by the Expo SDK 51 template.
+        $RootProjectInclude = "includeBuild('$PluginBuildDirectory')"
+        $HasRootProjectInclude = $false
+        foreach ($SettingsLine in $SettingsText.Split([char]10)) {
+            if ($SettingsLine.TrimEnd([char]13).StartsWith('includeBuild(')) {
+                $HasRootProjectInclude = $true
+                break
+            }
+        }
+        if (-not $HasRootProjectInclude) {
+            $SettingsText = $SettingsText.TrimEnd() + [Environment]::NewLine + $RootProjectInclude + [Environment]::NewLine
+        }
+        [System.IO.File]::WriteAllText($SettingsFile, $SettingsText, ([System.Text.UTF8Encoding]::new($false)))
+        Write-Host "Patched Expo settings.gradle to include the resolved pnpm React Native Gradle plugin: $PluginBuildDirectory"
+
+        $GradleWrapper = Join-Path $AndroidDir "gradlew.bat"
+        if (-not (Test-Path $GradleWrapper)) { Stop-Build "Gradle wrapper not found: $GradleWrapper" }
+
+        @'
+allprojects {
+    afterEvaluate { p ->
+        if (p.plugins.hasPlugin("com.android.application")) {
+            def androidExt = p.extensions.findByName("android")
+            if (androidExt != null) {
+                def env = System.getenv()
+                def store = env.get("FUTURE_ANDROID_KEYSTORE")
+                def storePass = env.get("FUTURE_ANDROID_KEYSTORE_PASSWORD")
+                def alias = env.get("FUTURE_ANDROID_KEY_ALIAS")
+                def keyPass = env.get("FUTURE_ANDROID_KEY_PASSWORD")
+                if (!(store && storePass && alias && keyPass)) throw new GradleException("Qoin release signing environment is incomplete.")
+                def signing = androidExt.signingConfigs.findByName("qoinRelease")
+                if (signing == null) signing = androidExt.signingConfigs.create("qoinRelease")
+                signing.storeFile = new File(store)
+                signing.storePassword = storePass
+                signing.keyAlias = alias
+                signing.keyPassword = keyPass
+                androidExt.buildTypes.getByName("release").signingConfig = signing
+            }
+        }
+    }
+}
+'@ | ForEach-Object { [System.IO.File]::WriteAllText($GradleInit, $_ + [Environment]::NewLine, ([System.Text.UTF8Encoding]::new($false))) }
+
+        Write-Host "--- Gradle release build ---" -ForegroundColor Cyan
+        Push-Location $AndroidDir
+        try {
+            & $GradleWrapper --no-daemon -I $GradleInit :app:assembleRelease
+            if ($LASTEXITCODE -ne 0) { Stop-Build "Gradle assembleRelease failed (exit $LASTEXITCODE)." }
+        }
+        finally { Pop-Location }
+    }
+    finally { Pop-Location }
+
+    $BuiltApk = Join-Path $AndroidDir "app\build\outputs\apk\release\app-release.apk"
+    if (-not (Test-Path $BuiltApk)) { Stop-Build "Build did not produce app-release.apk." }
+    $BuildTools = Join-Path $SdkRoot "build-tools"
+    $Aapt = Get-ChildItem $BuildTools -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName "aapt.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($Aapt) {
+        $Badging = (& $Aapt dump badging $BuiltApk 2>&1) -join [Environment]::NewLine
+        if ($Badging -notmatch ("package: name='" + [regex]::Escape($PackageId) + "'")) { Stop-Build "APK package ID verification failed. Expected $PackageId." }
+    }
+    Copy-Item $BuiltApk $FinalApk -Force
+    $ApkSigner = Get-ChildItem $BuildTools -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName "apksigner.bat" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($ApkSigner) {
+        & $ApkSigner verify --verbose $FinalApk
+        if ($LASTEXITCODE -ne 0) { Stop-Build "APK signature verification failed." }
+    }
+    $Result = Get-Item $FinalApk
+    Write-Host "SUCCESS: Qoin APK created." -ForegroundColor Green
+    Write-Host "APK: $($Result.FullName)"
+    Write-Host ("Size: {0:N2} MB" -f ($Result.Length / 1MB))
+}
+catch {
+    Write-Host "BUILD FAILED: $($_.Exception.Message)" -ForegroundColor Red
+    exit 1
+}
+finally {
+    Remove-Item Env:FUTURE_ANDROID_KEYSTORE -ErrorAction SilentlyContinue
+    Remove-Item Env:FUTURE_ANDROID_KEYSTORE_PASSWORD -ErrorAction SilentlyContinue
+    Remove-Item Env:FUTURE_ANDROID_KEY_ALIAS -ErrorAction SilentlyContinue
+    Remove-Item Env:FUTURE_ANDROID_KEY_PASSWORD -ErrorAction SilentlyContinue
+    if ($Bstr -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($Bstr) }
+    if ($SecurePassword) { $SecurePassword.Dispose() }
+    $PlainPassword = $null
+    $env:NODE_OPTIONS = $PreviousNodeOptions
+}
+) {
+            $GradlePropertiesContent = [regex]::Replace($GradlePropertiesContent, '(?m)^org\.gradle\.jvmargs=.*
+        # Resolve the installed React Native Gradle plugin from this app's Node
+        # resolution context, then canonicalize pnpm's symlink to its real path.
+        # Gradle composite builds must include the actual package build directory.
+        $SettingsFile = Join-Path $AndroidDir "settings.gradle"
+        if (-not (Test-Path $SettingsFile)) { Stop-Build "Generated Android settings.gradle is missing." }
+        $PluginPackageJson = (& node --print "require.resolve('@react-native/gradle-plugin/package.json')" 2>&1 | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or -not $PluginPackageJson -or -not (Test-Path $PluginPackageJson)) {
+            Stop-Build "Cannot resolve installed @react-native/gradle-plugin/package.json from $MobileDir. pnpm dependencies are incomplete."
+        }
+        $PluginBuildDirectory = (Resolve-Path (Split-Path $PluginPackageJson -Parent)).Path.Replace('\', '/')
+        $CorrectInclude = "  includeBuild('$PluginBuildDirectory')"
+        $SettingsText = [System.IO.File]::ReadAllText($SettingsFile)
+        $SettingsLines = $SettingsText -split "`r?`n"
+        $KeptPluginInclude = $false
+        $FilteredSettingsLines = foreach ($Line in $SettingsLines) {
+            if ($Line -match "includeBuild.*@react-native/gradle-plugin") {
+                if (-not $KeptPluginInclude) {
+                    $KeptPluginInclude = $true
+                    $CorrectInclude
+                }
+            } else {
+                $Line
+            }
+        }
+        if (-not $KeptPluginInclude) {
+            Stop-Build "React Native Gradle plugin includeBuild statement was not found in generated settings.gradle."
+        }
+        $SettingsText = $FilteredSettingsLines -join [Environment]::NewLine
+
+        # The pluginManagement include makes the React Native settings plugin
+        # available to settings.gradle. A second root-level composite include is
+        # required for buildscript classpath dependency substitution
+        # (AGP/Kotlin/RN Gradle plugin) used by the Expo SDK 51 template.
+        $RootProjectInclude = "includeBuild('$PluginBuildDirectory')"
+        $HasRootProjectInclude = $false
+        foreach ($SettingsLine in $SettingsText.Split([char]10)) {
+            if ($SettingsLine.TrimEnd([char]13).StartsWith('includeBuild(')) {
+                $HasRootProjectInclude = $true
+                break
+            }
+        }
+        if (-not $HasRootProjectInclude) {
+            $SettingsText = $SettingsText.TrimEnd() + [Environment]::NewLine + $RootProjectInclude + [Environment]::NewLine
+        }
+        [System.IO.File]::WriteAllText($SettingsFile, $SettingsText, ([System.Text.UTF8Encoding]::new($false)))
+        Write-Host "Patched Expo settings.gradle to include the resolved pnpm React Native Gradle plugin: $PluginBuildDirectory"
+
+        $GradleWrapper = Join-Path $AndroidDir "gradlew.bat"
+        if (-not (Test-Path $GradleWrapper)) { Stop-Build "Gradle wrapper not found: $GradleWrapper" }
+
+        @'
+allprojects {
+    afterEvaluate { p ->
+        if (p.plugins.hasPlugin("com.android.application")) {
+            def androidExt = p.extensions.findByName("android")
+            if (androidExt != null) {
+                def env = System.getenv()
+                def store = env.get("FUTURE_ANDROID_KEYSTORE")
+                def storePass = env.get("FUTURE_ANDROID_KEYSTORE_PASSWORD")
+                def alias = env.get("FUTURE_ANDROID_KEY_ALIAS")
+                def keyPass = env.get("FUTURE_ANDROID_KEY_PASSWORD")
+                if (!(store && storePass && alias && keyPass)) throw new GradleException("Qoin release signing environment is incomplete.")
+                def signing = androidExt.signingConfigs.findByName("qoinRelease")
+                if (signing == null) signing = androidExt.signingConfigs.create("qoinRelease")
+                signing.storeFile = new File(store)
+                signing.storePassword = storePass
+                signing.keyAlias = alias
+                signing.keyPassword = keyPass
+                androidExt.buildTypes.getByName("release").signingConfig = signing
+            }
+        }
+    }
+}
+'@ | ForEach-Object { [System.IO.File]::WriteAllText($GradleInit, $_ + [Environment]::NewLine, ([System.Text.UTF8Encoding]::new($false))) }
+
+        Write-Host "--- Gradle release build ---" -ForegroundColor Cyan
+        Push-Location $AndroidDir
+        try {
+            & $GradleWrapper --no-daemon -I $GradleInit :app:assembleRelease
+            if ($LASTEXITCODE -ne 0) { Stop-Build "Gradle assembleRelease failed (exit $LASTEXITCODE)." }
+        }
+        finally { Pop-Location }
+    }
+    finally { Pop-Location }
+
+    $BuiltApk = Join-Path $AndroidDir "app\build\outputs\apk\release\app-release.apk"
+    if (-not (Test-Path $BuiltApk)) { Stop-Build "Build did not produce app-release.apk." }
+    $BuildTools = Join-Path $SdkRoot "build-tools"
+    $Aapt = Get-ChildItem $BuildTools -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName "aapt.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($Aapt) {
+        $Badging = (& $Aapt dump badging $BuiltApk 2>&1) -join [Environment]::NewLine
+        if ($Badging -notmatch ("package: name='" + [regex]::Escape($PackageId) + "'")) { Stop-Build "APK package ID verification failed. Expected $PackageId." }
+    }
+    Copy-Item $BuiltApk $FinalApk -Force
+    $ApkSigner = Get-ChildItem $BuildTools -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName "apksigner.bat" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($ApkSigner) {
+        & $ApkSigner verify --verbose $FinalApk
+        if ($LASTEXITCODE -ne 0) { Stop-Build "APK signature verification failed." }
+    }
+    $Result = Get-Item $FinalApk
+    Write-Host "SUCCESS: Qoin APK created." -ForegroundColor Green
+    Write-Host "APK: $($Result.FullName)"
+    Write-Host ("Size: {0:N2} MB" -f ($Result.Length / 1MB))
+}
+catch {
+    Write-Host "BUILD FAILED: $($_.Exception.Message)" -ForegroundColor Red
+    exit 1
+}
+finally {
+    Remove-Item Env:FUTURE_ANDROID_KEYSTORE -ErrorAction SilentlyContinue
+    Remove-Item Env:FUTURE_ANDROID_KEYSTORE_PASSWORD -ErrorAction SilentlyContinue
+    Remove-Item Env:FUTURE_ANDROID_KEY_ALIAS -ErrorAction SilentlyContinue
+    Remove-Item Env:FUTURE_ANDROID_KEY_PASSWORD -ErrorAction SilentlyContinue
+    if ($Bstr -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($Bstr) }
+    if ($SecurePassword) { $SecurePassword.Dispose() }
+    $PlainPassword = $null
+}
+, 'org.gradle.jvmargs=-Xmx768m -XX:MaxMetaspaceSize=384m -Dfile.encoding=UTF-8')
+        } else {
+            $GradlePropertiesContent += "`r`norg.gradle.jvmargs=-Xmx768m -XX:MaxMetaspaceSize=384m -Dfile.encoding=UTF-8"
+        }
+        if ($GradlePropertiesContent -match '(?m)^android\.enableJetifier=.*
+        # Resolve the installed React Native Gradle plugin from this app's Node
+        # resolution context, then canonicalize pnpm's symlink to its real path.
+        # Gradle composite builds must include the actual package build directory.
+        $SettingsFile = Join-Path $AndroidDir "settings.gradle"
+        if (-not (Test-Path $SettingsFile)) { Stop-Build "Generated Android settings.gradle is missing." }
+        $PluginPackageJson = (& node --print "require.resolve('@react-native/gradle-plugin/package.json')" 2>&1 | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or -not $PluginPackageJson -or -not (Test-Path $PluginPackageJson)) {
+            Stop-Build "Cannot resolve installed @react-native/gradle-plugin/package.json from $MobileDir. pnpm dependencies are incomplete."
+        }
+        $PluginBuildDirectory = (Resolve-Path (Split-Path $PluginPackageJson -Parent)).Path.Replace('\', '/')
+        $CorrectInclude = "  includeBuild('$PluginBuildDirectory')"
+        $SettingsText = [System.IO.File]::ReadAllText($SettingsFile)
+        $SettingsLines = $SettingsText -split "`r?`n"
+        $KeptPluginInclude = $false
+        $FilteredSettingsLines = foreach ($Line in $SettingsLines) {
+            if ($Line -match "includeBuild.*@react-native/gradle-plugin") {
+                if (-not $KeptPluginInclude) {
+                    $KeptPluginInclude = $true
+                    $CorrectInclude
+                }
+            } else {
+                $Line
+            }
+        }
+        if (-not $KeptPluginInclude) {
+            Stop-Build "React Native Gradle plugin includeBuild statement was not found in generated settings.gradle."
+        }
+        $SettingsText = $FilteredSettingsLines -join [Environment]::NewLine
+
+        # The pluginManagement include makes the React Native settings plugin
+        # available to settings.gradle. A second root-level composite include is
+        # required for buildscript classpath dependency substitution
+        # (AGP/Kotlin/RN Gradle plugin) used by the Expo SDK 51 template.
+        $RootProjectInclude = "includeBuild('$PluginBuildDirectory')"
+        $HasRootProjectInclude = $false
+        foreach ($SettingsLine in $SettingsText.Split([char]10)) {
+            if ($SettingsLine.TrimEnd([char]13).StartsWith('includeBuild(')) {
+                $HasRootProjectInclude = $true
+                break
+            }
+        }
+        if (-not $HasRootProjectInclude) {
+            $SettingsText = $SettingsText.TrimEnd() + [Environment]::NewLine + $RootProjectInclude + [Environment]::NewLine
+        }
+        [System.IO.File]::WriteAllText($SettingsFile, $SettingsText, ([System.Text.UTF8Encoding]::new($false)))
+        Write-Host "Patched Expo settings.gradle to include the resolved pnpm React Native Gradle plugin: $PluginBuildDirectory"
+
+        $GradleWrapper = Join-Path $AndroidDir "gradlew.bat"
+        if (-not (Test-Path $GradleWrapper)) { Stop-Build "Gradle wrapper not found: $GradleWrapper" }
+
+        @'
+allprojects {
+    afterEvaluate { p ->
+        if (p.plugins.hasPlugin("com.android.application")) {
+            def androidExt = p.extensions.findByName("android")
+            if (androidExt != null) {
+                def env = System.getenv()
+                def store = env.get("FUTURE_ANDROID_KEYSTORE")
+                def storePass = env.get("FUTURE_ANDROID_KEYSTORE_PASSWORD")
+                def alias = env.get("FUTURE_ANDROID_KEY_ALIAS")
+                def keyPass = env.get("FUTURE_ANDROID_KEY_PASSWORD")
+                if (!(store && storePass && alias && keyPass)) throw new GradleException("Qoin release signing environment is incomplete.")
+                def signing = androidExt.signingConfigs.findByName("qoinRelease")
+                if (signing == null) signing = androidExt.signingConfigs.create("qoinRelease")
+                signing.storeFile = new File(store)
+                signing.storePassword = storePass
+                signing.keyAlias = alias
+                signing.keyPassword = keyPass
+                androidExt.buildTypes.getByName("release").signingConfig = signing
+            }
+        }
+    }
+}
+'@ | ForEach-Object { [System.IO.File]::WriteAllText($GradleInit, $_ + [Environment]::NewLine, ([System.Text.UTF8Encoding]::new($false))) }
+
+        Write-Host "--- Gradle release build ---" -ForegroundColor Cyan
+        Push-Location $AndroidDir
+        try {
+            & $GradleWrapper --no-daemon -I $GradleInit :app:assembleRelease
+            if ($LASTEXITCODE -ne 0) { Stop-Build "Gradle assembleRelease failed (exit $LASTEXITCODE)." }
+        }
+        finally { Pop-Location }
+    }
+    finally { Pop-Location }
+
+    $BuiltApk = Join-Path $AndroidDir "app\build\outputs\apk\release\app-release.apk"
+    if (-not (Test-Path $BuiltApk)) { Stop-Build "Build did not produce app-release.apk." }
+    $BuildTools = Join-Path $SdkRoot "build-tools"
+    $Aapt = Get-ChildItem $BuildTools -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName "aapt.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($Aapt) {
+        $Badging = (& $Aapt dump badging $BuiltApk 2>&1) -join [Environment]::NewLine
+        if ($Badging -notmatch ("package: name='" + [regex]::Escape($PackageId) + "'")) { Stop-Build "APK package ID verification failed. Expected $PackageId." }
+    }
+    Copy-Item $BuiltApk $FinalApk -Force
+    $ApkSigner = Get-ChildItem $BuildTools -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName "apksigner.bat" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($ApkSigner) {
+        & $ApkSigner verify --verbose $FinalApk
+        if ($LASTEXITCODE -ne 0) { Stop-Build "APK signature verification failed." }
+    }
+    $Result = Get-Item $FinalApk
+    Write-Host "SUCCESS: Qoin APK created." -ForegroundColor Green
+    Write-Host "APK: $($Result.FullName)"
+    Write-Host ("Size: {0:N2} MB" -f ($Result.Length / 1MB))
+}
+catch {
+    Write-Host "BUILD FAILED: $($_.Exception.Message)" -ForegroundColor Red
+    exit 1
+}
+finally {
+    Remove-Item Env:FUTURE_ANDROID_KEYSTORE -ErrorAction SilentlyContinue
+    Remove-Item Env:FUTURE_ANDROID_KEYSTORE_PASSWORD -ErrorAction SilentlyContinue
+    Remove-Item Env:FUTURE_ANDROID_KEY_ALIAS -ErrorAction SilentlyContinue
+    Remove-Item Env:FUTURE_ANDROID_KEY_PASSWORD -ErrorAction SilentlyContinue
+    if ($Bstr -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($Bstr) }
+    if ($SecurePassword) { $SecurePassword.Dispose() }
+    $PlainPassword = $null
+}
+) {
+            $GradlePropertiesContent = [regex]::Replace($GradlePropertiesContent, '(?m)^android\.enableJetifier=.*
+        # Resolve the installed React Native Gradle plugin from this app's Node
+        # resolution context, then canonicalize pnpm's symlink to its real path.
+        # Gradle composite builds must include the actual package build directory.
+        $SettingsFile = Join-Path $AndroidDir "settings.gradle"
+        if (-not (Test-Path $SettingsFile)) { Stop-Build "Generated Android settings.gradle is missing." }
+        $PluginPackageJson = (& node --print "require.resolve('@react-native/gradle-plugin/package.json')" 2>&1 | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or -not $PluginPackageJson -or -not (Test-Path $PluginPackageJson)) {
+            Stop-Build "Cannot resolve installed @react-native/gradle-plugin/package.json from $MobileDir. pnpm dependencies are incomplete."
+        }
+        $PluginBuildDirectory = (Resolve-Path (Split-Path $PluginPackageJson -Parent)).Path.Replace('\', '/')
+        $CorrectInclude = "  includeBuild('$PluginBuildDirectory')"
+        $SettingsText = [System.IO.File]::ReadAllText($SettingsFile)
+        $SettingsLines = $SettingsText -split "`r?`n"
+        $KeptPluginInclude = $false
+        $FilteredSettingsLines = foreach ($Line in $SettingsLines) {
+            if ($Line -match "includeBuild.*@react-native/gradle-plugin") {
+                if (-not $KeptPluginInclude) {
+                    $KeptPluginInclude = $true
+                    $CorrectInclude
+                }
+            } else {
+                $Line
+            }
+        }
+        if (-not $KeptPluginInclude) {
+            Stop-Build "React Native Gradle plugin includeBuild statement was not found in generated settings.gradle."
+        }
+        $SettingsText = $FilteredSettingsLines -join [Environment]::NewLine
+
+        # The pluginManagement include makes the React Native settings plugin
+        # available to settings.gradle. A second root-level composite include is
+        # required for buildscript classpath dependency substitution
+        # (AGP/Kotlin/RN Gradle plugin) used by the Expo SDK 51 template.
+        $RootProjectInclude = "includeBuild('$PluginBuildDirectory')"
+        $HasRootProjectInclude = $false
+        foreach ($SettingsLine in $SettingsText.Split([char]10)) {
+            if ($SettingsLine.TrimEnd([char]13).StartsWith('includeBuild(')) {
+                $HasRootProjectInclude = $true
+                break
+            }
+        }
+        if (-not $HasRootProjectInclude) {
+            $SettingsText = $SettingsText.TrimEnd() + [Environment]::NewLine + $RootProjectInclude + [Environment]::NewLine
+        }
+        [System.IO.File]::WriteAllText($SettingsFile, $SettingsText, ([System.Text.UTF8Encoding]::new($false)))
+        Write-Host "Patched Expo settings.gradle to include the resolved pnpm React Native Gradle plugin: $PluginBuildDirectory"
+
+        $GradleWrapper = Join-Path $AndroidDir "gradlew.bat"
+        if (-not (Test-Path $GradleWrapper)) { Stop-Build "Gradle wrapper not found: $GradleWrapper" }
+
+        @'
+allprojects {
+    afterEvaluate { p ->
+        if (p.plugins.hasPlugin("com.android.application")) {
+            def androidExt = p.extensions.findByName("android")
+            if (androidExt != null) {
+                def env = System.getenv()
+                def store = env.get("FUTURE_ANDROID_KEYSTORE")
+                def storePass = env.get("FUTURE_ANDROID_KEYSTORE_PASSWORD")
+                def alias = env.get("FUTURE_ANDROID_KEY_ALIAS")
+                def keyPass = env.get("FUTURE_ANDROID_KEY_PASSWORD")
+                if (!(store && storePass && alias && keyPass)) throw new GradleException("Qoin release signing environment is incomplete.")
+                def signing = androidExt.signingConfigs.findByName("qoinRelease")
+                if (signing == null) signing = androidExt.signingConfigs.create("qoinRelease")
+                signing.storeFile = new File(store)
+                signing.storePassword = storePass
+                signing.keyAlias = alias
+                signing.keyPassword = keyPass
+                androidExt.buildTypes.getByName("release").signingConfig = signing
+            }
+        }
+    }
+}
+'@ | ForEach-Object { [System.IO.File]::WriteAllText($GradleInit, $_ + [Environment]::NewLine, ([System.Text.UTF8Encoding]::new($false))) }
+
+        Write-Host "--- Gradle release build ---" -ForegroundColor Cyan
+        Push-Location $AndroidDir
+        try {
+            & $GradleWrapper --no-daemon -I $GradleInit :app:assembleRelease
+            if ($LASTEXITCODE -ne 0) { Stop-Build "Gradle assembleRelease failed (exit $LASTEXITCODE)." }
+        }
+        finally { Pop-Location }
+    }
+    finally { Pop-Location }
+
+    $BuiltApk = Join-Path $AndroidDir "app\build\outputs\apk\release\app-release.apk"
+    if (-not (Test-Path $BuiltApk)) { Stop-Build "Build did not produce app-release.apk." }
+    $BuildTools = Join-Path $SdkRoot "build-tools"
+    $Aapt = Get-ChildItem $BuildTools -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName "aapt.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($Aapt) {
+        $Badging = (& $Aapt dump badging $BuiltApk 2>&1) -join [Environment]::NewLine
+        if ($Badging -notmatch ("package: name='" + [regex]::Escape($PackageId) + "'")) { Stop-Build "APK package ID verification failed. Expected $PackageId." }
+    }
+    Copy-Item $BuiltApk $FinalApk -Force
+    $ApkSigner = Get-ChildItem $BuildTools -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName "apksigner.bat" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($ApkSigner) {
+        & $ApkSigner verify --verbose $FinalApk
+        if ($LASTEXITCODE -ne 0) { Stop-Build "APK signature verification failed." }
+    }
+    $Result = Get-Item $FinalApk
+    Write-Host "SUCCESS: Qoin APK created." -ForegroundColor Green
+    Write-Host "APK: $($Result.FullName)"
+    Write-Host ("Size: {0:N2} MB" -f ($Result.Length / 1MB))
+}
+catch {
+    Write-Host "BUILD FAILED: $($_.Exception.Message)" -ForegroundColor Red
+    exit 1
+}
+finally {
+    Remove-Item Env:FUTURE_ANDROID_KEYSTORE -ErrorAction SilentlyContinue
+    Remove-Item Env:FUTURE_ANDROID_KEYSTORE_PASSWORD -ErrorAction SilentlyContinue
+    Remove-Item Env:FUTURE_ANDROID_KEY_ALIAS -ErrorAction SilentlyContinue
+    Remove-Item Env:FUTURE_ANDROID_KEY_PASSWORD -ErrorAction SilentlyContinue
+    if ($Bstr -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($Bstr) }
+    if ($SecurePassword) { $SecurePassword.Dispose() }
+    $PlainPassword = $null
+}
+, 'android.enableJetifier=false')
+        } else {
+            $GradlePropertiesContent += "`r`nandroid.enableJetifier=false"
+        }
+        $GradlePropertiesContent = [regex]::Replace($GradlePropertiesContent, '(?m)^org\.gradle\.workers\.max=.*\r?\n?', '')
+        $GradlePropertiesContent = [regex]::Replace($GradlePropertiesContent, '(?m)^org\.gradle\.parallel=.*\r?\n?', '')
+        $GradlePropertiesContent = [regex]::Replace($GradlePropertiesContent, '(?m)^kotlin\.daemon\.jvmargs=.*\r?\n?', '')
+        $GradlePropertiesContent = [regex]::Replace($GradlePropertiesContent, '(?m)^kotlin\.compiler\.execution\.strategy=.*\r?\n?', '')
+        $GradlePropertiesContent = [regex]::Replace($GradlePropertiesContent, '(?m)^kotlin\.incremental=.*\r?\n?', '')
+        $GradlePropertiesContent += "`r`norg.gradle.workers.max=1`r`norg.gradle.parallel=false`r`nkotlin.compiler.execution.strategy=in-process`r`nkotlin.incremental=false`r`norg.gradle.vfs.watch=false`r`n"
+        [System.IO.File]::WriteAllText($GradlePropertiesPath, $GradlePropertiesContent, ([System.Text.UTF8Encoding]::new($false)))
+        Write-Host "Configured Node heap=1536 MB; Gradle heap=768 MB; one Gradle worker." -ForegroundColor DarkGray
 
         # Resolve the installed React Native Gradle plugin from this app's Node
         # resolution context, then canonicalize pnpm's symlink to its real path.
