@@ -411,10 +411,9 @@ struct PaperAccount {
     last_event_ts_ms: Option<i64>,
     #[serde(default)]
     last_event_id: Option<String>,
-    /// Bounded durable idempotency cursor. Unlike ordering event IDs lexically,
-    /// this accepts distinct provider events sharing one millisecond timestamp
-    /// while still rejecting redelivery after later siblings have arrived.
-    #[serde(default)]
+    /// Legacy in-memory cache; durable idempotency is owned by MongoDB.
+    /// Exclude it from serialization so paper_sessions stays bounded.
+    #[serde(skip)]
     processed_event_ids: Vec<String>,
     /// Poke owns a distinct adaptive learner for this owner-scoped instrument account.
     /// Closed-position outcomes survive transient learner/checkpoint failures.
