@@ -2451,3 +2451,16 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 - A critical owner-scoped alert is upserted when an intent cannot be authoritatively reconciled. It explicitly states that no automatic replay was attempted.
 - **Not complete:** these changes do not yet implement safe deterministic exit retry, provider fill-to-position settlement and daily-loss accounting, a queue-fence proof at the final broker adapter call, complete startup recovery gating, heartbeat-loss alert creation, rendered web/mobile status UI, or disposable MongoDB integration coverage.
 - **Verification:** no local build/test toolchain was available in this session. No Rust formatting/check/Clippy/unit/integration tests, frontend/mobile typecheck/build, Android build, or exact-HEAD GitHub Actions result has been verified. Do not treat the feature as complete. No real broker orders or deployment.
+
+
+## Live queue fencing at the provider boundary — source change, UNTESTED
+
+- Starting HEAD for this stage was `a509a7f7d0ae504d8c29a2ffb7e923ff1c11bf02`, confirmed as current `master` before editing.
+- Commits directly on `master`:
+  - `13884e15f968dd91097f6bbda6f7051e99de0416` adds runtime-only queue intent ID, worker ID and lease generation fields to `BrokerOrderSubmission`. These fields are skipped by serde and are not accepted from clients or persisted as part of the public request.
+  - `fe718cc6bf8b6a05c74f75289e9a50e8e0495671` injects the exact claimed queue intent, worker and generation into the in-memory submission passed by the durable queue consumer. It adds `authorize_live_queue_submission`, which uses one atomic MongoDB `find_one_and_update` matching owner, intent, `processing` status, worker ID, fencing generation and unexpired lease.
+  - `8201c87293500272d74af90c85504ca1654b534f` calls that atomic fence immediately before `broker_contract::submit_prepared_order`; a missing, expired or replaced queue claim returns LOCKED without crossing the provider boundary.
+  - `807d83db48bb5dde25d1050349da430109b2551b` corrects the preflight ledger rollback filter so a queue-fence rejection resets the submitting ledger record to `rejected_preflight` with `dispatch_started=false`.
+- This closes the source-level gap where the queue lease was only checked before expensive risk/preflight work and the broker boundary received no queue claim identity. The atomic marker is the final MongoDB ownership check; MongoDB cannot hold a transaction across an external provider call, so provider-side idempotency and subsequent reconciliation remain mandatory.
+- **Not complete:** no disposable-MongoDB race test proves stale worker rejection under concurrent takeover; safe deterministic exit retry remains intentionally disabled; complete realized-P&L/fee settlement and daily-loss reconstruction, startup recovery barrier, heartbeat-loss alerts, web/mobile Live status rendering and the remaining integration tests are still outstanding.
+- **UNTESTED:** no local Rust formatter/compiler/Clippy/test runner, disposable MongoDB, frontend/mobile/Android build or exact-HEAD GitHub Actions success has been observed. No real broker order or deployment was performed.
