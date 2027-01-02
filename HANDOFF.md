@@ -2402,3 +2402,14 @@ This section supersedes the earlier Step 3 note above for the items explicitly c
 4. Verify daily loss is unknown—not zero—when broker-confirmed fill data is unavailable; test partial fills, fees and reconnect recovery.
 5. Complete true per-worker engine START/WAIT/STOP persistence and Archive history/UI in web and mobile. Do not infer START from shared snapshots.
 6. Add disposable-MongoDB lifecycle, restart, isolation and Poke-to-broker-isolation integration tests; run all backend/frontend/Android checks and exact-HEAD CI.
+
+
+## Live queue fencing and ambiguous-dispatch safety — UNTESTED
+
+- Commit `db281a335aee1db78f41561dc7467b74bd1d3d09` adds monotonically increasing per-intent `lease_generation` fencing to every Mongo queue claim.
+- The queue consumer renews its claim every 20 seconds against the exact intent, worker ID, generation and still-unexpired lease. Finalization requires the same worker ID and generation and an unexpired lease, so a stale consumer cannot overwrite a newer claim.
+- An expired `processing` intent is atomically moved to `reconciliation_required`; it is never blindly reclaimed and resubmitted after a process crash. Any non-successful dispatch response is also left in `reconciliation_required`, including reduce-only exits, because a timeout or provider error may be ambiguous and automatic replay could duplicate an already accepted close.
+- New queued exits remain sorted ahead of entries. Reconciliation-required exits are durable but are not automatically resubmitted until broker position/order reconciliation is implemented. This is deliberately fail-safe, but it means restart-safe exit completion is not yet complete.
+- Added regression tests for expired-processing reconciliation and success-vs-ambiguous completion status.
+- **UNTESTED:** no Rust format/check/test/Clippy, MongoDB integration, frontend/mobile/Android build or exact-HEAD CI result has been observed. No real order or deployment.
+- Next: implement broker-backed reconciliation for `reconciliation_required` intents (query by deterministic client order ID and current broker position/order state, resolve confirmed accepted/rejected/absent outcomes, and only then safely requeue exits); persist Live worker heartbeat/expiry alerts; run all checks and fix every failure.
