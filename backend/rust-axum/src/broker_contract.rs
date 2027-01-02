@@ -744,6 +744,45 @@ impl BrokerOrderReceipt {
     }
 }
 
+/// One item from a provider's complete current pending-order inventory.
+/// Protective orders are explicitly distinguished from ordinary working orders.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BrokerPendingOrderSnapshot {
+    pub broker_id: String,
+    pub account_id: String,
+    pub broker_order_id: String,
+    pub client_order_id: String,
+    pub instrument_id: String,
+    pub status: String,
+    pub requested_quantity: Decimal,
+    pub filled_quantity: Decimal,
+    pub is_protective: bool,
+    pub observed_at_ms: i64,
+}
+
+impl BrokerPendingOrderSnapshot {
+    pub fn validate(&self, broker_id: &str, account_id: &str) -> Result<(), ContractError> {
+        if !self.broker_id.eq_ignore_ascii_case(broker_id)
+            || self.account_id != account_id
+            || self.broker_order_id.trim().is_empty()
+            || self.client_order_id.trim().is_empty()
+            || self.instrument_id.trim().is_empty()
+            || self.requested_quantity <= Decimal::ZERO
+            || self.filled_quantity < Decimal::ZERO
+            || self.filled_quantity > self.requested_quantity
+            || self.observed_at_ms <= 0
+            || !matches!(normalized_order_state(&self.status),
+                BrokerOrderState::Accepted | BrokerOrderState::Pending |
+                BrokerOrderState::PartiallyFilled)
+        {
+            return Err(ContractError::InvalidAccount(
+                "pending-order inventory contains an invalid, terminal or mismatched order".into()
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BrokerExecutionReport {
     pub broker_id: String,
@@ -1556,6 +1595,17 @@ pub trait BrokerAdapter: Send + Sync {
         _idempotency_key: &str,
     ) -> Result<BrokerOrderReceipt, ContractError> {
         Err(ContractError::Unsupported("adapter does not support pending-order price or protective-level modification".into()))
+    }
+    /// Fetch the provider's complete current working-order inventory, including
+    /// protective orders. Unsupported means the adapter cannot prove completeness.
+    async fn pending_order_inventory(
+        &self,
+        _owner_uid: &str,
+        _account_id: &str,
+    ) -> Result<Vec<BrokerPendingOrderSnapshot>, ContractError> {
+        Err(ContractError::Unsupported(
+            "adapter does not expose complete authoritative pending-order inventory".into()
+        ))
     }
     /// Fetch the authenticated account's complete open-position inventory.
     /// Adapters unable to provide a complete snapshot must return Unsupported.
