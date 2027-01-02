@@ -1835,7 +1835,7 @@ pub(crate) async fn close_live_position_for_owner(
                                         };
                                         let _ = operations.update_one(
                                             doc! {"owner_uid":&owner_uid,"idempotency_key":&retry_key},
-                                            doc! {"$set":{"status":"accepted","receipt":receipt_doc,"updated_at_ms":chrono::Utc::now().timestamp_millis()}},
+                                            doc! {"$set":{"status":"accepted","receipt":receipt_doc.clone(),"updated_at_ms":chrono::Utc::now().timestamp_millis()}},
                                             None,
                                         ).await;
                                         let _ = operations.update_one(
@@ -2836,6 +2836,91 @@ fn live_order_queue_expired_processing_status() -> &'static str {
 
 fn live_order_queue_completion_status(dispatch_succeeded: bool) -> &'static str {
     if dispatch_succeeded { "dispatch_accepted" } else { "reconciliation_required" }
+}
+
+/// Persist a broker-neutral Live intent for the single fenced queue consumer.
+/// Duplicate submissions are idempotent only when the complete serialized
+/// request fingerprint is identical; a reused client identity with changed
+/// parameters is rejected rather than silently replaced.
+pub(crate) async fn enqueue_state_paced_order(
+    state: &AppState,
+    owner_uid: &str,
+    submission: BrokerOrderSubmission,
+) -> Result<String, String> {
+    let owner_uid = owner_uid.trim();
+    let broker_id = submission.broker_id.trim();
+    let account_id = submission.order.account_id.trim();
+    let client_order_id = submission.order.client_order_id.trim();
+    if owner_uid.is_empty() || broker_id.is_empty() || account_id.is_empty() || client_order_id.is_empty() {
+        return Err("exact owner/broker/account/client-order identity is incomplete".into());
+    }
+    if submission.order.quantity <= Decimal::ZERO {
+        return Err("Live queue quantity must be positive".into());
+    }
+    if submission.decision_id.trim().is_empty() {
+        return Err("Live queue requires its authoritative state-paced decision identity".into());
+    }
+    let registered = state.broker_registry.resolve(broker_id)
+        .map_err(|error| format!("Live queue broker adapter unavailable: {error}"))?;
+    registered.authorize_account(
+        owner_uid, account_id, &state.broker_environment, &state.database,
+    ).await.map_err(|error| format!("Live queue account authorization failed: {error}"))?;
+
+    let canonical = serde_json::to_vec(&submission)
+        .map_err(|error| format!("Live queue submission serialization failed: {error}"))?;
+    let fingerprint = format!("{:x}", Sha256::digest(&canonical));
+    let identity_material = format!("{owner_uid}\n{broker_id}\n{account_id}\n{client_order_id}");
+    let intent_id = format!("live-intent:{:x}", Sha256::digest(identity_material.as_bytes()));
+    let queue = state.database.collection::<Document>("live_order_intent_queue");
+    let now_ms = chrono::Utc::now().timestamp_millis();
+
+    if let Some(existing) = queue.find_one(doc! {
+        "_id": &intent_id, "owner_uid": owner_uid
+    }, None).await.map_err(|error| format!("Live queue idempotency lookup failed: {error}"))? {
+        if existing.get_str("submission_fingerprint").ok() != Some(fingerprint.as_str()) {
+            return Err("client-order identity was already used for a different Live submission".into());
+        }
+        return Ok(intent_id);
+    }
+
+    let submission_doc = mongodb::bson::to_document(&submission)
+        .map_err(|error| format!("Live queue submission BSON conversion failed: {error}"))?;
+    let mut record = doc! {
+        "_id": &intent_id,
+        "owner_uid": owner_uid,
+        "broker_id": broker_id,
+        "account_id": account_id,
+        "client_order_id": client_order_id,
+        "submission": submission_doc,
+        "submission_fingerprint": &fingerprint,
+        "status": "queued",
+        "dispatch_started": false,
+        "attempt_count": 0_i64,
+        "lease_generation": 0_i64,
+        "created_at_ms": now_ms,
+        "updated_at_ms": now_ms,
+        "next_attempt_at_ms": now_ms
+    };
+    if let Some(lease_owner) = submission.scanner_lease_owner.as_deref() {
+        record.insert("scanner_lease_owner", lease_owner);
+    }
+    if let Some(lease_generation) = submission.scanner_lease_generation {
+        record.insert("scanner_lease_generation", lease_generation);
+    }
+    match queue.insert_one(record, None).await {
+        Ok(_) => Ok(intent_id),
+        Err(error) if error.to_string().contains("E11000") => {
+            let existing = queue.find_one(doc! { "_id": &intent_id, "owner_uid": owner_uid }, None)
+                .await.map_err(|lookup| format!("Live queue duplicate reconciliation failed: {lookup}"))?
+                .ok_or_else(|| "Live queue duplicate key has no matching owner-scoped intent".to_owned())?;
+            if existing.get_str("submission_fingerprint").ok() == Some(fingerprint.as_str()) {
+                Ok(intent_id)
+            } else {
+                Err("client-order identity collided with a different Live submission".into())
+            }
+        }
+        Err(error) => Err(format!("durable Live intent enqueue failed: {error}")),
+    }
 }
 
 async fn renew_live_order_queue_lease(
