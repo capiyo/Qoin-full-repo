@@ -2869,7 +2869,11 @@ pub(crate) async fn get_position_operation(
                                                                         "position_converged":position_converged,
                                                                         "accounting_status":"pending"
                                                                     });
-                                                                    if !fill_complete && !terminal_partial {
+                                                                    if reconciliation_error.is_some() {
+                                                                        // Never persist a settlement when either immutable provider-event
+                                                                        // evidence or the scoped FIFO journal failed to commit.
+                                                                        reconciliation_status=Some("accounting_pending".into());
+                                                                    } else if !fill_complete && !terminal_partial {
                                                                         reconciliation_status=Some(if filled<requested {
                                                                             "partial_close_incomplete"
                                                                         } else {
