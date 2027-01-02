@@ -3271,6 +3271,17 @@ async fn reconcile_live_order_intent(
             ).await.map_err(|error| format!(
                 "provider execution history could not be appended to the immutable execution ledger: {error}"
             ))?;
+            persist_scoped_live_execution_accounting(
+                state,
+                adapter.as_ref(),
+                &owner_uid,
+                &receipt,
+                &submission.order.instrument_id,
+                submission.order.side,
+                &execution_reports,
+            ).await.map_err(|error| format!(
+                "provider execution history could not be reconciled into immutable scoped accounting: {error}"
+            ))?;
             let execution_docs = execution_reports.iter()
                 .map(mongodb::bson::to_document)
                 .collect::<Result<Vec<_>, _>>()
